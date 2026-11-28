@@ -184,7 +184,7 @@ jobs:
         run: |
           git diff -z --name-only --diff-filter=AMRT HEAD^1 HEAD |
             while IFS= read -r -d '' file; do
-              [ -f "$file" ] && [ ! -L "$file" ] || continue
+              if [ ! -f "$file" ] || [ -L "$file" ]; then continue; fi
               LC_ALL=C grep -qI '' "$file" || continue
               lines=$(awk 'END { print NR }' "$file")
               [ "$lines" -gt 400 ] || continue
