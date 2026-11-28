@@ -82,7 +82,7 @@ def _check_field(name: str, value: object) -> None:
         _check_scalar(name, value)
 
 
-def validate(entry: dict) -> dict:
+def validate(entry: dict) -> dict:  # noqa: C901
     """Return a checked copy of the entry, or raise AuditSchemaError."""
     event = entry.get("event")
     if event not in EVENTS:

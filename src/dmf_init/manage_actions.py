@@ -129,7 +129,7 @@ def make_manage_checkpoint_fn(session: ManageSession, data_root: Path):
     return checkpoint_fn
 
 
-def build_action_run(
+def build_action_run(  # noqa: PLR0913
     session: ManageSession,
     data_root: Path,
     action: str,

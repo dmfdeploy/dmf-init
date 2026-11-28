@@ -572,7 +572,7 @@ def _manage_action_wrapper(
 SERVER_GATED_PAUSE_IDS = frozenset({INITIAL_PASSKEY_GATE_ID, SETUP_REQUEST_PAUSE_ID})
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0915
     settings = settings or load_settings()
     settings.data_root.mkdir(parents=True, exist_ok=True)
     # ADR-0044: fail closed if the data root isn't RAM-backed, so env secrets
@@ -887,7 +887,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         include_in_schema=False,
         dependencies=[Depends(require_session)],
     )
-    async def bootstrap_retry(payload: BootstrapRetryRequest) -> JSONResponse:
+    async def bootstrap_retry(payload: BootstrapRetryRequest) -> JSONResponse:  # noqa: C901, PLR0912, PLR0915
         _gc_terminal_runs()
         from .backup import validate_env_id
 

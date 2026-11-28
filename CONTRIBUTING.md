@@ -63,6 +63,11 @@ pytest
 `pytest` runs about 220 tests and takes about a minute and a half. `ruff check`
 takes a second. CI runs `ruff` first, then `pytest`.
 
+Run `ruff check .` to check the function rules. For the policy, see
+[CODE-PRINCIPLES](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/CODE-PRINCIPLES.md).
+A required check fails a PR that raises the number of `# noqa` marks for those
+rules.
+
 Some tests skip when a tool or variable is missing:
 
 - **Without `age`,** the backup and restore tests skip with `missing tools`

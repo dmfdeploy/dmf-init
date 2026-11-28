@@ -38,7 +38,13 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = [
+  "E", "F", "I", "UP", "B",
+  # Blanket noqa comments, and noqa codes that no longer apply.
+  "PGH004", "RUF100",
+  # Complexity, branches, arguments, and statements, at ruff's default limits.
+  "C901", "PLR0912", "PLR0913", "PLR0915",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

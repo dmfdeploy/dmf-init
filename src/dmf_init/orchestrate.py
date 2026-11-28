@@ -179,7 +179,7 @@ class BootstrapRun:
             self.cond.notify_all()
 
 
-def run_worker(run: BootstrapRun) -> None:
+def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
     try:
         run.emit(
             {
