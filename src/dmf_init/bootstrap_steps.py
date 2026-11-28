@@ -253,7 +253,7 @@ def _nested_string(payload: dict[str, Any], key: str) -> str | None:
     return None
 
 
-def _parse_inventory_ssh_target(hosts_ini: Path) -> str | None:
+def _parse_inventory_ssh_target(hosts_ini: Path) -> str | None:  # noqa: C901, PLR0912
     if not hosts_ini.is_file():
         return None
     lines = hosts_ini.read_text(encoding="utf-8").splitlines()

@@ -37,7 +37,7 @@ class VerifyResult:
         return self.status in (Status.OK, Status.TRIMMED)
 
 
-def verify(directory: Path) -> VerifyResult:
+def verify(directory: Path) -> VerifyResult:  # noqa: C901, PLR0912
     directory = Path(directory)
     anchor = read_anchor(directory)
     if not segments(directory) and (directory / ANCHOR_NAME).exists():

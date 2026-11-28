@@ -266,7 +266,7 @@ def test_parse_inventory_ssh_target_handles_k3s_before_control(
     assert bootstrap_steps._parse_inventory_ssh_target(hosts_ini) == "deploy@203.0.113.171"
 
 
-def test_bootstrap_graph_redacts_checkpoint_secrets_and_pauses_in_order(
+def test_bootstrap_graph_redacts_checkpoint_secrets_and_pauses_in_order(  # noqa: PLR0915
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ctx = _make_context(tmp_path, node_ip="203.0.113.171", base_domain="dmf.test")
@@ -559,7 +559,7 @@ def _require_tools() -> None:
         pytest.skip(f"missing tools: {', '.join(missing)}")
 
 
-def test_checkpoint_backup_round_trip_records_manifest_and_restores_openbao_keys(
+def test_checkpoint_backup_round_trip_records_manifest_and_restores_openbao_keys(  # noqa: PLR0915
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _require_tools()

@@ -310,7 +310,7 @@ def stream_render_create_new(
         ) + "\n"
 
 
-def _stream_render_create_new_inner(
+def _stream_render_create_new_inner(  # noqa: C901, PLR0915
     data_root: Path,
     request: CreateNewRenderRequest,
 ) -> Iterator[str]:

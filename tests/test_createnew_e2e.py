@@ -72,7 +72,7 @@ def _create_git_repo(base_dir: Path, name: str, branch: str, files: dict[str, st
     return bare_repo
 
 
-def test_create_new_hermetic_round_trip(tmp_path: Path) -> None:
+def test_create_new_hermetic_round_trip(tmp_path: Path) -> None:  # noqa: PLR0915
     _require_tools()
 
     source_checkout = os.getenv("DMF_TEST_DMF_ENV_REPO")
