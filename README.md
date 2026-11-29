@@ -114,6 +114,24 @@ published the release, so read the launcher first if you want to review it. To
 read it before you run it, replace the last line with `less dmf-init`, then run
 `bash dmf-init up` yourself.
 
+To check where the launcher came from before it runs, replace the last line of
+the install command with the following, and run `bash dmf-init up` only after
+it passes:
+
+```bash
+gh attestation verify dmf-init \
+  --repo dmfdeploy/dmf-init \
+  --signer-workflow dmfdeploy/dmf-init/.github/workflows/publish-image.yml
+```
+
+A pass means that GitHub holds a signed provenance claim, made by that workflow
+in this repository, for exactly these bytes. It doesn't prove that a particular
+release tag built the file, because a different attested release also passes.
+It also says nothing about the build beyond the claim. The launcher that the
+example's `v0.4.2` serves today has no attestation, so the check fails for it.
+The check needs `gh` installed and signed in, with network access.
+It verifies the launcher only and leaves `SHA256SUMS` unchecked.
+
 From a clone, run `bin/dmf-init`:
 
 ```bash
