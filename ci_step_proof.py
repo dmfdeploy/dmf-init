@@ -1,7 +1,8 @@
 """Shows that the breach step in CI fails. A later commit in this PR removes this file."""
+# ruff: noqa: C901, PLR0912, PLR0913
 
 
-def f(a, b, c, d, e, g):  # noqa: C901, PLR0912, PLR0913
+def f(a, b, c, d, e, g):
     n = 0
     if a:
         n += 1
