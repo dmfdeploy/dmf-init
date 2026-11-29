@@ -27,20 +27,21 @@ jobs:
           pip install .[dev]
       - run: |
           ruff check .
-      - name: No new function-rule marks
+      - name: No new function-rule breaches
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          # The PR that adds this step also adds the first marks; later PRs can't add any.
-          rc=0; git grep -q 'No new function-rule marks' HEAD^1 -- .github/workflows/ || rc=$?
-          if [ "$rc" -eq 1 ]; then exit 0; elif [ "$rc" -ne 0 ]; then echo "::error::Can't read the base commit."; exit 1; fi
-          marks() { git grep -hoiE '#[[:space:]]*((ruff|flake8)[[:space:]]*:[[:space:]]*)?noqa[[:space:]]*:[^#]*' "$1" -- '*.py' | grep -oiE 'C901|PLR091[235]' | wc -l; }
-          if [ "$(marks HEAD)" -gt "$(marks HEAD^1)" ]; then
-            echo "::error::This PR adds a # noqa mark for a function rule. Split or simplify the function instead, or say in the PR why the rule does not fit (docs/CODE-PRINCIPLES.md)."
-            exit 1
-          fi
-          if git grep -niE '#[[:space:]]*(ruff|flake8)[[:space:]]*:[[:space:]]*noqa[[:space:]]*([^:[:space:]]|$)' HEAD -- '*.py'; then
-            echo "::error::A file-wide noqa without rule codes hides every function in the file. Name the codes it needs."
+          # ruff counts the breaches of the four function rules in every tracked file of the base and
+          # of this PR, with every suppression comment ignored. The PR fails if its count is higher.
+          count() {
+            git worktree add -q "$RUNNER_TEMP/$1" "$2" && cd "$RUNNER_TEMP/$1" &&
+              pipx run --spec ruff==0.17.6 ruff check --select C901,PLR0912,PLR0913,PLR0915 --ignore-noqa \
+                --no-respect-gitignore --config 'exclude = []' --exit-zero --output-format json . | jq length
+          }
+          if ! base=$(count base HEAD^1) || ! pr=$(count pr HEAD); then echo "::error::Can't count the function-rule breaches."; exit 1; fi
+          echo "Function-rule breaches, suppression comments ignored: base $base, this PR $pr."
+          if [ "$pr" -gt "$base" ]; then
+            echo "::error::This PR adds $((pr - base)) function-rule breaches. Split or simplify the function, or say in the PR why the rule doesn't fit (docs/CODE-PRINCIPLES.md)."
             exit 1
           fi
       - name: Install age (backup/restore tests invoke age-keygen)
