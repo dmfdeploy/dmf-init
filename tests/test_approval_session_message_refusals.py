@@ -1,7 +1,8 @@
 """D1: one refused vector for each class the build plan names, plus a few more.
 
-Each vector starts from the plan's worked example and changes one thing, so a vector
-fails for the change it names and for nothing else.
+The vectors for the plan's classes start from the plan's worked example and change one
+thing, so each fails for the change it names and for nothing else. A few further
+vectors (a non-object top level, non-UTF-8 input) are short inputs of their own.
 """
 
 from __future__ import annotations
@@ -34,7 +35,8 @@ STRUCTURE = {
     "duplicate key": change(b'"v":1}', b'"v":1,"v":1}'),
     "escape": change(b'"purpose":"approve"', b'"purpose":"\\u0061pprove"'),
     "whitespace after colon": change(b'"v":1}', b'"v": 1}'),
-    "whitespace after comma": change(b'"v":1}', b'"v":1 }'),
+    "whitespace after comma": change(b'"purpose":"approve","recipient"',
+                                     b'"purpose":"approve", "recipient"'),
     "trailing newline": PLAN_MESSAGE + b"\n",
     "missing field": change(b',"v":1}', b"}"),
     "unknown field": change(b'"v":1}', b'"v":1,"x":1}'),
