@@ -192,6 +192,38 @@ def finish_response(begun: dict, flags: int = 0x05, counter: int = 1) -> dict:
             "authenticator_data": b64url(data), "signature": b64url(sign(data, client_json))}
 
 
+def drip_request_line(port: int, interval: float, give_up: float = 10) -> tuple[bytes, float]:
+    """Send a request line one byte at a time, never ending it, and return what came back.
+
+    Returns the bytes read and the time until the server closed the connection. A reset counts
+    as a close. A server with no deadline for the connection keeps the thread, so nothing closes
+    before `give_up` and the socket's own timeout raises.
+    """
+    done = threading.Event()
+    with socket.create_connection(("127.0.0.1", port), timeout=give_up) as client:
+        def drip() -> None:
+            try:
+                for byte in b"GET /" + b"a" * 1000:
+                    if done.wait(interval):
+                        return
+                    client.sendall(bytes([byte]))
+            except OSError:
+                pass
+
+        sender = threading.Thread(target=drip, daemon=True)
+        started = time.monotonic()
+        sender.start()
+        reply = b""
+        try:
+            while chunk := client.recv(65536):
+                reply += chunk
+        except ConnectionResetError:
+            pass
+        finally:
+            done.set()
+        return reply, time.monotonic() - started
+
+
 def drip_then_read(
     port: int, head: bytes, interval: float, give_up: float = 10
 ) -> tuple[bytes, float]:

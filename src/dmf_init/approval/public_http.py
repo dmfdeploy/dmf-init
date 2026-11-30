@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import socket
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,6 +38,7 @@ from .sessions import SessionTable
 MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # 16 KiB and one byte is 16385
 BODY_DEADLINE = 10  # seconds from the start of a body read to its end, however the bytes arrive
+CONNECTION_DEADLINE = 20  # seconds from accept to the end of the connection, on both listeners
 CALLS = {"/v1/approve/begin": "begin", "/v1/approve/finish": "finish"}
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
@@ -48,6 +51,29 @@ REFUSAL = (
 )
 
 
+def start_deadline(connection) -> threading.Timer:
+    """Shut the connection down `CONNECTION_DEADLINE` seconds from now, and return the timer.
+
+    Both handlers call this from `setup()` and cancel the timer in `finish()`. The deadline is
+    absolute for the connection, so a client that sends the request line or the headers one byte
+    at a time, each byte inside the per-read timeout, can't hold a thread past it. A connection
+    shut down while the standard library parses the request ends with no answer, which is what
+    the library does for any dropped connection. The timer is a daemon, so it never keeps the
+    process alive.
+    """
+
+    def expire() -> None:
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError:  # the connection has already closed
+            pass
+
+    timer = threading.Timer(CONNECTION_DEADLINE, expire)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def read_exactly(connection, rfile, count: int) -> bytes | None:
     """Return exactly `count` bytes of the body, or None if they don't all arrive in time.
 
@@ -58,10 +84,11 @@ def read_exactly(connection, rfile, count: int) -> bytes | None:
     deadline, an `OSError` and an early end of the stream all give None.
 
     The request line and the headers are read by the standard library before the handler runs,
-    and this deadline doesn't cover them. `http.server` reads the request line with
-    `readline(65537)` and `http.client.parse_headers` reads at most 100 header lines of 64 KiB
-    each, so those limits bound their size. Only the handler's per-read timeout bounds their
-    sending time, one read at a time, and their total time isn't bounded.
+    and this deadline doesn't cover them. The connection deadline does: see `start_deadline`.
+    `http.server` reads the request line with `readline(65537)` and `http.client.parse_headers`
+    reads at most 100 header lines of 64 KiB each, so those limits bound their size, and the
+    connection deadline bounds their sending time. The body deadline is shorter than the
+    connection deadline, so a slow body ends here first, with the handler's own answer.
     """
     deadline = time.monotonic() + BODY_DEADLINE
     per_read = connection.gettimeout()
@@ -112,6 +139,14 @@ def _json(body: bytes) -> dict | None:
 class PublicHandler(BaseHTTPRequestHandler):
     server: PublicServer
     timeout = 10  # seconds a client may stall on a read
+
+    def setup(self) -> None:
+        super().setup()
+        self._deadline = start_deadline(self.connection)
+
+    def finish(self) -> None:
+        self._deadline.cancel()
+        super().finish()
 
     def __getattr__(self, name: str):
         if name.startswith("do_"):  # every method goes through one path
