@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from ..audit.owner_http import Review, denied_status
 from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable
+from .public_http import read_exactly
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
@@ -59,11 +60,8 @@ class InternalHandler(BaseHTTPRequestHandler):
             return self._reply(400, {"error": "bad request"})
         if len(length) > MAX_LENGTH_DIGITS or int(length) > MAX_BODY:  # size alone, body unread
             return self._reply(413, {"error": "too large"})
-        try:
-            body = self.rfile.read(int(length))
-        except OSError:  # a client that withholds the body: the read timed out
-            return self._reply(400, {"error": "bad request"})
-        if len(body) < int(length):  # the client closed early: a short body is never parsed
+        body = read_exactly(self.connection, self.rfile, int(length))
+        if body is None:  # withheld, too slow, or the client closed early: never parsed
             return self._reply(400, {"error": "bad request"})
         self._create(body)
 

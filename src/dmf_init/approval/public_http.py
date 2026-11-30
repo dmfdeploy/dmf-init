@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -34,6 +35,7 @@ from .sessions import SessionTable
 
 MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # 16 KiB and one byte is 16385
+BODY_DEADLINE = 10  # seconds from the start of a body read to its end, however the bytes arrive
 CALLS = {"/v1/approve/begin": "begin", "/v1/approve/finish": "finish"}
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
@@ -46,21 +48,55 @@ REFUSAL = (
 )
 
 
-def read_body(rfile, headers) -> bytes | None:
+def read_exactly(connection, rfile, count: int) -> bytes | None:
+    """Return exactly `count` bytes of the body, or None if they don't all arrive in time.
+
+    Both listeners read their body here. The deadline is `BODY_DEADLINE` seconds from the start
+    of this read, and it covers the body read only. Before each `read1` the socket's timeout is
+    set to the time left, or to the handler's own per-read timeout if that is shorter, so a
+    client that sends one byte at a time can't hold the thread past the deadline. A passed
+    deadline, an `OSError` and an early end of the stream all give None.
+
+    The request line and the headers are read by the standard library before the handler runs,
+    and this deadline doesn't cover them. `http.server` reads the request line with
+    `readline(65537)` and `http.client.parse_headers` reads at most 100 header lines of 64 KiB
+    each, so those limits bound their size. Only the handler's per-read timeout bounds their
+    sending time, one read at a time, and their total time isn't bounded.
+    """
+    deadline = time.monotonic() + BODY_DEADLINE
+    per_read = connection.gettimeout()
+    parts: list[bytes] = []
+    missing = count
+    try:
+        while missing > 0:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            connection.settimeout(left if per_read is None else min(left, per_read))
+            chunk = rfile.read1(missing)
+            if not chunk:  # the client closed before the whole body arrived
+                return None
+            parts.append(chunk)
+            missing -= len(chunk)
+    except OSError:  # the socket timed out, or the client reset the connection
+        return None
+    return b"".join(parts)
+
+
+def read_body(connection, rfile, headers) -> bytes | None:
     """Return the body, or None if it is over 16 KiB or has no usable length.
 
     It reads at most 16 KiB and one more byte. A body that has the extra byte is oversize.
-    A body with no `Content-Length`, such as a chunked one, isn't read at all. A read that fails
-    or returns fewer bytes than the length counts as oversize too.
+    A body with no `Content-Length`, such as a chunked one, isn't read at all. A read that
+    fails, passes the deadline or returns fewer bytes than the length counts as oversize too.
     """
     length = headers.get("Content-Length", "")
     if "Transfer-Encoding" in headers or not length.isascii() or not length.isdigit():
         return None
     if len(length) > MAX_LENGTH_DIGITS:  # over 99,999, so oversize; no `int()` on a long string
         return None
-    try:
-        data = rfile.read(min(int(length), MAX_BODY + 1))
-    except OSError:  # a client that withholds the body until the socket times out
+    data = read_exactly(connection, rfile, min(int(length), MAX_BODY + 1))
+    if data is None:
         return None
     return data if len(data) <= MAX_BODY and len(data) == int(length) else None
 
@@ -100,7 +136,8 @@ class PublicHandler(BaseHTTPRequestHandler):
 
     def _session_call(self, call: str) -> None:
         source = self.client_address[0]
-        body = read_body(self.rfile, self.headers) if self.command == "POST" else None
+        post = self.command == "POST"
+        body = read_body(self.connection, self.rfile, self.headers) if post else None
         if body is None:  # step 3: a wrong method, an oversize body or no usable length
             kind = "method" if self.command != "POST" else "oversize"
             return self._unnamed(source, kind)
