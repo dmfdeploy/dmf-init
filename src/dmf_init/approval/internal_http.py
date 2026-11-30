@@ -58,7 +58,11 @@ class InternalHandler(BaseHTTPRequestHandler):
             return self._reply(400, {"error": "bad request"})
         if len(length) > MAX_LENGTH_DIGITS or int(length) > MAX_BODY:  # size alone, body unread
             return self._reply(413, {"error": "too large"})
-        self._create(self.rfile.read(int(length)))
+        try:
+            body = self.rfile.read(int(length))
+        except OSError:  # a client that withholds the body: the read timed out
+            return self._reply(400, {"error": "bad request"})
+        self._create(body)
 
     def _create(self, body: bytes) -> None:
         try:
