@@ -3,8 +3,9 @@
 `ApprovalState` (D3) holds the files, the lock and the recovery. This module turns its three
 outcomes into the flow's: the entry is `written` and the change is `done`, the owner has given
 no answer and the outcome is `unknown`, or the transaction is refused and `FlowRefused` leaves
-the registry as it was. An unknown outcome keeps the transaction, and `resume` asks the state
-to send the pending entry again before anything new starts (case 39).
+the registry as it was. An unknown outcome keeps the transaction. `run` and `resume` both send
+the pending entry again before anything new starts (case 39), so a session never starts its own
+entry while another session's entry has no answer.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ REASONS = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass
 class Transaction:
     kind: str  # enroll or remove
     version: int  # the registry version it starts from
@@ -30,6 +31,7 @@ class Transaction:
     credential: dict | None = None  # enroll: the record to add, copy included
     approver_id: str = ""  # remove: the credential that approved
     fields: dict = field(default_factory=dict)  # the audit entry's own fields
+    written: bool = False  # this transaction's own entry was sent to the owner
 
 
 class Committer:
@@ -37,7 +39,20 @@ class Committer:
         self._state = state
 
     def run(self, tx: Transaction) -> str:
-        """Start the transaction. Returns `done` or `unknown`. Raises FlowRefused."""
+        """Start the transaction. Returns `done` or `unknown`. Raises FlowRefused.
+
+        A pending entry, whoever's it is, is resolved first. With no answer to it the result is
+        `unknown` and this transaction is not written. The registry's version then decides: if
+        the pending entry changed the registry, this transaction starts from an old version and
+        is refused.
+        """
+        try:
+            self._state.retry()
+        except OutcomeUnknown:
+            return "unknown"
+        except Refused:
+            pass  # the other entry is gone and the registry is as it was
+        tx.written = True
         try:
             if tx.kind == "enroll":
                 self._state.enroll(tx.version, tx.credential, tx.fields)
@@ -46,15 +61,19 @@ class Committer:
         except OutcomeUnknown:
             return "unknown"
         except Refused:
+            tx.written = False
             raise FlowRefused("refused") from None
         return "done"
 
     def resume(self, tx: Transaction) -> str:
-        """Send the pending entry again. Returns `done` or `unknown`. Raises FlowRefused.
+        """Try again. Returns `done` or `unknown`. Raises FlowRefused.
 
-        The state sends whatever entry is pending. It is `done` if the registry now holds the
-        change, and refused if it doesn't: a pending entry of another session went first.
+        A transaction that was never written runs again from the start, so a changed version
+        refuses it. A written one sends the pending entry again. It is `done` if the registry
+        now holds the change, and refused if it doesn't.
         """
+        if not tx.written:
+            return self.run(tx)
         try:
             self._state.retry()
         except OutcomeUnknown:
