@@ -126,8 +126,11 @@ class Harness:
         server_end.close()
         sender.join()
         chunks = []
-        while chunk := client.recv(65536):
-            chunks.append(chunk)
+        try:
+            while chunk := client.recv(65536):
+                chunks.append(chunk)
+        except ConnectionResetError:  # Linux resets a peer closed with unread data
+            pass
         client.close()
         return b"".join(chunks)
 
