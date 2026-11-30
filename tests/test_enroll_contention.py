@@ -43,13 +43,10 @@ def removing(h, removed: bytes, approver: bytes) -> dict:
 
 
 def enrolling(h, copy: str) -> dict:
-    """A later enrollment of the credential `CRED_ID`, bound, with the request that finishes it."""
+    """A later enrollment of `CRED_ID`, bound and released, with the second request that ends it."""
     session = h.later()
     h.bound(session)
-    begun = h.offer(session, "enroll-approve")
-    return {"session": session, "step": "enroll-approve", "copy": copy,
-            "response": assertion_for(begun, APPROVER_ID),
-            "registry_version": begun["message"]["registry_version"]}
+    return h.second_request(session, copy)
 
 
 def removals_of(h, credential: bytes) -> list[dict]:

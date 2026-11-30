@@ -221,18 +221,18 @@ def test_no_enrollment_call_leaves_a_secret_in_a_log(h, tmp_path, capfd, caplog)
     h.bound(session)
     begun = h.offer(session, "enroll-approve")
     response = assertion_for(begun, APPROVER_ID)
-    refused = h.finish_raw(session, "enroll-approve", assertion_for(begun, CRED_ID), copy=COPY,
-                           registry_version=1)
+    refused = h.finish_raw(session, "enroll-approve", assertion_for(begun, CRED_ID))
     assert refused == REFUSAL
     prf = "prf-output-0f1e2d3c4b5a69788796a5b4c3d2e1f0"
     h.post(ENROLL_FINISH, {"session": session, "step": "enroll-approve", "prf": prf})
-    done = h.finish_raw(session, "enroll-approve", response, copy=COPY, registry_version=1)
+    one_time = ok(h.finish_raw(session, "enroll-approve", response))["secret"]
+    done = h.copy_request(session, COPY, 1, one_time)
     assert ok(done)["result"] == "done"
     h.close()
     seen = capfd.readouterr()
     logged = seen.out + seen.err + caplog.text
     counted = (tmp_path / "counter" / "attempts.jsonl").read_text()
-    for secret in (session, COPY, PK_TEXT, prf, *response.values(), b64url(CRED_ID)):
+    for secret in (session, COPY, PK_TEXT, prf, one_time, *response.values(), b64url(CRED_ID)):
         assert secret not in logged, secret[:8]
         assert secret not in counted, secret[:8]
     assert counted and ADMIN in counted

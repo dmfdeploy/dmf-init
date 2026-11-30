@@ -170,11 +170,35 @@ class Enroller(Harness):
 
     def approve(self, session: str, approver: bytes = APPROVER_ID, copy: str = COPY,
                 version: int | None = None, begun: dict | None = None, **extra) -> bytes:
-        """Begin `enroll-approve` (unless `begun`) and finish it as `approver`, with a copy."""
+        """Begin `enroll-approve` (unless `begun`), release the approver's copy, post the new one.
+
+        Returns the second request's answer, or the first's when the release is refused.
+        """
         begun = begun or self.offer(session, "enroll-approve")
+        released = self.release(session, begun, approver)
+        if b'"released"' not in released:
+            return released
         version = begun["message"]["registry_version"] if version is None else version
-        return self.finish_raw(session, "enroll-approve", assertion_for(begun, approver),
-                               copy=copy, registry_version=version, **extra)
+        return self.copy_request(session, copy, version, ok(released)["secret"], **extra)
+
+    def release(self, session: str, begun: dict, approver: bytes = APPROVER_ID, **extra) -> bytes:
+        """The first request of a later enrollment: the assertion alone."""
+        return self.finish_raw(session, "enroll-approve", assertion_for(begun, approver), **extra)
+
+    def copy_request(self, session: str, copy: str, version: int, secret: str, **extra) -> bytes:
+        """The second request: the copy, the version it was made at and the one-time secret."""
+        return self.post(ENROLL_FINISH, {"session": session, "step": "enroll-approve",
+                                         "copy": copy, "registry_version": version,
+                                         "secret": secret, **extra})
+
+    def second_request(self, session: str, copy: str = COPY) -> dict:
+        """Begin, release and return the second request's body, to send later."""
+        begun = self.offer(session, "enroll-approve")
+        released = ok(self.release(session, begun))
+        assert released["result"] == "released"
+        return {"session": session, "step": "enroll-approve", "copy": copy,
+                "registry_version": begun["message"]["registry_version"],
+                "secret": released["secret"]}
 
     def removal(self, session: str, removed: bytes, approver: bytes) -> bytes:
         begun = self.offer(session, "remove-approve", credential=b64url(removed))
