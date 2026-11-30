@@ -2,7 +2,9 @@ name: publish-image
 # Build the dmf-init container image (amd64+arm64) and push to GHCR per release
 # (v* tag) or manual dispatch. For a v* tag, a second job then publishes the
 # launcher and its SHA-256 checksum as Release assets, pinned to the digest of
-# the image that this run pushed. Public repo -> free hosted runners; the built-in
+# the image that this run pushed. Each build job then starts its pushed image by digest, once
+# for each platform, before the job ends (the plan's Release smoke check (G10)), so a failed
+# check keeps the digest from the job's output. Public repo -> free hosted runners; the built-in
 # GITHUB_TOKEN publishes to ghcr.io/dmfdeploy/dmf-init (no PAT). The image fetches
 # the component repos at RUNTIME, so it needs rebuilding only when dmf-init is
 # released, not when playbooks change.
@@ -56,6 +58,20 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Release smoke check (G10), amd64
+        timeout-minutes: 10
+        env:
+          IMAGE: "ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
+        run: |
+          set -eu
+          python3 scripts/release_smoke_check.py launcher "$IMAGE" --platform linux/amd64
+      - name: Release smoke check (G10), arm64
+        timeout-minutes: 10
+        env:
+          IMAGE: "ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
+        run: |
+          set -eu
+          python3 scripts/release_smoke_check.py launcher "$IMAGE" --platform linux/arm64
 
   # The approval service's slim image, built from the `approval` stage of the Dockerfile. It
   # has its own job and its own cache scope. `launcher` doesn't wait for it, so a slow or failed
@@ -97,6 +113,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=approval
           cache-to: type=gha,scope=approval,mode=max
+      - name: Release smoke check (G10), amd64
+        timeout-minutes: 10
+        env:
+          IMAGE: "ghcr.io/${{ github.repository }}-approval@${{ steps.build.outputs.digest }}"
+        run: |
+          set -eu
+          python3 scripts/release_smoke_check.py audit-owner "$IMAGE" --platform linux/amd64
+          python3 scripts/release_smoke_check.py approval "$IMAGE" --platform linux/amd64
+      - name: Release smoke check (G10), arm64
+        timeout-minutes: 10
+        env:
+          IMAGE: "ghcr.io/${{ github.repository }}-approval@${{ steps.build.outputs.digest }}"
+        run: |
+          set -eu
+          python3 scripts/release_smoke_check.py audit-owner "$IMAGE" --platform linux/arm64
+          python3 scripts/release_smoke_check.py approval "$IMAGE" --platform linux/arm64
 
   # Runs only after the image was built and pushed. A failed or skipped image
   # job means no launcher assets, so a published launcher always has its image.

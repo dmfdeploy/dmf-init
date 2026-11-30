@@ -152,6 +152,22 @@ jobs:
           persist-credentials: false
       - run: |
           docker build -t dmf-init:ci .
+      # The release smoke check (G10) runs against real images. The slim image is built here
+      # too, and the tests then build small images from it that each break one rule.
+      - name: Build the slim image
+        run: docker build --target approval -t dmf-init-approval:ci .
+      - name: Release smoke check on both images, and on images that break one rule
+        env:
+          DMF_SMOKE_IMAGE_LAUNCHER: dmf-init:ci
+          DMF_SMOKE_IMAGE_SLIM: dmf-init-approval:ci
+          DMF_SMOKE_REQUIRE: "1"
+        # A skip would pass silently, so the last line of the quiet summary must say "6 passed".
+        run: |
+          set -o pipefail
+          python3 -m pip install -r requirements-ci.txt
+          python3 -m pip install .[dev]
+          python3 -m pytest -q -rs tests/test_release_smoke_images.py | tee "$RUNNER_TEMP/smoke.txt"
+          tail -n 1 "$RUNNER_TEMP/smoke.txt" | grep -Eq '^6 passed( in |, [0-9]+ warnings? in )'
 
   working-model:
     # Working-model block sync (umbrella issue dmfdeploy/dmfdeploy#32): the
