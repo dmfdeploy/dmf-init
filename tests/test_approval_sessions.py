@@ -64,3 +64,27 @@ def test_a_record_moves_open_pending_confirm_done_and_anything_live_follows():
     assert table.anything_live()
     clock.now = 1600
     assert not table.anything_live()
+
+
+def test_creating_one_more_drops_dead_sessions_and_records():
+    clock = Clock(1000.0)
+    table = SessionTable(clock)
+    expired = table.create_session(1)
+    open_record, done, burned = (table.create_record() for _ in range(3))
+    table.move_record(done.id, "pending-confirm")
+    table.move_record(done.id, "done")
+    table.move_record(burned.id, "burned")
+    assert (len(table._sessions), len(table._records)) == (1, 3)
+    clock.now = 1300
+    kept_session, kept_record = table.create_session(1), table.create_record()
+    # The `done` and `burned` records are gone; the open one and the first session still live.
+    assert (len(table._sessions), len(table._records)) == (2, 2)
+    clock.now = 1700  # everything made at 1000 is past 600 seconds
+    table.create_session(1)
+    table.create_record()
+    assert (len(table._sessions), len(table._records)) == (2, 2)
+    for gone in (open_record, done, burned):
+        assert table.record(gone.id) is None
+    assert table.session(expired.id) is None
+    assert table.session(kept_session.id) is not None
+    assert table.record(kept_record.id) is not None
