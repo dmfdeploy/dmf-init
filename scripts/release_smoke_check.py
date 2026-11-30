@@ -154,7 +154,9 @@ def publish(host_port: int, container_port: int) -> list[str]:
 
 def launcher(image: str, root: Path, platform: str = "") -> tuple[list[str], list[Probe]]:
     port = free_port()
-    options = ["--tmpfs", "/tmp/dmf-init-data", *publish(port, 8000)]
+    # The launcher refuses a data root that is mounted noexec, so the mount is `:exec`, as in the
+    # README's launch command.
+    options = ["--tmpfs", "/tmp/dmf-init-data:exec", *publish(port, 8000)]
     probes = [Probe(port, "GET", "/healthz", 200)]
     return docker_run(image, "smoke-launcher", platform, options, []), probes
 
