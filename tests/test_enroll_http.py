@@ -104,12 +104,13 @@ def test_a_body_over_16_kib_is_refused_before_any_parse_and_exactly_16_kib_is_no
     exact = body + b" " * (16 * 1024 - len(body))
     assert ok(h.call("POST", ENROLL_BEGIN, exact))["message"]["purpose"] == "register"
     over = exact + b" "
-    assert h.call("POST", ENROLL_BEGIN, over) == REFUSAL
-    assert h.call("POST", ENROLL_BEGIN, b"{not json" + b" " * (16 * 1024)) == REFUSAL
+    assert h.call("POST", ENROLL_BEGIN, over, refused_early=True) == REFUSAL
+    assert h.call("POST", ENROLL_BEGIN, b"{not json" + b" " * (16 * 1024),
+                  refused_early=True) == REFUSAL
     assert h.counter().total == before + 2
     assert h.counter().recent()[-1]["reason"] == "oversize"
     chunked = h.call("POST", ENROLL_BEGIN, b"0\r\n\r\n", Transfer_Encoding="chunked",
-                     Content_Length="5")
+                     Content_Length="5", refused_early=True)
     assert chunked == REFUSAL
 
 

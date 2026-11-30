@@ -116,8 +116,13 @@ class Harness:
 
     # ---- the page's side: the public listener through a socket pair ----
 
-    def public(self, raw: bytes, source: str = ADMIN) -> bytes:
-        """Send raw request bytes to the real handler as `source`. Return the response bytes."""
+    def public(self, raw: bytes, source: str = ADMIN, *, refused_early: bool = False) -> bytes:
+        """Send raw request bytes to the real handler as `source`. Return the response bytes.
+
+        Pass `refused_early=True` only when the handler refuses on the header and leaves the
+        body unread. Linux then resets the connection, and the read ends on that reset. Without
+        it, a reset propagates, so a handler that answers without reading the body fails.
+        """
         client, server_end = socket.socketpair()
         client.settimeout(10)
         sender = threading.Thread(target=lambda: _send(client, raw))
@@ -130,17 +135,20 @@ class Harness:
             while chunk := client.recv(65536):
                 chunks.append(chunk)
         except ConnectionResetError:  # Linux resets a peer closed with unread data
-            pass
-        client.close()
+            if not refused_early:
+                raise
+        finally:
+            client.close()
         return b"".join(chunks)
 
     def call(self, method: str, path: str, body: bytes = b"", source: str = ADMIN,
-             **headers: str) -> bytes:
+             *, refused_early: bool = False, **headers: str) -> bytes:
         lines = [f"{method} {path} HTTP/1.1", "Host: approve.dmf.example.com"]
         lines += [f"{name.replace('_', '-')}: {value}" for name, value in headers.items()]
         if method == "POST" and "Content_Length" not in headers:
             lines.append(f"Content-Length: {len(body)}")
-        return self.public(("\r\n".join(lines) + "\r\n\r\n").encode() + body, source)
+        return self.public(("\r\n".join(lines) + "\r\n\r\n").encode() + body, source,
+                           refused_early=refused_early)
 
     def post(self, path: str, obj, source: str = ADMIN) -> bytes:
         return self.call("POST", path, json.dumps(obj).encode(), source)
