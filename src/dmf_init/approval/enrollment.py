@@ -16,6 +16,7 @@ them once `bind` has passed.
 
 from __future__ import annotations
 
+import hmac
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -59,6 +60,7 @@ class Enrollment:
     code: str | None = None  # a bootstrap record's one-time code. Held here and nowhere else
     stage: str = "new"  # new, registered, bound, released, committing
     release: Release | None = None  # set when the approver's own copy was released
+    secret: bytes | None = None  # the release's secret, kept until the session ends to compare
     fields: dict[str, Any] = field(default_factory=dict)  # the message of the step begun
     used: frozenset[str] = frozenset()  # nonces of passed steps
     pending: PendingCredential | None = None
@@ -66,6 +68,13 @@ class Enrollment:
     options: frozenset[bytes] = frozenset()
     removing: bytes | None = None
     transaction: Any = None  # set while an unknown outcome is open
+
+
+def check_secret(held: bytes | None, sent: object) -> None:
+    """Refuse a second request, or its retry, that doesn't carry the release's secret."""
+    given = unb64url(sent, "secret")
+    if held is None or not hmac.compare_digest(given, held):
+        raise FlowRefused("secret")
 
 
 def only(request: Mapping[str, Any], required: set[str], optional: set[str] = frozenset()) -> None:
