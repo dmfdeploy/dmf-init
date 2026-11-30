@@ -22,6 +22,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # The page's JavaScript tests run under Node, from pytest (tests/test_page_js.py).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
       - run: |
           python3 -m pip install -r requirements-ci.txt
           pip install .[dev]
