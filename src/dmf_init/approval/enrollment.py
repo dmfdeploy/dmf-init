@@ -67,6 +67,7 @@ class Enrollment:
     evidence: Evidence | None = None
     options: frozenset[bytes] = frozenset()
     removing: bytes | None = None
+    listed: int | None = None  # a removal's registry version when it listed the passkeys
     transaction: Any = None  # set while an unknown outcome is open
 
 
@@ -116,6 +117,13 @@ def claimed_group(requested: object, credentials: list[dict]) -> dict | None:
     if isinstance(requested, str) and requested in known:
         return {"group": requested}
     raise FlowRefused("group")
+
+
+def passkey_list(credentials: list[dict]) -> list[dict]:
+    """The removal's list, oldest first. Each entry is built from three named reads, so a field
+    added to a stored credential never reaches it (decision 42). A credential without a label or
+    date lists `null` for it."""
+    return [{"id": c["id"], "label": c.get("label"), "date": c.get("date")} for c in credentials]
 
 
 def evidence_of(session_id: str, pending: PendingCredential, evidence: Evidence) -> dict:

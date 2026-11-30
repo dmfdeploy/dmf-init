@@ -200,8 +200,17 @@ class Enroller(Harness):
                 "registry_version": begun["message"]["registry_version"],
                 "secret": released["secret"]}
 
+    def listed(self, session: str) -> dict:
+        """A removal's listing step: its first `begin`, with no `credential`."""
+        return self.offer(session, "remove-approve")
+
+    def begin_removal(self, session: str, removed: str) -> dict:
+        """The listing step, then the second `begin` that names the passkey to remove."""
+        self.listed(session)
+        return self.offer(session, "remove-approve", credential=removed)
+
     def removal(self, session: str, removed: bytes, approver: bytes) -> bytes:
-        begun = self.offer(session, "remove-approve", credential=b64url(removed))
+        begun = self.begin_removal(session, b64url(removed))
         return self.finish_raw(session, "remove-approve", assertion_for(begun, approver))
 
     def credential_route(self, session: str) -> bytes:

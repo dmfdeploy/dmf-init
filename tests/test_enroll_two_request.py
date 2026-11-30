@@ -204,7 +204,7 @@ def test_a_retry_queued_behind_another_entry_needs_the_secret(tmp_path):  # retr
         h.service.state.enroll(1, credential_record(SECOND_ID), WHO)
         h.service.state.enroll(2, credential_record(THIRD_ID), WHO)
         other = h.later("remove")
-        begun_other = h.offer(other, "remove-approve", credential=b64url(THIRD_ID))
+        begun_other = h.begin_removal(other, b64url(THIRD_ID))
         removal = {"session": other, "step": "remove-approve",
                    "response": assertion_for(begun_other, APPROVER_ID)}
         session, begun, answer = released(h)

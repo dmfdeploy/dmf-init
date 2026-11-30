@@ -215,8 +215,8 @@ def test_two_simultaneous_removals_commit_one_and_leave_one_credential(tmp_path)
     h = Enroller(tmp_path)
     h.service.state.enroll(1, credential_record(SECOND_ID), WHO)
     one, two = h.later("remove"), h.later("remove")
-    first = h.offer(one, "remove-approve", credential=A)
-    second = h.offer(two, "remove-approve", credential=B)
+    first = h.begin_removal(one, A)
+    second = h.begin_removal(two, B)
     results = together(
         lambda: h.finish_raw(one, "remove-approve", assertion_for(first, SECOND_ID)),
         lambda: h.finish_raw(two, "remove-approve", assertion_for(second, APPROVER_ID)))
