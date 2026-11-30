@@ -62,6 +62,27 @@ def test_delayed_append_after_retention_appends_nothing(tmp_path):
     assert record_bytes(tmp_path) == before
 
 
+def test_held_try_after_retention_appends_nothing(tmp_path):
+    # The owner holds a first try, a second try of the same bytes is written, and later
+    # transactions trim that entry. Only then does the held try go on. It appends nothing.
+    policy = Retention(segment_bytes=600, max_bytes=2500)
+    owner = make_owner(tmp_path, policy)
+    held: list[dict] = []
+    owner._mutex.acquire()
+    thread = threading.Thread(target=lambda: held.append(owner.append(ENROLL, body(0))))
+    thread.start()
+    for version in range(14):
+        fields = {**body(version), "event": "enroll", "actor": "approval-service"}
+        assert owner._log.write_once(fields)["seq"] == version + 2
+    assert verify(tmp_path).status is Status.TRIMMED
+    assert stored(tmp_path)[0]["seq"] > 2  # the entry of version 0 is gone
+    before = record_bytes(tmp_path)
+    owner._mutex.release()
+    thread.join()
+    assert held == [{"result": "refused"}]
+    assert record_bytes(tmp_path) == before
+
+
 def test_lost_reply_then_the_same_try_answers_the_same(tmp_path):
     owner = make_owner(tmp_path)
     owner.append(ENROLL, body(0))  # the caller never saw this answer

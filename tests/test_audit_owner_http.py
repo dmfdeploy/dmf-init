@@ -1,6 +1,7 @@
 """The audit owner's channel (G5): token review, routes, the client, rotation and one writer."""
 
 import json
+import re
 import socket
 import subprocess
 import sys
@@ -226,9 +227,14 @@ def test_the_client_meets_the_state_modules_owner_type(tmp_path, owner_url):
     (tmp_path / "state").mkdir()
     state = ApprovalState(tmp_path / "state", AuditClient(url, token_file))
     answer = state.enroll(0, A, WHO)  # WHO carries `actor` and `role`, which the client drops
-    entry = stored(tmp_path / "record")[1]
-    assert (answer["seq"], answer["hash"]) == (2, entry["hash"])
-    assert (entry["actor"], entry["reason"], "role" in entry) == ("approval-service", "test", False)
+    entries = stored(tmp_path / "record")
+    request_id = entries[1]["request_id"]  # the state module draws it at random
+    assert re.fullmatch(r"v0-[0-9a-f]{32}", request_id)
+    expected = expected_record(
+        {"request_id": request_id, "credential_id": "cred-a", "reason": "test"}
+    )
+    assert entries == expected  # no `role`, and `actor` is the service's
+    assert (answer["seq"], answer["hash"]) == (2, expected[1]["hash"])
     state.close()
 
 
