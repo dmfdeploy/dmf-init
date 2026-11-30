@@ -1,0 +1,268 @@
+"""Enrollment and removal on the server (D7): `register`, `bind`, `enroll-approve`,
+`remove-approve` and the first enrollment's confirmation.
+
+The rules come from these sections of the build plan:
+- "Transaction protocol (G1)": the registry and a copy change in one transaction, and its audit
+  entry is the commit point (`enroll_commit`). The last passkey is never removed.
+- "Purpose semantics (G11)": the message of each purpose. The service builds every field, and
+  the verifier (D4) recomputes the message.
+- "Copy design (G3)": the server checks a copy's layout, its length and the registry version,
+  and presents a pending credential's values as `bind` fixed them. A second `register`, `bind`
+  or `pk` never replaces them. The later comparison of the fingerprint (decision 109) is made
+  by the two pages, and the server does no check of it.
+- "First enrollment (decision 98)" and "Bootstrap confidentiality (G9)": the one-time code is
+  held in memory, compared in constant time and never written anywhere. Ten wrong codes burn
+  the record. The confirmation must carry the fingerprint of the credential presented.
+- "Limits and the uniform refusal (G4)": a refusal raises `FlowRefused` with a fixed word that
+  holds nothing from the client. A wrong code is a step 5 failure.
+
+A signature counter isn't stored: the record doesn't say that an `enroll-approve` or
+`remove-approve` assertion's counter is kept in the transaction, so a new credential starts at 0.
+"""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+from dataclasses import replace
+from typing import Any
+
+from .approve_flow import (
+    FlowRefused,
+    b64url,
+    parse_assertion,
+    registry_view,
+    short_code,
+    unb64url,
+)
+from .enroll_commit import REASONS, Transaction
+from .enroll_core import FlowCore
+from .enroll_messages import Step
+from .enrollment import (
+    Enrollment,
+    Evidence,
+    check_copy,
+    claimed_group,
+    only,
+    parse_registration,
+)
+from .fingerprint import fingerprint
+from .session_message import request_digest
+from .webauthn_cbor import Refusal
+from .webauthn_purpose import PK_BYTES, credential_digest, key_digest
+from .webauthn_verify import verify_assertion, verify_bind, verify_registration
+
+ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+CODE_LENGTH = 8
+BASE = {"session", "step"}
+
+
+class EnrollFlow(FlowCore):
+    # ---- creating a session ----
+
+    def create(self, kind: str) -> dict[str, Any]:
+        """Start a later enrollment or a removal for the console. It changes nothing by itself."""
+        registry, _ = registry_view(self._state.registry())
+        if not registry.entries:
+            raise FlowRefused("registry")
+        session = self._table.create_session(registry.version)
+        self._add(session.id, Enrollment(kind))
+        return {"session": session.id, "code": short_code(session.id),
+                "expires_at": int(session.expires_at)}
+
+    def create_bootstrap(self) -> dict[str, Any]:
+        """Start a first enrollment for the installer. The code leaves only in this answer."""
+        registry, _ = registry_view(self._state.registry())
+        if registry.entries:
+            raise FlowRefused("registry")
+        record = self._table.create_record()
+        code = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+        self._add(record.id, Enrollment("bootstrap", code=code))
+        return {"session": record.id, "code": code, "expires_at": int(record.expires_at)}
+
+    # ---- the page's calls ----
+
+    def begin(self, session_id: str, request: dict) -> dict[str, Any]:
+        step = self._step(request)
+        with self._lock:
+            enr, live = self._live(session_id, step)
+            return getattr(self, "_begin_" + step.replace("-", "_"))(session_id, enr, live, request)
+
+    def finish(self, session_id: str, request: dict) -> dict[str, Any]:
+        step = self._step(request)
+        with self._lock:
+            enr, live = self._live(session_id, step)
+            if enr.stage == "committing":  # an unknown outcome: send again, take nothing new
+                return self._settle(session_id, enr, self._committer.resume(enr.transaction))
+            run = getattr(self, "_finish_" + step.replace("-", "_"))
+            return run(session_id, enr, live, request)
+
+    def credential(self, session_id: str, request: dict) -> dict[str, Any]:
+        """The pending credential's values, as `bind` fixed them. The same on every call."""
+        only(request, {"session"})
+        with self._lock:
+            enr, _ = self._live(session_id, None)
+            return self._evidence(session_id, enr)
+
+    # ---- the installer's calls ----
+
+    def evidence(self, session_id: str) -> dict[str, Any]:
+        with self._lock:
+            enr, _ = self._live(session_id, None, kind="bootstrap")
+            return self._evidence(session_id, enr)
+
+    def confirm(self, session_id: str, request: dict) -> dict[str, Any]:
+        """Run the first enrollment's transaction if the fingerprint and the copy are right."""
+        only(request, {"session", "fingerprint", "registry_version", "copy"}, {"group"})
+        with self._lock:
+            enr, _ = self._live(session_id, None, kind="bootstrap")
+            if enr.stage == "committing":
+                return self._settle(session_id, enr, self._committer.resume(enr.transaction))
+            if enr.stage != "bound" or enr.pending is None:
+                raise FlowRefused("state")
+            pending = enr.pending
+            shown = fingerprint(pending.credential_id, pending.public_key, session_id)
+            sent = request["fingerprint"]
+            if not (isinstance(sent, str) and sent.isascii()
+                    and hmac.compare_digest(sent.encode(), shown.encode())):
+                raise FlowRefused("fingerprint")
+            registry, _ = registry_view(self._state.registry())
+            return self._enroll(session_id, enr, registry, request)
+
+    # ---- the steps ----
+
+    def _begin_register(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE, {"code"} if enr.kind == "bootstrap" else set())
+        if enr.stage != "new":  # the code admits one registration, and later calls are refused
+            raise FlowRefused("state")
+        if enr.kind == "bootstrap":
+            self._check_code(session_id, enr, request.get("code"))
+        if enr.fields:  # every device that holds the code signs the one message
+            return self._messages.again(enr)
+        registry, _ = registry_view(self._state.registry())
+        step = Step("register", registry.version, request_digest("register", {}))
+        return self._messages.offer(enr, session_id, live.expires_at, step)
+
+    def _finish_register(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"response"})
+        self._expect(enr, "new", "register")
+        response = parse_registration(request["response"])
+        registry, _ = registry_view(self._state.registry())
+        try:
+            pending = verify_registration(self._messages.ceremony(enr, "open", registry), response)
+        except Refusal as refusal:
+            raise FlowRefused(refusal.code) from None
+        if enr.kind == "bootstrap" and not self._table.move_record(session_id, "pending-confirm"):
+            raise FlowRefused("state")
+        self._advance(enr, "registered", pending=pending)
+        return {"result": "registered"}
+
+    def _begin_bind(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"pk"})
+        if enr.stage != "registered" or enr.fields:  # `pk` is stored once and never replaced
+            raise FlowRefused("state")
+        pk = unb64url(request["pk"], "key")
+        if len(pk) != PK_BYTES:
+            raise FlowRefused("key")
+        pending = replace(enr.pending, pk=pk)
+        enr.pending = pending
+        digest = credential_digest("bind", pending.credential_id)
+        step = Step("bind", pending.registry_version, digest, key_digest(pk))
+        return self._messages.offer(enr, session_id, live.expires_at, step)
+
+    def _finish_bind(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"response"})
+        self._expect(enr, "registered", "bind")
+        response = parse_assertion(request["response"])
+        registry, _ = registry_view(self._state.registry())
+        ctx = self._messages.ceremony(enr, "open", registry)
+        try:
+            bound = verify_bind(ctx, response)
+        except Refusal as refusal:
+            raise FlowRefused(refusal.code) from None
+        evidence = Evidence(dict(enr.fields), response.authenticator_data,
+                            response.client_data_json, response.signature)
+        self._advance(enr, "bound", pending=bound, evidence=evidence)
+        return {"result": "bound"}
+
+    def _begin_enroll_approve(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE)
+        pending = enr.pending
+        if enr.stage != "bound" or enr.fields:
+            raise FlowRefused("state")
+        registry, _ = registry_view(self._state.registry())
+        if registry.version != pending.bind_version:  # the copy would be made against another
+            raise FlowRefused("registry")
+        digest = credential_digest("enroll-approve", pending.credential_id)
+        enr.options = frozenset(registry.entries)
+        step = Step("enroll-approve", registry.version, digest, pending.bind_recipient)
+        answer = self._messages.offer(enr, session_id, live.expires_at, step)
+        answer["options"] = sorted(b64url(i) for i in enr.options)
+        answer["groups"] = self._groups()
+        return answer
+
+    def _finish_enroll_approve(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"response", "registry_version", "copy"}, {"group"})
+        self._expect(enr, "bound", "enroll-approve")
+        response = parse_assertion(request["response"])
+        registry, _ = registry_view(self._state.registry())
+        ctx = self._messages.ceremony(enr, "pending", registry)
+        try:
+            verify_assertion(ctx, response)
+        except Refusal as refusal:
+            raise FlowRefused(refusal.code) from None
+        return self._enroll(session_id, enr, registry, request)
+
+    def _begin_remove_approve(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"credential"})
+        if enr.stage != "new" or enr.fields:
+            raise FlowRefused("state")
+        removing = unb64url(request["credential"], "credential")
+        registry, _ = registry_view(self._state.registry())
+        if removing not in registry.entries:
+            raise FlowRefused("credential")
+        enr.removing, enr.options = removing, frozenset(registry.entries)
+        digest = credential_digest("remove-approve", removing)
+        step = Step("remove-approve", registry.version, digest)
+        answer = self._messages.offer(enr, session_id, live.expires_at, step)
+        answer["options"] = sorted(b64url(i) for i in enr.options)
+        return answer
+
+    def _finish_remove_approve(self, session_id, enr, live, request) -> dict[str, Any]:
+        only(request, BASE | {"response"})
+        self._expect(enr, "new", "remove-approve")
+        response = parse_assertion(request["response"])
+        registry, _ = registry_view(self._state.registry())
+        ctx = self._messages.ceremony(enr, "pending", registry)
+        try:
+            verified = verify_assertion(ctx, response)
+        except Refusal as refusal:
+            raise FlowRefused(refusal.code) from None
+        tx = Transaction("remove", registry.version, b64url(enr.removing),
+                         approver_id=b64url(verified.credential_id),
+                         fields={"reason": REASONS["remove"]})
+        return self._commit(session_id, enr, tx)
+
+    # ---- shared pieces ----
+
+    def _enroll(self, session_id, enr, registry, request) -> dict[str, Any]:
+        """Build the one credential's record and run the transaction (G1)."""
+        pending = enr.pending
+        version = request["registry_version"]
+        if type(version) is not int or registry.version != pending.bind_version:
+            raise FlowRefused("registry")
+        copy = check_copy(request["copy"])
+        claimed = claimed_group(request.get("group"), self._state.registry()["credentials"])
+        extra = {"claimed": claimed} if claimed else {}
+        credential = {"id": b64url(pending.credential_id), "public_key": b64url(pending.public_key),
+                      "counter": 0, "copy": copy, **extra}
+        tx = Transaction("enroll", version, credential["id"], credential,
+                         fields={"reason": REASONS[enr.kind], **extra})
+        return self._commit(session_id, enr, tx)
+
+    def _check_code(self, session_id: str, enr: Enrollment, sent: object) -> None:
+        """A wrong code counts toward the ten that burn the record. The code is never echoed."""
+        if not (isinstance(sent, str) and sent.isascii()
+                and hmac.compare_digest(sent.encode(), enr.code.encode())):
+            self._table.wrong_code(session_id)
+            raise FlowRefused("code")

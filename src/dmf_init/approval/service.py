@@ -23,11 +23,14 @@ from ..audit.counter import FailedAttempts
 from ..audit.owner_http import Review
 from .approve_flow import ApproveFlow, Executor, Site
 from .catalogue import load_catalogue
+from .enroll_flow import EnrollFlow
 from .internal_http import InternalServer
 from .limits import Limits
 from .public_http import PublicServer
 from .sessions import SessionTable
 from .state import ApprovalState, Owner
+
+INSTALLER = "system:serviceaccount:dmf-approval:approval-installer"
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class ServiceConfig:
     console_username: str  # the console's full name, `system:serviceaccount:<ns>:<name>`
     public_address: tuple[str, int] = ("0.0.0.0", 8443)
     internal_address: tuple[str, int] = ("0.0.0.0", 8080)
+    installer_username: str = INSTALLER  # who may start and confirm a first enrollment (G5)
 
 
 class ApprovalService:
@@ -64,12 +68,13 @@ class ApprovalService:
         table = SessionTable(clock)
         site = Site(config.rp_id, config.origin, clock)
         flow = ApproveFlow(self.state, table, catalogue, site, executor)
+        enrollment = EnrollFlow(self.state, table, site)
         limits = Limits(self._counter, clock)
         try:
-            self.public = PublicServer(config.public_address, flow, table, limits,
+            self.public = PublicServer(config.public_address, (flow, enrollment), table, limits,
                                        config.static_dir)
-            self.internal = InternalServer(config.internal_address, flow, review,
-                                           config.console_username)
+            self.internal = InternalServer(config.internal_address, (flow, enrollment), review,
+                                           (config.console_username, config.installer_username))
         except BaseException:
             self.close()
             raise
