@@ -9,6 +9,7 @@ description = "DMF Init - stateless localhost bootstrap container for DMF enviro
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "cryptography>=44",
   "fastapi>=0.115,<1",
   "itsdangerous>=2.2,<3",
   "pydantic>=2,<3",
