@@ -24,7 +24,7 @@ export const TEXT = {
   enrolled: "The new passkey was added. It can approve from now on.",
   noFingerprint: "No fingerprint is shown, because this page has no result of its own to compute it "
     + "from. Cancel this enrollment and start again from the console.",
-  warning: "Recommended: add a second passkey that lives in another account. One passkey is a single "
+  warning: "Add a second passkey that lives in another account. One passkey is a single "
     + "point of loss. The count of passkeys per account is reported by you and isn't verified.",
 };
 

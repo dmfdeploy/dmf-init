@@ -1,0 +1,76 @@
+// The page's own view: what it shows for a link, for a new link in the same tab, for the
+// second-passkey warning, and after a flow ends in success. The two roles are scripted.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { mount } from "../../src/dmf_init/approval/page/main.js";
+import { TEXT } from "../../src/dmf_init/approval/page/text.js";
+import { fakePage } from "./support/dom.mjs";
+
+const FIRST = "AAECAwQFBgcICQoLDA0ODw";
+const SECOND = "EBESExQVFhcYGRobHB0eHw";
+const APPROVE = "Approve a new passkey from this device";
+const ADD = "Add a passkey on this device";
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+const approver = (groups) => ({
+  runEnrolled: async (env) => { assert.equal(await env.confirm("P24O MYH5 FW4E RT4P"), true); return { groups }; },
+});
+
+test("a link opened in a tab that shows the page replaces the missing-link message", () => {
+  const page = fakePage("");
+  mount(page.doc, page.win, {});
+  assert.equal(page.app.textContent, TEXT.noLink);
+  page.follow(`#${FIRST}`);
+  assert.notEqual(page.app.textContent, TEXT.noLink);
+  assert.ok(page.buttons().length === 2);
+});
+
+test("a second link starts the flow for the second session", async () => {
+  const page = fakePage(`#${FIRST}`);
+  const seen = [];
+  mount(page.doc, page.win, { runEnrolled: async (_env, session) => { seen.push(session); return { groups: [] }; },
+    runNewDevice: async () => "X" });
+  page.follow(`#${SECOND}`);
+  page.press(APPROVE);
+  await settle();
+  assert.deepEqual(seen, [SECOND]);
+  assert.equal(page.win.location.hash, ""); // the fragment leaves the address again
+});
+
+test("the second-passkey warning says Recommended once, with its icon", async () => {
+  const page = fakePage(`#${FIRST}`);
+  mount(page.doc, page.win, approver([]));
+  page.press(APPROVE);
+  await settle();
+  page.press("They match");
+  await settle();
+  const [warning] = page.app.find((n) => n.attributes.class === "warning");
+  assert.equal(warning.textContent.match(/Recommended/g).length, 1);
+  assert.match(warning.textContent, /^⚠ Recommended: Add a second passkey/);
+});
+
+test("after the new passkey was added the approver's page has no buttons and no fingerprint", async () => {
+  const page = fakePage(`#${FIRST}`);
+  mount(page.doc, page.win, approver([]));
+  page.press(APPROVE);
+  await settle();
+  assert.ok(page.app.find((n) => n.attributes.id === "fingerprint").length === 1);
+  page.press("They match");
+  await settle();
+  assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
+  assert.equal(page.buttons().length, 0);
+  assert.equal(page.app.find((n) => n.attributes.id === "fingerprint").length, 0);
+  assert.equal(page.app.find((n) => n.tag === "input").length, 0);
+});
+
+test("the new device's finished screen offers no start controls and keeps its fingerprint", async () => {
+  const page = fakePage(`#${FIRST}`);
+  mount(page.doc, page.win, { runNewDevice: async () => "P24O MYH5 FW4E RT4P" });
+  page.press(ADD);
+  await settle();
+  assert.equal(page.buttons().length, 0);
+  assert.equal(page.app.find((n) => n.tag === "input").length, 0);
+  assert.equal(page.app.find((n) => n.attributes.id === "fingerprint")[0].textContent, "P24O MYH5 FW4E RT4P");
+});
