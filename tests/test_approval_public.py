@@ -16,11 +16,13 @@ from approval_service_support import (
     REFUSAL,
     REQUEST,
     Harness,
+    drip_then_read,
     finish_response,
     ok,
     status_of,
 )
 
+from dmf_init.approval import public_http
 from dmf_init.approval.public_http import MAX_BODY, PublicHandler, read_body
 
 FORBIDDEN = {400, 401, 403, 405, 409, 413, 429, 500}
@@ -180,26 +182,50 @@ def test_a_withheld_or_partial_body_gets_the_refusal_and_is_counted(h, monkeypat
     assert h.flow_state(session) == "new"
 
 
+def test_a_body_sent_one_byte_at_a_time_is_cut_off_at_the_deadline(h, monkeypatch):
+    monkeypatch.setattr(public_http, "BODY_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
+    session = h.create()["session"]
+    before = h.counter().total
+    head = f"POST {BEGIN} HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n".encode()
+    reply, delay = drip_then_read(h.public_port, head, interval=0.4)
+    assert reply == REFUSAL
+    assert delay < 2.0  # the deadline of 1 s and a margin
+    assert h.counter().total == before + 1
+    assert h.counter().recent()[-1]["reason"] == "oversize"
+    assert h.flow_state(session) == "new"
+
+
+class Wire:
+    """The socket's two timeout methods, for a stream that has no socket."""
+
+    def gettimeout(self):
+        return None
+
+    def settimeout(self, value) -> None:
+        pass
+
+
 class Counting(io.BytesIO):
     def __init__(self, data: bytes) -> None:
         super().__init__(data)
         self.taken = 0
 
-    def read(self, size=-1):
-        data = super().read(size)
+    def read1(self, size=-1):
+        data = super().read1(size)
         self.taken += len(data)
         return data
 
 
 def test_the_service_reads_at_most_one_byte_past_16_kib():
     stream = Counting(b"x" * 20000)
-    assert read_body(stream, {"Content-Length": "20000"}) is None
+    assert read_body(Wire(), stream, {"Content-Length": "20000"}) is None
     assert stream.taken == MAX_BODY + 1
     stream = Counting(b"x" * 100000)  # six digits: oversize without a read
-    assert read_body(stream, {"Content-Length": "100000"}) is None
+    assert read_body(Wire(), stream, {"Content-Length": "100000"}) is None
     assert stream.taken == 0
     stream = Counting(b"y" * MAX_BODY)
-    assert read_body(stream, {"Content-Length": str(MAX_BODY)}) == b"y" * MAX_BODY
+    assert read_body(Wire(), stream, {"Content-Length": str(MAX_BODY)}) == b"y" * MAX_BODY
 
 
 # ---- the three kinds of answer, and the static files ----

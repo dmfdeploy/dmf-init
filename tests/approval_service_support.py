@@ -15,6 +15,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 from pathlib import Path
 
 from approval_catalogue_support import build_mount
@@ -189,3 +190,34 @@ def finish_response(begun: dict, flags: int = 0x05, counter: int = 1) -> dict:
                               "origin": ORIGIN, "crossOrigin": False}).encode()
     return {"raw_id": b64url(APPROVER_ID), "client_data_json": b64url(client_json),
             "authenticator_data": b64url(data), "signature": b64url(sign(data, client_json))}
+
+
+def drip_then_read(
+    port: int, head: bytes, interval: float, give_up: float = 10
+) -> tuple[bytes, float]:
+    """Send `head`, then one byte every `interval` seconds, and return the reply and its delay.
+
+    A server that has no total limit on the body read keeps waiting, so the reply doesn't come
+    before `give_up` and the socket's own timeout raises.
+    """
+    done = threading.Event()
+    with socket.create_connection(("127.0.0.1", port), timeout=give_up) as client:
+        def drip() -> None:
+            try:
+                client.sendall(head)
+                while not done.wait(interval):
+                    client.sendall(b" ")
+            except OSError:
+                pass
+
+        sender = threading.Thread(target=drip, daemon=True)
+        started = time.monotonic()
+        sender.start()
+        reply = b""
+        try:
+            while chunk := client.recv(65536):
+                reply += chunk
+        finally:
+            done.set()
+            sender.join()
+    return reply, time.monotonic() - started
