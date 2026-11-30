@@ -37,7 +37,7 @@ def h(tmp_path):
 def removing(h, removed: bytes, approver: bytes) -> dict:
     """A removal session, begun, with the request that finishes it."""
     session = h.later("remove")
-    begun = h.offer(session, "remove-approve", credential=b64url(removed))
+    begun = h.begin_removal(session, b64url(removed))
     return {"session": session, "step": "remove-approve",
             "response": assertion_for(begun, approver)}
 

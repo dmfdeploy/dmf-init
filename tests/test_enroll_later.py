@@ -138,7 +138,7 @@ def test_a_pending_credential_cannot_approve_enroll_approve_or_remove(h):  # cas
                            copy=COPY, registry_version=2)
     assert refused == REFUSAL
     removal = h.later("remove")
-    asked = h.offer(removal, "remove-approve", credential=b64url(SECOND_ID))
+    asked = h.begin_removal(removal, b64url(SECOND_ID))
     assert h.finish_raw(removal, "remove-approve", assertion_for(asked, CRED_ID)) == REFUSAL
     approval, begun = h.started()
     assert h.finish(approval, assertion_for(begun, CRED_ID)) == REFUSAL
@@ -174,7 +174,7 @@ def test_a_console_session_with_no_enrolled_assertion_changes_nothing(h):  # cas
     assert h.registry()["version"] == 1 and len(h.owner.entries) == 1
     h.service.state.enroll(1, credential_record(SECOND_ID), WHO)  # a second, so one can go
     removal = h.later("remove")
-    asked = h.offer(removal, "remove-approve", credential=b64url(APPROVER_ID))
+    asked = h.begin_removal(removal, b64url(APPROVER_ID))
     assert h.finish_raw(removal, "remove-approve", {}) == REFUSAL
     by_pending = assertion_for(asked, CRED_ID)  # a credential that isn't enrolled
     assert h.finish_raw(removal, "remove-approve", by_pending) == REFUSAL

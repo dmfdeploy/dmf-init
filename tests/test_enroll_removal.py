@@ -26,7 +26,7 @@ def h(tmp_path):
 def test_a_removal_approved_by_another_passkey_takes_one_credential_and_its_copy(h):  # case 23
     before = h.registry()
     session = h.later("remove")
-    begun = h.offer(session, "remove-approve", credential=A)
+    begun = h.begin_removal(session, A)
     assert begun["message"]["request_digest"] != DIGESTS["remove-approve"]  # A isn't 40..4f
     assert begun["message"]["recipient"] == "" and begun["options"] == sorted([A, B])
     answer = ok(h.finish_raw(session, "remove-approve", assertion_for(begun, SECOND_ID)))
@@ -45,14 +45,14 @@ def test_a_removal_approved_by_another_passkey_takes_one_credential_and_its_copy
 def test_the_remove_message_digest_is_the_plans_for_the_credential_40_to_4f(h):  # G11
     h.service.state.enroll(2, credential_record(CRED_ID), WHO)
     session = h.later("remove")
-    begun = h.offer(session, "remove-approve", credential=b64url(CRED_ID))
+    begun = h.begin_removal(session, b64url(CRED_ID))
     assert begun["message"]["request_digest"] == DIGESTS["remove-approve"]
     assert begun["message"]["registry_version"] == 3
 
 
 def test_a_passkey_cannot_approve_its_own_removal(h):  # case 21
     session = h.later("remove")
-    begun = h.offer(session, "remove-approve", credential=A)
+    begun = h.begin_removal(session, A)
     own = h.finish_raw(session, "remove-approve", assertion_for(begun, APPROVER_ID))
     assert own == REFUSAL
     assert h.enrolled_ids() == [A, B] and h.registry()["version"] == 2
@@ -65,7 +65,7 @@ def test_the_last_passkey_is_never_removed(h):  # case 22
     h.service.state.remove(2, A, B, WHO)
     assert h.enrolled_ids() == [B]
     session = h.later("remove")
-    begun = h.offer(session, "remove-approve", credential=B)
+    begun = h.begin_removal(session, B)
     assert h.finish_raw(session, "remove-approve", assertion_for(begun, SECOND_ID)) == REFUSAL
     assert h.enrolled_ids() == [B]
     assert [e["event"] for e in h.owner.entries].count("remove") == 1  # only the setup's
@@ -73,16 +73,16 @@ def test_the_last_passkey_is_never_removed(h):  # case 22
 
 def test_a_credential_that_isnt_registered_cannot_be_named_for_removal(h):  # G11
     session = h.later("remove")
+    h.listed(session)
     assert h.offer_raw(session, "remove-approve", credential=C) == REFUSAL
     assert h.offer_raw(session, "remove-approve", credential="not base64!") == REFUSAL
-    assert h.offer_raw(session, "remove-approve") == REFUSAL
     assert h.enrolled_ids() == [A, B]
 
 
 def test_a_credential_removed_after_begin_cannot_be_removed_again(h):  # case 4
     first, second = h.later("remove"), h.later("remove")
-    begun_first = h.offer(first, "remove-approve", credential=B)
-    begun_second = h.offer(second, "remove-approve", credential=B)
+    begun_first = h.begin_removal(first, B)
+    begun_second = h.begin_removal(second, B)
     done = h.finish_raw(first, "remove-approve", assertion_for(begun_first, APPROVER_ID))
     assert ok(done)["result"] == "done"
     again = h.finish_raw(second, "remove-approve", assertion_for(begun_second, APPROVER_ID))
@@ -93,5 +93,5 @@ def test_a_credential_removed_after_begin_cannot_be_removed_again(h):  # case 4
 
 def test_a_removal_changes_nothing_until_the_assertion(h):  # case 20
     session = h.later("remove")
-    h.offer(session, "remove-approve", credential=A)
+    h.begin_removal(session, A)
     assert h.registry()["version"] == 2 and len(h.owner.entries) == 2

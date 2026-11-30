@@ -16,6 +16,10 @@ The rules come from these sections of the build plan:
 - "Limits and the uniform refusal (G4)": a refusal raises `FlowRefused` with a fixed word that
   holds nothing from the client. A wrong code is a step 5 failure.
 
+"Removal's listing step (decision 113)": a removal's first `begin` has no `credential` and
+answers with the passkeys to choose from, once. The second `begin` must follow it at the same
+registry version.
+
 A signature counter isn't stored: the record doesn't say that an `enroll-approve` or
 `remove-approve` assertion's counter is kept in the transaction, so a new credential starts at 0.
 """
@@ -47,6 +51,7 @@ from .enrollment import (
     claimed_group,
     only,
     parse_registration,
+    passkey_list,
 )
 from .fingerprint import fingerprint
 from .session_message import request_digest
@@ -245,11 +250,18 @@ class EnrollFlow(FlowCore):
         return self._enroll(session_id, enr, registry, request)
 
     def _begin_remove_approve(self, session_id, enr, live, request) -> dict[str, Any]:
-        only(request, BASE | {"credential"})
+        only(request, BASE, {"credential"})
         if enr.stage != "new" or enr.fields:
             raise FlowRefused("state")
-        removing = unb64url(request["credential"], "credential")
         registry, _ = registry_view(self._state.registry())
+        if "credential" not in request:  # the listing step answers once and builds no message
+            if enr.listed is not None:
+                raise FlowRefused("state")
+            enr.listed = registry.version
+            return {"passkeys": passkey_list(self._state.registry()["credentials"])}
+        if enr.listed != registry.version:  # no list was shown, or the one shown is out of date
+            raise FlowRefused("registry")
+        removing = unb64url(request["credential"], "credential")
         if removing not in registry.entries:
             raise FlowRefused("credential")
         enr.removing, enr.options = removing, frozenset(registry.entries)
