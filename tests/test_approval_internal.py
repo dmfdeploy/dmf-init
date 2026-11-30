@@ -14,6 +14,7 @@ from approval_service_support import (
     CONSOLE,
     REQUEST,
     Harness,
+    drip_headers,
     drip_request_line,
     drip_then_read,
     executor,
@@ -247,6 +248,17 @@ def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_dea
     monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
     reply, delay = drip_request_line(h.internal_port, interval=0.2)
     assert reply == b""  # the connection ended while the request was parsed: no answer
+    assert delay < 2.0  # the deadline of 1 s and a margin
+    assert nothing_created(h)
+
+
+def test_headers_sent_one_byte_at_a_time_are_cut_off_at_the_connection_deadline(h, monkeypatch):
+    from dmf_init.approval.internal_http import InternalHandler
+
+    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
+    reply, delay = drip_headers(h.internal_port, interval=0.2)
+    assert reply == b""  # the connection ended while the headers were parsed: no answer
     assert delay < 2.0  # the deadline of 1 s and a margin
     assert nothing_created(h)
 
