@@ -8,6 +8,8 @@ import threading
 
 import pytest
 from approval_state_support import (
+    COPY_A,
+    COPY_B,
     WHO,
     A,
     B,
@@ -31,7 +33,13 @@ def test_first_transaction_commits_version_one(tmp_path):
     assert state.registry() == {"version": 1, "credentials": [A]}
     assert json.loads((tmp_path / "registry.json").read_bytes()) == {
         "version": 1,
-        "credentials": [{"id": "cred-a", "copy": "copy-a", "attestation": {"x": 1, "y": [1, 2]}}],
+        "credentials": [
+            {
+                "id": "cred-a",
+                "copy": 'caf\u00e9 \u2028 "q" \\ end',
+                "attestation": {"x": 1, "y": [1, 2]},
+            }
+        ],
     }
     assert not (tmp_path / PENDING).exists()
     entry = owner.entries[0]
@@ -45,12 +53,15 @@ def test_first_transaction_commits_version_one(tmp_path):
 
 def test_enrollment_adds_one_copy_and_keeps_the_others_byte_identical(tmp_path):
     state = two_credentials(tmp_path, FakeOwner())
-    before = json.loads(registry_file(tmp_path))
+    old = registry_file(tmp_path)
+    assert old.count(COPY_A) == 1
+    assert old.count(COPY_B) == 1
     state.enroll(2, C, WHO)
-    after = json.loads(registry_file(tmp_path))
-    assert after == {"version": 3, "credentials": [A, B, C]}
-    assert after["credentials"][:2] == before["credentials"]
-    assert registry_file(tmp_path).count(b'"copy-a"') == 1
+    new = registry_file(tmp_path)
+    assert new.count(COPY_A) == 1
+    assert new.count(COPY_B) == 1
+    assert new.count(b'"copy-c"') == 1
+    assert json.loads(new) == {"version": 3, "credentials": [A, B, C]}
 
 
 def test_removal_takes_exactly_one_credential_and_copy_away(tmp_path):
@@ -58,10 +69,64 @@ def test_removal_takes_exactly_one_credential_and_copy_away(tmp_path):
     state = two_credentials(tmp_path, owner)
     state.enroll(2, C, WHO)
     state.remove(3, "cred-b", "cred-a", WHO)
-    assert json.loads(registry_file(tmp_path)) == {"version": 4, "credentials": [A, C]}
+    new = registry_file(tmp_path)
+    assert new.count(COPY_A) == 1
+    assert new.count(b'"copy-c"') == 1
+    assert COPY_B not in new
+    assert json.loads(new) == {"version": 4, "credentials": [A, C]}
     assert owner.entries[-1]["event"] == "remove"
     assert owner.entries[-1]["credential_id"] == "cred-b"
-    assert b"copy-b" not in registry_file(tmp_path)
+
+
+def test_a_closed_object_cannot_disturb_the_object_that_holds_the_volume(tmp_path):
+    owner = FakeOwner()
+    old = open_state(tmp_path, owner)
+    owner.down = True
+    with pytest.raises(OutcomeUnknown):
+        old.enroll(0, A, WHO)
+    old.close()  # A is pending in the old object
+    owner.down = False
+    current = open_state(tmp_path, owner)  # recovery commits A
+    owner.drop_answers = 1
+    with pytest.raises(OutcomeUnknown):
+        current.enroll(1, B, WHO)  # B is written, its reply lost, its pending.json on disk
+    files = {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.name != "volume.lock"}
+    calls = len(owner.calls)
+    with pytest.raises(RuntimeError):
+        old.retry()
+    with pytest.raises(RuntimeError):
+        old.enroll(1, C, WHO)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.name != "volume.lock"} == files
+    assert len(owner.calls) == calls
+    current.close()
+    reopened = open_state(tmp_path, owner)
+    assert reopened.registry() == {"version": 2, "credentials": [A, B]}
+    assert [e["credential_id"] for e in owner.entries] == ["cred-a", "cred-b"]
+
+
+def test_close_waits_for_a_call_in_flight(tmp_path):
+    owner = FakeOwner()
+    state = open_state(tmp_path, owner)
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_owner(entry):
+        entered.set()
+        release.wait()
+        return owner(entry)
+
+    state._owner = slow_owner
+    enrolling = threading.Thread(target=lambda: state.enroll(0, A, WHO))
+    enrolling.start()
+    entered.wait()
+    closing = threading.Thread(target=state.close)
+    closing.start()
+    closing.join(0.3)
+    still_closing = closing.is_alive()  # the lock is held while the owner call runs
+    release.set()  # release before asserting, so a failure can't leave a thread waiting
+    enrolling.join()
+    closing.join()
+    assert still_closing
+    assert json.loads(registry_file(tmp_path)) == {"version": 1, "credentials": [A]}
 
 
 def test_a_credential_cannot_approve_its_own_removal(tmp_path):
