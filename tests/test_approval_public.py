@@ -16,6 +16,7 @@ from approval_service_support import (
     REFUSAL,
     REQUEST,
     Harness,
+    drip_headers,
     drip_request_line,
     drip_then_read,
     finish_response,
@@ -205,6 +206,15 @@ def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_dea
     assert not h.table().anything_live()  # no session: the refusal path is the one under test
     reply, delay = drip_request_line(h.public_port, interval=0.2)
     assert reply == b""  # the connection ended while the request was parsed: no answer
+    assert delay < 2.0  # the deadline of 1 s and a margin
+
+
+def test_headers_sent_one_byte_at_a_time_are_cut_off_at_the_connection_deadline(h, monkeypatch):
+    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
+    h.create()  # a live session, so the handler reaches its header parse
+    reply, delay = drip_headers(h.public_port, interval=0.2)
+    assert reply == b""  # the connection ended while the headers were parsed: no answer
     assert delay < 2.0  # the deadline of 1 s and a margin
 
 

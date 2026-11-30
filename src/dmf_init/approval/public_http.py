@@ -60,6 +60,9 @@ def start_deadline(connection) -> threading.Timer:
     shut down while the standard library parses the request ends with no answer, which is what
     the library does for any dropped connection. The timer is a daemon, so it never keeps the
     process alive.
+
+    The number of simultaneous connections isn't bounded here. That is a question for the
+    deployment step (D10).
     """
 
     def expire() -> None:
@@ -106,6 +109,8 @@ def read_exactly(connection, rfile, count: int) -> bytes | None:
             parts.append(chunk)
             missing -= len(chunk)
     except OSError:  # the socket timed out, or the client reset the connection
+        return None
+    if time.monotonic() > deadline:  # the last chunk came in after the deadline
         return None
     return b"".join(parts)
 

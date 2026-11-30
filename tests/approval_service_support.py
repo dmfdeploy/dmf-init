@@ -224,6 +224,39 @@ def drip_request_line(port: int, interval: float, give_up: float = 10) -> tuple[
         return reply, time.monotonic() - started
 
 
+def drip_headers(port: int, interval: float, give_up: float = 10) -> tuple[bytes, float]:
+    """Send a complete request line, then header bytes one at a time, never ending the headers.
+
+    Returns the bytes read and the time until the server closed the connection. A server with
+    no deadline for the headers keeps the thread, so nothing closes before `give_up`.
+    """
+    done = threading.Event()
+    with socket.create_connection(("127.0.0.1", port), timeout=give_up) as client:
+        client.sendall(b"GET / HTTP/1.1\r\n")
+
+        def drip() -> None:
+            try:
+                for byte in b"X-Slow: " + b"a" * 1000:
+                    if done.wait(interval):
+                        return
+                    client.sendall(bytes([byte]))
+            except OSError:
+                pass
+
+        sender = threading.Thread(target=drip, daemon=True)
+        started = time.monotonic()
+        sender.start()
+        reply = b""
+        try:
+            while chunk := client.recv(65536):
+                reply += chunk
+        except ConnectionResetError:
+            pass
+        finally:
+            done.set()
+        return reply, time.monotonic() - started
+
+
 def drip_then_read(
     port: int, head: bytes, interval: float, give_up: float = 10
 ) -> tuple[bytes, float]:
