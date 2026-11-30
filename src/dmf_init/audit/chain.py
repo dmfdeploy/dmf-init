@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import retention
+from .once import decide
 from .retention import Retention
 from .schema import MAX_ENTRY_BYTES, AuditSchemaError, validate
 from .segment import (
@@ -75,6 +76,20 @@ class AuditLog:
         except OSError as exc:
             raise AuditWriteError(f"audit record not written: {exc}") from exc
 
+    def write_once(self, entry: dict) -> dict:
+        """Append the entry unless its request ID is already written, and make it durable.
+
+        G1's version rule runs inside the lock, after the chain check. An entry that is
+        already written is flushed again and returned, so it counts only once it is on
+        disk. Raises AppendRefused for a try that can never be written, AuditSchemaError for
+        an entry that fails the schema, and AuditWriteError for anything else.
+        """
+        checked = validate(entry)
+        try:
+            return self._append(checked, check_integrity=True, once=True)
+        except OSError as exc:
+            raise AuditWriteError(f"audit record not written: {exc}") from exc
+
     def try_write(self, entry: dict) -> bool:
         """Append the entry if possible. Never raises; a failure is counted in `dropped`.
 
@@ -88,16 +103,16 @@ class AuditLog:
             return False
         return True
 
-    def _append(self, fields: dict, *, check_integrity: bool) -> dict:
+    def _append(self, fields: dict, *, check_integrity: bool, once: bool = False) -> dict:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         lock_fd = os.open(self.directory / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
-            return self._append_locked(fields, check_integrity)
+            return self._append_locked(fields, check_integrity, once)
         finally:
             os.close(lock_fd)  # closing releases the lock
 
-    def _append_locked(self, fields: dict, check_integrity: bool) -> dict:
+    def _append_locked(self, fields: dict, check_integrity: bool, once: bool) -> dict:
         with contextlib.suppress(OSError):
             retention.finish_interrupted_trim(self.directory)
         found = segments(self.directory)
@@ -109,6 +124,11 @@ class AuditLog:
                     f"the record is broken ({result.status.value} at seq {result.seq}); "
                     "no gated write until it is restored or rebuilt"
                 )
+        if once:
+            written = decide(self.directory, fields)
+            if written is not None:
+                self._flush(written[1])
+                return written[0]
         entries = []
         if tail is None:
             tail = (0, GENESIS_PREV)
@@ -128,7 +148,7 @@ class AuditLog:
         ):
             number, path = number + 1, self.directory / segment_name(number + 1)
             rolled = True
-        self._write(path, data, created=rolled or not found)
+        self._write(path, data, sync_dir=rolled or not found or once)
         if rolled:
             # Trimming is housekeeping: the entry is already durable, so a failure here
             # must not turn into a failed write.
@@ -162,7 +182,16 @@ class AuditLog:
             raise AuditWriteError("the anchor exists but every segment is missing")
         return None
 
-    def _write(self, path: Path, data: bytes, *, created: bool) -> None:
+    def _flush(self, path: Path) -> None:
+        """Flush a segment and the directory, for an entry that a crashed write may have left."""
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        fsync_dir(self.directory)
+
+    def _write(self, path: Path, data: bytes, *, sync_dir: bool) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             size = os.fstat(fd).st_size
@@ -170,7 +199,7 @@ class AuditLog:
                 if os.write(fd, data) != len(data):
                     raise OSError("short write")
                 os.fsync(fd)
-                if created:
+                if sync_dir:
                     fsync_dir(self.directory)
             except OSError:
                 with contextlib.suppress(OSError):
