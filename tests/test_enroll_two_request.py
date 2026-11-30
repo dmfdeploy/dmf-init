@@ -235,7 +235,7 @@ def test_the_second_request_after_expiry_is_refused(h):  # row 44, expiry
     assert len(h.enroll_entries()) == 1
 
 
-def test_the_evidence_is_the_same_between_the_two_requests(h):  # reviewer: G3, later enrollment
+def test_the_evidence_is_the_same_between_the_two_requests(h):  # G3, the later enrollment
     session = h.later()
     h.bound(session)
     before = h.credential_route(session)
