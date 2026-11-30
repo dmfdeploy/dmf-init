@@ -49,6 +49,12 @@ def test_per_source_pause_doubles_to_thirty_and_calls_during_it_are_not_counted(
         clock.now += expected
         assert limits.pause_left("a") == 0
     assert counter.total == 11
+    # Failures at 1000 (five), 1001, 1003, 1007, 1015, 1031 and 1061 are in the window. At 1602
+    # the first six have aged out and five remain, so the pause doubles from 30, not restarts.
+    clock.now = 1602
+    assert limits.unnamed_failure("a", "unknown-session")
+    assert limits.pause_left("a") == 30
+    clock.now += 30
     clock.now += 601  # every failure has aged past 10 minutes
     for _ in range(4):
         limits.unnamed_failure("a", "unknown-session")
@@ -77,17 +83,12 @@ def test_global_pause_starts_above_sixty_and_ends(limits, counter, clock):
 def test_a_flood_from_the_administrators_source_leaves_the_live_session_admitted(
     limits, counter, clock, tmp_path
 ):
-    for _ in range(1000):  # each failure comes after the last pause
-        clock.now += 31
-        limits.unnamed_failure(ADMIN, "unknown-session")
-    clock.now += 601  # the earlier pause is over and its failures have aged out
     sessions = SessionTable(clock)
     live = sessions.create_session(3)
+    for _ in range(1000):  # the pause swallows all but the first five
+        limits.unnamed_failure(ADMIN, "unknown-session")
     for _ in range(1000):
         limits.live_failure(ADMIN, "bad-assertion")
-    assert limits.pause_left(ADMIN) == 0  # failures on a live session never start a pause
-    for _ in range(5):  # now pause the source with failures that name no live session
-        limits.unnamed_failure(ADMIN, "unknown-session")
     assert limits.pause_left(ADMIN) == 1
     assert limits.admitted(ADMIN, names_live_session=True)
     assert not limits.admitted(ADMIN, names_live_session=False)

@@ -25,6 +25,7 @@ GLOBAL_PAUSE = 1
 class _Source:
     times: deque = field(default_factory=deque)  # counted failures in the last 10 minutes
     paused_until: float = 0.0
+    pause: float = 0.0  # the last pause, which the next counted failure doubles
 
 
 def _drop_older(times: deque, cutoff: float) -> None:
@@ -89,10 +90,12 @@ class Limits:
 
     def _update_pauses(self, source: str, now: float) -> None:
         entry = self._sources.setdefault(source, _Source())
+        before = len(entry.times)
         entry.times.append(now)
-        extra = len(entry.times) - SOURCE_FAILURES
-        if extra >= 0:
-            entry.paused_until = now + min(MAX_PAUSE, 2 ** min(extra, 5))
+        if len(entry.times) >= SOURCE_FAILURES:
+            restart = before < SOURCE_FAILURES  # fewer than 5 were left: start again at 1 s
+            entry.pause = 1 if restart else min(MAX_PAUSE, entry.pause * 2)
+            entry.paused_until = now + entry.pause
         _drop_older(self._recent, now - GLOBAL_WINDOW)
         self._recent.append(now)
         if len(self._recent) > GLOBAL_FAILURES:
