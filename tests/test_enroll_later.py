@@ -6,6 +6,7 @@ and copy) or comes from `hashlib` applied by hand to the message the page receiv
 """
 
 import json
+import re
 
 import pytest
 from approval_service_support import ADMIN, REFUSAL, independent_challenge, ok
@@ -254,9 +255,9 @@ def test_the_group_answer_is_stored_as_claimed_and_never_for_unknowns(h):  # the
     session = h.later()
     h.bound(session)
     ok(h.approve(session, group="new"))
-    claimed = h.registry()["credentials"][1]["claimed"]
-    assert set(claimed) == {"group"} and len(claimed["group"]) == 16
-    assert h.owner.calls[-1]["claimed"] == claimed
+    claimed = h.owner.calls[-1]["claimed"]  # what was sent, checked against the plan's shape
+    assert set(claimed) == {"group"} and re.fullmatch(r"[0-9a-f]{16}", claimed["group"])
+    assert h.registry()["credentials"][1]["claimed"] == claimed
     assert "claimed" not in h.registry()["credentials"][0]
     nothing = h.later()
     h.bound(nothing, SECOND_ID)

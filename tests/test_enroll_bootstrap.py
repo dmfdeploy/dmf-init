@@ -23,7 +23,7 @@ from enroll_support import (
     registration_for,
     shown,
 )
-from webauthn_support import CRED_ID, b64url
+from webauthn_support import CRED_ID, POINT, b64url
 
 
 @pytest.fixture
@@ -52,6 +52,7 @@ def test_a_first_enrollment_from_creation_to_done(h):  # decision 98
     h.bound(session, code=code)
     status, evidence = h.installer("/v1/bootstrap/credential", {"session": session})
     assert status == 200 and evidence == ok(h.credential_route(session))
+    assert evidence["public_key"] == b64url(POINT) and evidence["session"] == session
     assert evidence["credential_id"] == b64url(CRED_ID) and evidence["pk"] == PK_TEXT
     assert h.registry() == {"version": 0, "credentials": []}  # nothing before the confirmation
     status, answer = h.confirm(session, shown(CRED_ID, session))

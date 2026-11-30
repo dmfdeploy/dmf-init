@@ -11,7 +11,7 @@ import os
 import threading
 
 import pytest
-from approval_service_support import REFUSAL, ok
+from approval_service_support import CREDENTIAL, REFUSAL, ok
 from approval_state_support import WHO, Crash
 from enroll_support import (
     COPY,
@@ -203,14 +203,14 @@ def test_two_simultaneous_enrollments_commit_one_and_refuse_the_other(tmp_path):
     h = Enroller(tmp_path)
     first, one = approving(h)
     second, two = approving(h, SECOND_ID)
+    existing = dict(CREDENTIAL)  # the fixture's whole record, copy included, before the race
+    assert h.registry()["credentials"] == [existing]
     results = together(lambda: h.post("/v1/enroll/finish", one),
                        lambda: h.post("/v1/enroll/finish", two))
     assert sorted(r == REFUSAL for r in results) == [False, True]
     assert h.registry()["version"] == 2 and len(h.enrolled_ids()) == 2
     assert len(h.enroll_entries()) == 2  # the setup's and exactly one more
-    assert h.registry()["credentials"][0] == {
-        "id": A, "public_key": h.registry()["credentials"][0]["public_key"], "counter": 0,
-        "copy": "copy-of-the-approver"}
+    assert json.dumps(h.registry()["credentials"][0]) == json.dumps(existing)  # byte for byte
     h.close()
 
 
