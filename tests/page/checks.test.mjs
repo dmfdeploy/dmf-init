@@ -60,10 +60,11 @@ test("the device check refuses a substituted challenge or field, and no WebAuthn
   const fields = fixture.messages.bind.fields;
   await refused(deviceCheck(fields, toB64url(fromHex(ENROLL_CHALLENGE)), bindExpect), /challenge/);
   const other = `${RECIPIENT.slice(0, 42)}A`;
-  const changes = [["recipient", other], ["rp_id", "other.example.com"], ["registry_version", 4],
-    ["session", "AAECAwQFBgcICQoLDA0ODg"], ["request_digest", "0".repeat(64)]];
-  for (const [name, value] of changes) {
-    await refused(deviceCheck({ ...fields, [name]: value }, bindChallenge(), bindExpect), new RegExp(name === "request_digest" ? "request_digest" : name));
+  const changes = [["recipient", other, /recipient/], ["rp_id", "other.example.com", /rp_id/],
+    ["registry_version", 4, /registry_version/], ["session", "AAECAwQFBgcICQoLDA0ODg", /session/],
+    ["request_digest", "0".repeat(64), /request_digest/]];
+  for (const [name, value, refusal] of changes) {
+    await refused(deviceCheck({ ...fields, [name]: value }, bindChallenge(), bindExpect), refusal);
   }
   await refused(deviceCheck(fields, bindChallenge(), { ...bindExpect, purpose: "enroll-approve" }), /purpose/);
 });
