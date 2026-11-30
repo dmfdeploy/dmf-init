@@ -25,8 +25,12 @@ WORKDIR /app
 COPY pyproject.toml README.md VERSION ./
 COPY src ./src
 
-# The audit owner uses the standard library only, so no dependencies are installed.
-RUN pip install --no-cache-dir --no-deps .
+# The package installs with no dependencies of its own (`--no-deps`). Two are named after it,
+# with the bounds of pyproject.toml, and pip adds what they need to run (cffi for
+# `cryptography`): `cryptography` for the approval service's WebAuthn verifier (decision 96),
+# and PyYAML for its catalogue reader (G7). The audit owner uses neither.
+RUN pip install --no-cache-dir --no-deps . \
+    && pip install --no-cache-dir "cryptography>=44" "pyyaml>=6,<7"
 
 CMD ["dmf-audit-owner"]
 
