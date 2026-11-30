@@ -34,18 +34,24 @@ function element(doc, tag, text, attributes = {}) {
   return node;
 }
 
-export function start(doc, win, session) {
+/**
+ * Show the page for one session. `flows` holds the two roles, so a test can stand in for them.
+ * `isCurrent` turns false when a newer link replaced this session, and then nothing more is drawn.
+ */
+export function start(doc, win, session, flows = { runNewDevice, runEnrolled }, isCurrent = () => true) {
   const root = doc.getElementById("app");
   const status = element(doc, "p", "", { role: "status" });
-  const show = (text) => { status.textContent = text; };
+  const show = (text) => { if (isCurrent()) status.textContent = text; };
   const env = {
     post: createApi(win.fetch.bind(win)), credentials: win.navigator.credentials,
     now: () => win.performance.now(), rpId: win.location.hostname, origin: win.location.origin,
   };
-  const warn = (groups) => {
-    const warning = secondPasskeyWarning(groups);
-    if (warning) root.append(element(doc, "p", `${warning.icon} ${warning.word}: ${warning.text}`, { class: "warning" }));
+  const warning = (groups) => {
+    const found = secondPasskeyWarning(groups);
+    return found ? [element(doc, "p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
   };
+  // A flow that ended in success leaves the message, the warning and nothing to press.
+  const finish = (groups, ...kept) => { if (isCurrent()) root.replaceChildren(status, ...kept, ...warning(groups)); };
   const run = async (task) => {
     try {
       await task();
@@ -60,29 +66,42 @@ export function start(doc, win, session) {
     const sent = code.value.trim().toUpperCase();
     code.value = "";
     show("Waiting for the passkey prompt.");
-    const text = await runNewDevice(env, session, sent);
+    const text = await flows.runNewDevice(env, session, sent);
     show("Compare this fingerprint with the one on the other screen. If they differ, cancel.");
-    root.append(element(doc, "p", text, { id: "fingerprint" }));
-    warn(null);
+    finish(null, element(doc, "p", text, { id: "fingerprint" }));
   }));
   approve.addEventListener("click", () => run(async () => {
     env.confirm = (text) => new Promise((resolve) => {
       const yes = element(doc, "button", "They match");
       const no = element(doc, "button", "They differ, cancel");
-      root.append(element(doc, "p", text, { id: "fingerprint" }), yes, no);
+      if (isCurrent()) root.append(element(doc, "p", text, { id: "fingerprint" }), yes, no);
       yes.addEventListener("click", () => resolve(true));
       no.addEventListener("click", () => resolve(false));
     });
-    const { groups } = await runEnrolled(env, session);
+    const { groups } = await flows.runEnrolled(env, session);
     show(TEXT.enrolled);
-    warn(groups);
+    finish(groups);
   }));
-  root.append(element(doc, "label", "Code from the installer (first passkey only)", { for: "code" }), code, add, approve, status);
+  root.replaceChildren(element(doc, "label", "Code from the installer (first passkey only)", { for: "code" }),
+    code, add, approve, status);
 }
 
-if (typeof document !== "undefined") {
-  const session = readLink(location.hash);
-  history.replaceState(null, "", location.pathname);
-  if (session) start(document, window, session);
-  else document.getElementById("app").textContent = TEXT.noLink;
+/**
+ * Show the page for the link in the address. The address loses its fragment as soon as the
+ * page has read it, and a link opened in this tab later changes the fragment without a reload,
+ * so the page reads the address again then and starts over for that session.
+ */
+export function mount(doc, win, flows) {
+  let generation = 0;
+  const open = () => {
+    const session = readLink(win.location.hash);
+    win.history.replaceState(null, "", win.location.pathname);
+    const mine = ++generation;
+    if (session) start(doc, win, session, flows, () => mine === generation);
+    else doc.getElementById("app").replaceChildren(TEXT.noLink);
+  };
+  win.addEventListener("hashchange", () => { if (readLink(win.location.hash)) open(); });
+  open();
 }
+
+if (typeof document !== "undefined") mount(document, window);
