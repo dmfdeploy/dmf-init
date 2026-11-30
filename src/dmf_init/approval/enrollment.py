@@ -5,6 +5,10 @@ The rules come from "Transaction protocol (G1)", "Copy design (G3)" and "Purpose
 of kind `enroll` is a later enrollment, and one of kind `remove` is a removal. Sessions live in
 memory only, so a restart ends them.
 
+A later enrollment's `finish` takes two requests (decision 111 and "Limits and the uniform
+refusal (G4)"). The first, in stage `bound`, holds the approver's assertion and releases that
+approver's own copy. The second, in stage `released`, posts the new credential's copy.
+
 `Evidence` is what the `bind` step fixed for a pending credential: the message and the
 assertion bytes. The encrypting side takes them from the service (G3), and nothing replaces
 them once `bind` has passed.
@@ -35,11 +39,26 @@ class Evidence:
     signature: bytes
 
 
+@dataclass(frozen=True)
+class Release:
+    """What a later enrollment's first request released: whose copy, at which version, and the
+    one-time secret that the second request must present.
+
+    The copy itself is never kept. This lives in memory with the session (decision 111). The
+    secret is never logged or written, and the session ends when the second request commits.
+    """
+
+    approver_id: bytes
+    version: int
+    secret: bytes
+
+
 @dataclass
 class Enrollment:
     kind: str  # bootstrap, enroll or remove
     code: str | None = None  # a bootstrap record's one-time code. Held here and nowhere else
-    stage: str = "new"  # new, registered, bound, committing
+    stage: str = "new"  # new, registered, bound, released, committing
+    release: Release | None = None  # set when the approver's own copy was released
     fields: dict[str, Any] = field(default_factory=dict)  # the message of the step begun
     used: frozenset[str] = frozenset()  # nonces of passed steps
     pending: PendingCredential | None = None

@@ -41,6 +41,7 @@ from .enroll_messages import Step
 from .enrollment import (
     Enrollment,
     Evidence,
+    Release,
     check_copy,
     claimed_group,
     only,
@@ -93,6 +94,8 @@ class EnrollFlow(FlowCore):
         with self._lock:
             enr, live = self._live(session_id, step)
             if enr.stage == "committing":  # an unknown outcome: send again, take nothing new
+                if step == "enroll-approve":  # the retry has the second request's shape
+                    only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
                 return self._settle(session_id, enr, self._committer.resume(enr.transaction))
             run = getattr(self, "_finish_" + step.replace("-", "_"))
             return run(session_id, enr, live, request)
@@ -202,15 +205,40 @@ class EnrollFlow(FlowCore):
         return answer
 
     def _finish_enroll_approve(self, session_id, enr, live, request) -> dict[str, Any]:
-        only(request, BASE | {"response", "registry_version", "copy"}, {"group"})
+        """The first request releases the approver's own copy. The stage picks the shape."""
+        if enr.stage == "released":
+            return self._finish_enroll_copy(session_id, enr, request)
+        only(request, BASE | {"response"})
         self._expect(enr, "bound", "enroll-approve")
         response = parse_assertion(request["response"])
-        registry, _ = registry_view(self._state.registry())
+        registry, copies = registry_view(self._state.registry())
         ctx = self._messages.ceremony(enr, "pending", registry)
         try:
-            verify_assertion(ctx, response)
+            verified = verify_assertion(ctx, response)
         except Refusal as refusal:
             raise FlowRefused(refusal.code) from None
+        copy = copies.get(verified.credential_id)
+        if copy is None:  # a registered credential with no stored copy (case 7)
+            self._flows.pop(session_id, None)
+            self._table.end_session(session_id)
+            raise FlowRefused("no-copy")
+        release = Release(verified.credential_id, registry.version, secrets.token_bytes(32))
+        self._advance(enr, "released", release=release)
+        return {"result": "released", "copy": copy, "secret": b64url(release.secret)}
+
+    def _finish_enroll_copy(self, session_id, enr, request) -> dict[str, Any]:
+        """The second request posts the new copy. It needs the first's release at this version."""
+        only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
+        sent = unb64url(request["secret"], "secret")  # a wrong secret changes nothing
+        release = enr.release
+        if release is None or not hmac.compare_digest(sent, release.secret):
+            raise FlowRefused("secret")
+        enr.release = None  # the secret is spent here, under the flow lock that `finish` holds
+        registry, _ = registry_view(self._state.registry())
+        versions = {registry.version, release.version, enr.pending.bind_version,
+                    request["registry_version"]}
+        if len(versions) != 1:  # the registry changed since the release (case 24)
+            raise FlowRefused("registry")
         return self._enroll(session_id, enr, registry, request)
 
     def _begin_remove_approve(self, session_id, enr, live, request) -> dict[str, Any]:

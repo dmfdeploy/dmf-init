@@ -14,7 +14,6 @@ import pytest
 from approval_service_support import CREDENTIAL, REFUSAL, ok
 from approval_state_support import WHO, Crash
 from enroll_support import (
-    COPY,
     SECOND_ID,
     Enroller,
     RaisingOwner,
@@ -32,13 +31,10 @@ A, B = b64url(APPROVER_ID), b64url(SECOND_ID)
 
 
 def approving(h, raw_id=CRED_ID):
-    """A later enrollment of `raw_id`, bound and begun. Returns the session and what to send."""
+    """A later enrollment of `raw_id`, bound and released. Returns the session and request 2."""
     session = h.later()
     h.bound(session, raw_id)
-    begun = h.offer(session, "enroll-approve")
-    return session, {"session": session, "step": "enroll-approve", "copy": COPY,
-                     "response": assertion_for(begun, APPROVER_ID),
-                     "registry_version": begun["message"]["registry_version"]}
+    return session, h.second_request(session)
 
 
 def restart(h, tmp_path, name="again"):

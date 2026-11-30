@@ -223,9 +223,11 @@ def test_a_copy_made_against_an_older_version_is_refused(h):  # case 24
     session = h.later()
     h.bound(session)
     begun = h.offer(session, "enroll-approve")
-    assert h.approve(session, version=0, begun=begun) == REFUSAL  # made against version 0
+    secret = ok(h.release(session, begun))["secret"]
+    assert h.copy_request(session, COPY, 0, secret) == REFUSAL  # made against version 0
     assert h.registry()["version"] == 1 and len(h.enroll_entries()) == 1
-    assert ok(h.approve(session, version=1, begun=begun))["result"] == "done"
+    assert h.copy_request(session, COPY, 1, secret) == REFUSAL  # the secret was spent
+    assert h.registry()["version"] == 1 and len(h.enroll_entries()) == 1
 
 
 @pytest.mark.parametrize("copy", [
