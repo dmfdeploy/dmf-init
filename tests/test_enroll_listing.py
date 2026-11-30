@@ -44,7 +44,7 @@ def removes(h) -> int:
     return [e["event"] for e in h.owner.entries].count("remove")
 
 
-def test_the_list_goes_only_to_a_live_removal_session(two, tmp_path):  # row 46
+def test_the_list_goes_only_to_a_live_removal_session(two, tmp_path):  # case 46
     listing = {"step": "remove-approve"}
     expired = two.later("remove")
     two.clock.now += 601
@@ -62,7 +62,7 @@ def test_the_list_goes_only_to_a_live_removal_session(two, tmp_path):  # row 46
         first.close()
 
 
-def test_a_registry_that_changes_after_the_list_refuses_the_second_begin(two):  # row 47
+def test_a_registry_that_changes_after_the_list_refuses_the_second_begin(two):  # case 47
     session = two.later("remove")
     two.listed(session)
     two.service.state.enroll(2, credential_record(THIRD_ID), WHO)
@@ -71,7 +71,7 @@ def test_a_registry_that_changes_after_the_list_refuses_the_second_begin(two):  
     assert json.dumps(two.registry()) == before and removes(two) == 0
 
 
-def test_a_registry_that_changes_after_the_second_begin_refuses_the_finish(two):  # row 47
+def test_a_registry_that_changes_after_the_second_begin_refuses_the_finish(two):  # case 47
     session = two.later("remove")
     begun = two.begin_removal(session, A)
     two.service.state.enroll(2, credential_record(THIRD_ID), WHO)
@@ -79,7 +79,7 @@ def test_a_registry_that_changes_after_the_second_begin_refuses_the_finish(two):
     assert two.enrolled_ids() == [A, B, C] and removes(two) == 0
 
 
-def test_two_removals_from_the_same_list_of_two_commit_one(two):  # row 48
+def test_two_removals_from_the_same_list_of_two_commit_one(two):  # case 48
     one, other = two.later("remove"), two.later("remove")
     first, second = two.begin_removal(one, A), two.begin_removal(other, B)
     results = together(
@@ -89,7 +89,7 @@ def test_two_removals_from_the_same_list_of_two_commit_one(two):  # row 48
     assert len(two.enrolled_ids()) == 1 and removes(two) == 1
 
 
-def test_two_removals_from_a_list_of_three_commit_only_the_first(three):  # version moved
+def test_two_removals_from_a_list_of_three_commit_only_the_first(three):  # G1
     one, other = three.later("remove"), three.later("remove")
     first, second = three.begin_removal(one, A), three.begin_removal(other, B)
     assert ok(three.finish_raw(one, "remove-approve", assertion_for(first, THIRD_ID)))
@@ -97,7 +97,7 @@ def test_two_removals_from_a_list_of_three_commit_only_the_first(three):  # vers
     assert three.enrolled_ids() == [B, C] and removes(three) == 1
 
 
-def test_a_removal_that_names_a_passkey_removed_after_the_list_is_refused(three):  # row 49
+def test_a_removal_that_names_a_passkey_removed_after_the_list_is_refused(three):  # case 49
     one, other = three.later("remove"), three.later("remove")
     three.listed(other)
     begun = three.begin_removal(one, C)
@@ -106,7 +106,7 @@ def test_a_removal_that_names_a_passkey_removed_after_the_list_is_refused(three)
     assert three.enrolled_ids() == [A, B] and removes(three) == 1
 
 
-def test_the_approvers_own_entry_is_listed_and_its_removal_is_refused(two):  # row 50
+def test_the_approvers_own_entry_is_listed_and_its_removal_is_refused(two):  # case 50
     session = two.later("remove")
     assert A in [entry["id"] for entry in two.listed(session)["passkeys"]]
     begun = two.offer(session, "remove-approve", credential=A)
@@ -115,7 +115,7 @@ def test_the_approvers_own_entry_is_listed_and_its_removal_is_refused(two):  # r
     assert json.dumps(two.registry()) == before and removes(two) == 0
 
 
-def test_a_list_of_one_has_one_entry_and_its_removal_is_refused(tmp_path):  # row 51
+def test_a_list_of_one_has_one_entry_and_its_removal_is_refused(tmp_path):  # case 51
     h = registry_of(tmp_path)
     try:
         session = h.later("remove")
@@ -127,7 +127,7 @@ def test_a_list_of_one_has_one_entry_and_its_removal_is_refused(tmp_path):  # ro
         h.close()
 
 
-def test_the_listing_step_answers_once_and_in_order(two):  # rows 7 to 10, 13, 14
+def test_the_listing_step_answers_once_and_in_order(two):  # decision 113, G4
     again, skipped, late, twice = (two.later("remove") for _ in range(4))
     assert [e["id"] for e in two.listed(again)["passkeys"]] == [A, B]  # oldest first
     assert two.offer_raw(again, "remove-approve") == REFUSAL
