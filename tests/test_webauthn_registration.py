@@ -215,3 +215,10 @@ def test_the_verifier_takes_no_client_extension_results():
 ])
 def test_registration_refuses_a_session_that_isnt_live(changes, code):
     assert refusal_code(registration(), **changes) == code
+
+
+def test_registration_refuses_a_challenge_with_a_lone_surrogate_escape():
+    raw = client_data("webauthn.create", "register").replace(
+        b'"challenge": "', b'"challenge": "\\ud800')
+    assert b"\\ud800" in raw
+    assert refusal_code(registration(client_json=raw)) == "challenge"
