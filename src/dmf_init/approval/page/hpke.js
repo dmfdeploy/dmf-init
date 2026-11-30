@@ -11,6 +11,9 @@ import { concat, sha256, toB64url, utf8 } from "./bytes.js";
 const KEM_SUITE = concat(utf8("KEM"), [0, 0x20]);
 const COPY_VERSION = 1;
 const COPY_LENGTHS = [50, 4096];
+// Bytes a copy adds to its plaintext: the version byte, `enc` and the AES-GCM tag.
+const COPY_OVERHEAD = 1 + 32 + 16;
+const MAX_PLAINTEXT = COPY_LENGTHS[1] - COPY_OVERHEAD;
 const PKCS8_X25519 = Uint8Array.from([0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x6e, 4, 0x22, 4, 0x20]);
 const BASE_POINT = Uint8Array.from([9, ...new Array(31).fill(0)]);
 const INFO = utf8("dmf-copy-v1");
@@ -93,6 +96,7 @@ export async function encapsulate(ephemeral, pkR) {
  */
 export async function sealCopy(pk, credentialId, plaintext, ephemeral) {
   if (pk.length !== 32 || plaintext.length === 0) throw new Error("a copy needs a 32-byte key and a plaintext");
+  if (plaintext.length > MAX_PLAINTEXT) throw new Error(`a copy holds at most ${MAX_PLAINTEXT} bytes of plaintext`);
   const { enc, shared } = await encapsulate(ephemeral ?? crypto.getRandomValues(new Uint8Array(32)), pk);
   const { key, nonce } = await keySchedule(shared, INFO);
   const params = { name: "AES-GCM", iv: nonce, additionalData: copyAad(credentialId) };
