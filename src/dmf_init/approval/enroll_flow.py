@@ -43,6 +43,7 @@ from .enrollment import (
     Evidence,
     Release,
     check_copy,
+    check_secret,
     claimed_group,
     only,
     parse_registration,
@@ -94,8 +95,9 @@ class EnrollFlow(FlowCore):
         with self._lock:
             enr, live = self._live(session_id, step)
             if enr.stage == "committing":  # an unknown outcome: send again, take nothing new
-                if step == "enroll-approve":  # the retry has the second request's shape
+                if step == "enroll-approve":  # the second request's shape and secret
                     only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
+                    check_secret(enr.secret, request["secret"])
                 return self._settle(session_id, enr, self._committer.resume(enr.transaction))
             run = getattr(self, "_finish_" + step.replace("-", "_"))
             return run(session_id, enr, live, request)
@@ -223,15 +225,16 @@ class EnrollFlow(FlowCore):
             self._table.end_session(session_id)
             raise FlowRefused("no-copy")
         release = Release(verified.credential_id, registry.version, secrets.token_bytes(32))
-        self._advance(enr, "released", release=release)
+        self._advance(enr, "released", release=release, secret=release.secret)
         return {"result": "released", "copy": copy, "secret": b64url(release.secret)}
 
     def _finish_enroll_copy(self, session_id, enr, request) -> dict[str, Any]:
-        """The second request posts the new copy. It needs the first's release at this version."""
+        """The second request posts the new copy, at the release's version and with its secret.
+        A retry needs the secret too, because a retry is a client request."""
         only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
-        sent = unb64url(request["secret"], "secret")  # a wrong secret changes nothing
+        check_secret(enr.secret, request["secret"])  # a wrong secret changes nothing
         release = enr.release
-        if release is None or not hmac.compare_digest(sent, release.secret):
+        if release is None:
             raise FlowRefused("secret")
         enr.release = None  # the secret is spent here, under the flow lock that `finish` holds
         registry, _ = registry_view(self._state.registry())

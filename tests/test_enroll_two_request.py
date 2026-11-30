@@ -14,12 +14,13 @@ from approval_state_support import WHO
 from enroll_support import (
     COPY,
     SECOND_ID,
+    THIRD_ID,
     Enroller,
     RaisingOwner,
     assertion_for,
     credential_record,
 )
-from webauthn_support import APPROVER_ID, b64url
+from webauthn_support import APPROVER_ID, CRED_ID, b64url
 
 
 @pytest.fixture
@@ -178,3 +179,57 @@ def test_two_second_requests_at_once_commit_exactly_one(h):  # once, concurrent
         t.join()
     assert sorted(r == REFUSAL for r in results) == [False, True]
     assert len(h.enrolled_ids()) == 2 and len(h.enroll_entries()) == 2
+
+
+WRONG = b64url(bytes(32))
+FINISH = "/v1/enroll/finish"
+
+
+def test_a_retry_of_a_written_transaction_needs_the_secret(h):  # retry, written
+    session, begun, answer = released(h)
+    body = second(session, begun, answer)
+    h.owner.fail = ConnectionError("the owner isn't running")
+    assert ok(h.post(FINISH, body)) == {"result": "unknown"}
+    h.owner.fail = None
+    for change in ({"secret": WRONG}, {"secret": ""}):
+        assert h.post(FINISH, {**body, **change}) == REFUSAL
+    assert len(h.enrolled_ids()) == 1 and len(h.enroll_entries()) == 1
+    assert ok(h.post(FINISH, body))["result"] == "done"
+    assert len(h.enrolled_ids()) == 2 and len(h.enroll_entries()) == 2
+
+
+def test_a_retry_queued_behind_another_entry_needs_the_secret(tmp_path):  # retry, queued
+    h = Enroller(tmp_path, owner=RaisingOwner())
+    try:
+        h.service.state.enroll(1, credential_record(SECOND_ID), WHO)
+        h.service.state.enroll(2, credential_record(THIRD_ID), WHO)
+        other = h.later("remove")
+        begun_other = h.offer(other, "remove-approve", credential=b64url(THIRD_ID))
+        removal = {"session": other, "step": "remove-approve",
+                   "response": assertion_for(begun_other, APPROVER_ID)}
+        session, begun, answer = released(h)
+        body = second(session, begun, answer)
+        h.owner.fail = ConnectionError("the owner isn't running")
+        assert ok(h.post(FINISH, removal)) == {"result": "unknown"}
+        assert ok(h.post(FINISH, body)) == {"result": "unknown"}  # waits behind the removal
+        h.owner.fail = None
+        sent, written = len(h.owner.calls), len(h.owner.entries)
+        version = h.registry()["version"]
+        assert h.post(FINISH, {**body, "secret": WRONG}) == REFUSAL
+        assert len(h.owner.calls) == sent and len(h.owner.entries) == written  # nothing started
+        assert h.registry()["version"] == version
+        real = h.owner.append
+        h.owner.append = lambda entry: ({"result": "refused"} if entry["event"] == "remove"
+                                        else real(entry))
+        assert ok(h.post(FINISH, body))["result"] == "done"
+        assert b64url(CRED_ID) in h.enrolled_ids()
+    finally:
+        h.close()
+
+
+def test_the_second_request_after_expiry_is_refused(h):  # row 44, expiry
+    session, begun, answer = released(h)
+    h.clock.now += 600
+    assert h.post(FINISH, second(session, begun, answer)) == REFUSAL
+    assert h.registry()["version"] == 1 and len(h.enrolled_ids()) == 1
+    assert len(h.enroll_entries()) == 1
