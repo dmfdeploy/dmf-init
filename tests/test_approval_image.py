@@ -1,6 +1,7 @@
 """The slim approval image: its Dockerfile stage and its release job (D5)."""
 
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -44,6 +45,17 @@ def test_slim_job_uses_the_same_pinned_actions():
     assert all(re.fullmatch(r".+@[0-9a-f]{40}", action) for action in uses["build-push-approval"])
 
 
+def test_the_slim_stage_installs_the_two_bounds_that_pyproject_gives():
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert {"cryptography>=44", "pyyaml>=6,<7"} <= set(pyproject)  # the bounds in the stage
+    found = re.findall(r"pip install ([^\\\n]*)", stages()["approval"])
+    installs = [text.strip() for text in found]
+    assert installs == [
+        "--no-cache-dir --no-deps .",
+        '--no-cache-dir "cryptography>=44" "pyyaml>=6,<7"',
+    ]
+
+
 def stages() -> dict[str, str]:
     """Each Dockerfile stage's text, by name. The last stage has the name `default`."""
     parts = re.split(r"^(?=FROM )", (ROOT / "Dockerfile").read_text(), flags=re.M)[1:]
@@ -62,5 +74,6 @@ def test_the_slim_stage_comes_before_the_last_stage_and_holds_only_the_package()
         assert tool not in slim.lower().replace("pip install", "")
     assert "--from=frontend-builder" not in slim
     assert "pip install --no-cache-dir --no-deps ." in slim
+    assert 'pip install --no-cache-dir "cryptography>=44" "pyyaml>=6,<7"' in slim
     assert 'CMD ["dmf-audit-owner"]' in slim
     assert 'CMD ["python", "-m", "dmf_init.main"]' in found["default"]

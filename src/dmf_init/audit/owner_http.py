@@ -59,6 +59,28 @@ def kube_review(api_url: str, token_file: str, ca_file: str) -> Review:
     return review
 
 
+def denied_status(authorization: str, review: Review, username: str, audience: str) -> int | None:
+    """Review a bearer token (G5). Return 401 or 503 for a call to refuse, else None.
+
+    The call passes only when the review says `authenticated` is true, `audiences` is a list
+    that holds `audience`, and `user.username` is exactly `username`. A review that gives no
+    answer is 503, an unknown outcome and not a refusal. Nothing is cached.
+    """
+    scheme, _, token = authorization.partition(" ")
+    if scheme != "Bearer" or not token:
+        return 401
+    try:
+        status = review(token, audience)
+    except Exception:
+        return 503
+    user = status.get("user") if isinstance(status, dict) else None
+    audiences = status.get("audiences") if isinstance(status, dict) else None
+    ok = isinstance(user, dict) and user.get("username") == username
+    ok = ok and status.get("authenticated") is True
+    ok = ok and isinstance(audiences, list) and audience in audiences
+    return None if ok else 401
+
+
 class Handler(BaseHTTPRequestHandler):
     server: OwnerServer
 
@@ -81,19 +103,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _denied(self) -> int | None:
         """Return 401 or 503 if the call isn't the allowed service account's, else None."""
-        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-        if scheme != "Bearer" or not token:
-            return 401
         config = self.server.config
-        try:
-            status = self.server.review(token, config.audience)
-        except Exception:
-            return 503
-        user = status.get("user") if isinstance(status, dict) else None
-        ok = isinstance(user, dict) and user.get("username") == config.username
-        ok = ok and status.get("authenticated") is True
-        ok = ok and config.audience in (status.get("audiences") or [])
-        return None if ok else 401
+        return denied_status(
+            self.headers.get("Authorization", ""),
+            self.server.review,
+            config.username,
+            config.audience,
+        )
 
     def _body(self) -> object:
         """Return the parsed body, or None for one that fails: too long, or not JSON."""
