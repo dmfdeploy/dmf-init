@@ -56,13 +56,16 @@ class VolumeLock:
 
 
 def read_json(directory: Path, name: str) -> object | None:
-    """Return the parsed file, or None if it doesn't exist."""
+    """Return the parsed file, or None only if it doesn't exist. A file of `null` is corrupt."""
     try:
-        return json.loads((directory / name).read_bytes())
+        data = json.loads((directory / name).read_bytes())
     except FileNotFoundError:
         return None
     except ValueError as exc:
         raise StateCorrupt(f"{name} is not valid JSON") from exc
+    if data is None:
+        raise StateCorrupt(f"{name} holds null")
+    return data
 
 
 def write_json(directory: Path, name: str, obj: object) -> None:

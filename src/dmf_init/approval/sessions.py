@@ -42,6 +42,7 @@ class SessionTable:
 
     def create_session(self, registry_version: int) -> Session:
         with self._lock:
+            self._drop_dead()
             session = Session(
                 secrets.token_urlsafe(16), self._clock() + LIFETIME_SECONDS, registry_version
             )
@@ -51,8 +52,16 @@ class SessionTable:
     def session(self, session_id: str) -> Session | None:
         """The live session, or None. A lookup changes nothing, so a failed call never ends it."""
         with self._lock:
-            found = self._sessions.get(session_id)
-            return found if found and self._clock() < found.expires_at else None
+            return self._live_session(session_id)
+
+    def _live_session(self, session_id: str) -> Session | None:
+        found = self._sessions.get(session_id)
+        return found if found and self._clock() < found.expires_at else None
+
+    def _drop_dead(self) -> None:
+        """Forget expired sessions and records that are no longer live; they read as unknown."""
+        self._sessions = {i: s for i, s in self._sessions.items() if self._live_session(i)}
+        self._records = {i: r for i, r in self._records.items() if self._live_record(i)}
 
     def end_session(self, session_id: str) -> None:
         """End a session on use."""
@@ -61,6 +70,7 @@ class SessionTable:
 
     def create_record(self) -> BootstrapRecord:
         with self._lock:
+            self._drop_dead()
             record = BootstrapRecord(
                 secrets.token_urlsafe(16), self._clock() + LIFETIME_SECONDS, "open"
             )
@@ -99,7 +109,6 @@ class SessionTable:
 
     def anything_live(self) -> bool:
         with self._lock:
-            now = self._clock()
-            return any(s.expires_at > now for s in self._sessions.values()) or any(
-                self._live_record(r) for r in list(self._records)
+            return any(self._live_session(i) for i in self._sessions) or any(
+                self._live_record(i) for i in self._records
             )

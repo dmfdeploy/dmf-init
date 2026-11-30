@@ -141,3 +141,11 @@ def test_each_file_is_flushed_then_renamed_then_the_directory_is_flushed(tmp_pat
         "delete-pending.json",
         "fsync-dir",
     ]
+
+
+@pytest.mark.parametrize("name", ["registry.json", "pending.json"])
+def test_a_file_holding_null_refuses_the_open_and_is_left_alone(tmp_path, name):
+    (tmp_path / name).write_bytes(b"null")
+    with pytest.raises(StateCorrupt):
+        open_state(tmp_path, FakeOwner())
+    assert (tmp_path / name).read_bytes() == b"null"
