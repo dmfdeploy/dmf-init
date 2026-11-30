@@ -86,7 +86,7 @@ class FlowCore:
         return enr, live
 
     def _evidence(self, session_id: str, enr: Enrollment) -> dict[str, Any]:
-        if enr.stage not in ("bound", "committing") or enr.evidence is None:
+        if enr.stage not in ("bound", "released", "committing") or enr.evidence is None:
             raise FlowRefused("state")
         return evidence_of(session_id, enr.pending, enr.evidence)
 

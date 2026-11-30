@@ -233,3 +233,20 @@ def test_the_second_request_after_expiry_is_refused(h):  # row 44, expiry
     assert h.post(FINISH, second(session, begun, answer)) == REFUSAL
     assert h.registry()["version"] == 1 and len(h.enrolled_ids()) == 1
     assert len(h.enroll_entries()) == 1
+
+
+def test_the_evidence_is_the_same_between_the_two_requests(h):  # reviewer: G3, later enrollment
+    session = h.later()
+    h.bound(session)
+    before = h.credential_route(session)
+    assert ok(before)["credential_id"]
+    begun = h.offer(session, "enroll-approve")
+    answer = ok(h.release(session, begun))
+    between = h.credential_route(session)
+    assert between == before  # the same bytes, in stage `released`
+    assert answer["copy"].encode() not in between and answer["secret"].encode() not in between
+    assert set(ok(between)) == set(ok(before))
+    body = {"session": session, "step": "enroll-approve", "copy": COPY,
+            "registry_version": begun["message"]["registry_version"], "secret": answer["secret"]}
+    assert ok(h.post(FINISH, body))["result"] == "done"
+    assert len(h.enrolled_ids()) == 2
