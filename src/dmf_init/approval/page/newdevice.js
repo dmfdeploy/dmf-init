@@ -1,0 +1,64 @@
+// The new device's side of an enrollment: `register`, the PRF output, `bind`, the fingerprint.
+//
+// One flow serves a first enrollment (with the installer's code) and a later one. The PRF output
+// comes from the registration when it is there. Otherwise the page asks for exactly one
+// assertion after `register` has passed and before `bind`, and takes the output from it. That
+// assertion is never sent to the service. With no 32-byte output, the pending passkey is
+// discarded, the page says so and makes no `bind` call (case 35). Before it calls WebAuthn for
+// `bind`, the page runs G3's device check on the message and challenge the service sent. The
+// fingerprint is computed from this device's own registration result and the session it opened,
+// and it is shown for the administrator to compare (decisions 98, 109 and 110).
+
+import { fromB64url, toB64url } from "./bytes.js";
+import { fingerprint } from "./fingerprint.js";
+import { deviceCheck, encode, challengeOf } from "./message.js";
+import { PageError, assertion, register } from "./webauthn.js";
+import { deriveKeyPair, keyDigest, prfSalt } from "./hpke.js";
+
+const ENROLL = { begin: "/v1/enroll/begin", finish: "/v1/enroll/finish" };
+
+async function checkRegisterOffer(offer, env, session) {
+  const { message, challenge } = offer;
+  const fits = message.purpose === "register" && message.rp_id === env.rpId && message.session === session
+    && toB64url(await challengeOf(message)) === challenge;
+  if (!fits) throw new PageError("mismatch");
+  encode(message);
+}
+
+async function prfOutputFor(env, registered, salt) {
+  if (registered.prf) return registered.prf;
+  // Registration gave no output: one assertion, whose result stays here and is never sent.
+  const taken = await assertion({
+    credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
+    challenge: crypto.getRandomValues(new Uint8Array(32)), allowed: [registered.credentialId],
+  });
+  if (!taken.prf) throw new PageError("missingOutput");
+  return taken.prf;
+}
+
+/**
+ * Run the new device's steps. `env` holds `post`, `credentials`, `now` and `rpId`. `code` is the
+ * installer's code for a first enrollment, or empty. Returns the fingerprint text.
+ */
+export async function runNewDevice(env, session, code) {
+  const salt = await prfSalt();
+  const begun = await env.post(ENROLL.begin, { session, step: "register", ...(code ? { code } : {}) });
+  await checkRegisterOffer(begun, env, session);
+  const registered = await register({
+    credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
+    challenge: fromB64url(begun.challenge),
+  });
+  await env.post(ENROLL.finish, { session, step: "register", response: registered.response });
+  const pair = await deriveKeyPair(await prfOutputFor(env, registered, salt));
+  const offer = await env.post(ENROLL.begin, { session, step: "bind", pk: toB64url(pair.pk) });
+  await deviceCheck(offer.message, offer.challenge, {
+    purpose: "bind", rpId: env.rpId, session, registryVersion: begun.message.registry_version,
+    credentialId: registered.credentialId, recipient: await keyDigest(pair.pk),
+  });
+  const signed = await assertion({
+    credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
+    challenge: fromB64url(offer.challenge), allowed: [registered.credentialId],
+  });
+  await env.post(ENROLL.finish, { session, step: "bind", response: signed.response });
+  return fingerprint(registered.credentialId, registered.point, session);
+}

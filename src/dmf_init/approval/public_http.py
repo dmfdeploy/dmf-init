@@ -55,6 +55,14 @@ CALLS = {
     "/v1/enroll/result": ("enrollment", "result"),
 }
 RESULT_CALL = CALLS["/v1/enroll/result"]
+# Every `200` the listener sends carries these. The page loads nothing from another origin, runs no
+# inline script or style, can't be framed and sends no referrer.
+PAGE_HEADERS = (
+    "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
+    "Referrer-Policy: no-referrer\r\n"
+)
+PAGE_DIR = Path(__file__).parent / "page"  # the page's files, outside the launcher's `static/app`
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
     b"Content-Type: text/plain; charset=utf-8\r\n"
@@ -247,7 +255,7 @@ class PublicHandler(BaseHTTPRequestHandler):
         head = (
             f"HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\n"
             f"Content-Length: {len(data)}\r\nCache-Control: no-store\r\n"
-            "X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+            f"X-Content-Type-Options: nosniff\r\n{PAGE_HEADERS}Connection: close\r\n\r\n"
         )
         self.close_connection = True
         self.wfile.write(head.encode("ascii") + data)

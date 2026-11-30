@@ -1,0 +1,128 @@
+// The new device's page flow (D8): where the PRF output comes from, what the page refuses, the
+// fingerprint, and what leaves the page. A scripted service records each request; a fake
+// authenticator plays the browser. Case numbers are the build plan's case table.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { messageFor } from "../../src/dmf_init/approval/page/main.js";
+import { Refused } from "../../src/dmf_init/approval/page/api.js";
+import { fromB64url, toB64url, toHex, utf8, concat, sha256 } from "../../src/dmf_init/approval/page/bytes.js";
+import { deriveSecret, prfSalt } from "../../src/dmf_init/approval/page/hpke.js";
+import { runNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
+import { TEXT } from "../../src/dmf_init/approval/page/text.js";
+import { PageError, describeFailure } from "../../src/dmf_init/approval/page/webauthn.js";
+import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
+import { ORIGIN, RP_ID, SESSION, newDeviceService } from "./support/service.mjs";
+
+const CREDENTIAL = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
+const hex = (text) => Uint8Array.from(text.match(/../g), (pair) => parseInt(pair, 16));
+// The P-256 base point is the public key of the private scalar 1, so G9's vector applies.
+const G9_KEY = {
+  kty: "EC", crv: "P-256", d: toB64url(hex(`${"00".repeat(31)}01`)),
+  x: toB64url(hex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296")),
+  y: toB64url(hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")),
+};
+const CODE = "ABCD2345";
+
+async function setup(options = {}, service = {}) {
+  const key = await makeKey(G9_KEY);
+  const credentials = fakeCredentials({ origin: ORIGIN, rpId: RP_ID, credentialId: CREDENTIAL, key,
+    registrationPrf: "output", ...options });
+  const stand = newDeviceService(service);
+  const env = { post: stand.post, credentials, now: () => 0, rpId: RP_ID, origin: ORIGIN };
+  return { env, credentials, posts: stand.posts, run: (code = "") => runNewDevice(env, SESSION, code) };
+}
+
+const kinds = (posts) => posts.map(({ path, body }) => `${path.split("/").pop()}:${body.step}`);
+
+test("G9's fingerprint comes out of a full run, from this device's own result (case 28)", async () => {
+  const { run, credentials } = await setup();
+  assert.equal(await run(), "P24O MYH5 FW4E RT4P");
+  assert.equal(credentials.calls.get.length, 1); // the bind assertion only: the output came with the registration
+});
+
+test("a registration with no output asks for exactly one assertion, and never sends it", async () => {
+  const { run, credentials, posts } = await setup({ registrationPrf: "enabled" });
+  await run();
+  assert.equal(credentials.calls.get.length, 2); // the extra one, then bind
+  assert.deepEqual(kinds(posts), ["begin:register", "finish:register", "begin:bind", "finish:bind"]);
+  const extra = await credentials.get({ publicKey: credentials.calls.get[0] });
+  const sent = JSON.stringify(posts);
+  assert.ok(!sent.includes(extra.response.signature) && !sent.includes(extra.response.authenticator_data));
+});
+
+test("with no output at all the pending credential is discarded and no bind is begun (case 35)", async () => {
+  const { run, posts } = await setup({ registrationPrf: "enabled", assertionPrf: false });
+  await assert.rejects(run(), (error) => error instanceof PageError && error.key === "missingOutput");
+  assert.deepEqual(kinds(posts), ["begin:register", "finish:register"]);
+  assert.match(TEXT.missingOutput, /discarded/);
+});
+
+test("a result without platform, or with no attachment, is discarded and finish isn't called (case 36)", async () => {
+  for (const attachment of ["cross-platform", null]) {
+    const { run, posts } = await setup({ attachment });
+    await assert.rejects(run(), (error) => error.key === "attachment");
+    assert.deepEqual(kinds(posts), ["begin:register"]);
+  }
+});
+
+test("an algorithm other than ES256 and a device without PRF get a clear refusal at enrollment", async () => {
+  const wrong = await setup({ algorithm: -257 });
+  await assert.rejects(wrong.run(), (error) => error.key === "algorithm");
+  const noPrf = await setup({ registrationPrf: "none" });
+  await assert.rejects(noPrf.run(), (error) => error.key === "noPrf");
+  assert.deepEqual(kinds(noPrf.posts), ["begin:register"]);
+});
+
+test("a call that fails without a prompt shows one plain message, never a bare error name", async () => {
+  const quick = Object.assign(new Error("x"), { name: "NotAllowedError" });
+  assert.equal(describeFailure(quick, 20), "noPrompt");
+  assert.equal(describeFailure(quick, 30000), "cancelled");
+  assert.equal(describeFailure(new Error("boom"), 5), "failed");
+  assert.match(TEXT.noPrompt, /Close and reopen the browser, then try again/);
+  const { run } = await setup({ failWith: (kind) => (kind === "create" ? quick : null) });
+  await assert.rejects(run(), (error) => messageFor(error) === TEXT.noPrompt);
+  for (const text of Object.values(TEXT)) assert.ok(!/NotAllowedError|SecurityError/.test(text));
+});
+
+test("a refusal at finish register (a second device) shows the link message and no fingerprint (cases 30, 31)", async () => {
+  const { run, posts } = await setup({}, { refuse: (key) => key === "/v1/enroll/finish:register" });
+  await assert.rejects(run(), (error) => error instanceof Refused && messageFor(error) === TEXT.link);
+  assert.deepEqual(kinds(posts), ["begin:register", "finish:register"]);
+});
+
+test("a session that ends between register and bind, or during bind, shows the link message (rows 7, 9)", async () => {
+  for (const key of ["/v1/enroll/begin:bind", "/v1/enroll/finish:bind"]) {
+    const { run } = await setup({}, { refuse: (called) => called === key });
+    await assert.rejects(run(), (error) => messageFor(error) === TEXT.link);
+  }
+});
+
+test("the device check refuses a substituted recipient or challenge before any bind assertion (G3)", async () => {
+  const swaps = {
+    recipient: (answer) => ({ ...answer, message: { ...answer.message, recipient: "A".repeat(43) } }),
+    challenge: (answer) => ({ ...answer, challenge: toB64url(new Uint8Array(32)) }),
+    session: (answer) => ({ ...answer, message: { ...answer.message, session: "AAECAwQFBgcICQoLDA0ODg" } }),
+  };
+  for (const [name, tamper] of Object.entries(swaps)) {
+    const { run, credentials, posts } = await setup({}, { tamper });
+    await assert.rejects(run(), (error) => messageFor(error) === TEXT.mismatch, name);
+    assert.equal(credentials.calls.get.length, 0, name); // no WebAuthn call for bind
+    assert.ok(!kinds(posts).includes("finish:bind"), name);
+  }
+});
+
+test("no secret leaves the page: not in a URL, and only the code in the one register body (G9, row 37)", async () => {
+  const { run, posts } = await setup({ registrationPrf: "enabled" });
+  await run(CODE);
+  const prf = await sha256(concat(utf8("prf"), CREDENTIAL, await prfSalt()));
+  const secrets = [prf, await deriveSecret(prf)].flatMap((bytes) => [toHex(bytes), toB64url(bytes)]);
+  const everything = JSON.stringify(posts);
+  for (const secret of secrets) assert.ok(!everything.includes(secret));
+  assert.ok(posts.every(({ path }) => path.startsWith("/v1/enroll/") && !path.includes(SESSION) && !path.includes(CODE)));
+  assert.equal(posts.filter(({ body }) => JSON.stringify(body).includes(CODE)).length, 1);
+  assert.equal(posts.find(({ body }) => body.code).body.step, "register");
+  assert.ok(posts.every(({ body }) => body.session === SESSION));
+  assert.ok(fromB64url(posts[0].body.session).length === 16);
+});

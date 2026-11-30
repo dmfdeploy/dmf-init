@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; --edge: #6b7280; --warn: #92400e; }
+body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; }
+main { max-width: 36rem; margin: 0 auto; padding: 1rem; }
+label, button, input { display: block; margin: 0.75rem 0 0.25rem; font: inherit; }
+input { width: 100%; box-sizing: border-box; padding: 0.5rem; border: 2px solid var(--edge); }
+button { padding: 0.6rem 1rem; border: 2px solid var(--edge); background: ButtonFace; color: ButtonText; }
+button:focus-visible, input:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+#fingerprint { font: 1.5rem/1.4 ui-monospace, monospace; letter-spacing: 0.1em; }
+.warning { border: 2px solid var(--warn); padding: 0.5rem 0.75rem; }
