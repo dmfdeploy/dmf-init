@@ -34,6 +34,13 @@ async function setup(options = {}, service = {}) {
   return { env, credentials, posts: stand.posts, run: (code = "") => runNewDevice(env, SESSION, code) };
 }
 
+/** An assertion's fields as the page encodes them for a request. */
+const encoded = ({ response }) => ({
+  signature: toB64url(new Uint8Array(response.signature)),
+  authenticatorData: toB64url(new Uint8Array(response.authenticatorData)),
+  clientData: toB64url(new Uint8Array(response.clientDataJSON)),
+});
+
 const kinds = (posts) => posts.map(({ path, body }) => `${path.split("/").pop()}:${body.step}`);
 
 test("G9's fingerprint comes out of a full run, from this device's own result (case 28)", async () => {
@@ -44,12 +51,26 @@ test("G9's fingerprint comes out of a full run, from this device's own result (c
 
 test("a registration with no output asks for exactly one assertion, and never sends it", async () => {
   const { run, credentials, posts } = await setup({ registrationPrf: "enabled" });
+  const taken = [];
+  const get = credentials.get.bind(credentials);
+  credentials.get = async (options) => { const result = await get(options); taken.push(result); return result; };
   await run();
+  assert.equal(taken.length, 2);
   assert.equal(credentials.calls.get.length, 2); // the extra one, then bind
   assert.deepEqual(kinds(posts), ["begin:register", "finish:register", "begin:bind", "finish:bind"]);
-  const extra = await credentials.get({ publicKey: credentials.calls.get[0] });
+  // `taken` holds the assertions the page actually took, in order: the extra one, then bind's.
+  const [extra, bind] = taken;
   const sent = JSON.stringify(posts);
-  assert.ok(!sent.includes(extra.response.signature) && !sent.includes(extra.response.authenticator_data));
+  // The fake's authenticator data is the same bytes for every assertion, so bind legitimately
+  // sends it. The signature and the client data (the challenge) differ, and those must not leave.
+  const own = encoded(extra);
+  const bound = encoded(bind);
+  const unique = Object.keys(own).filter((name) => own[name] !== bound[name]);
+  assert.deepEqual(unique.sort(), ["clientData", "signature"]);
+  for (const name of unique) assert.ok(!sent.includes(own[name]), `the extra assertion's ${name} was sent`);
+  for (const [name, value] of Object.entries(encoded(bind))) {
+    assert.ok(sent.includes(value), `the bind assertion's ${name} wasn't sent`); // the check can fail both ways
+  }
 });
 
 test("with no output at all the pending credential is discarded and no bind is begun (case 35)", async () => {
