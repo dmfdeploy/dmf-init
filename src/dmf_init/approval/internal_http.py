@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from ..audit.owner_http import Review, denied_status
 from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable
-from .public_http import read_exactly
+from .public_http import read_exactly, start_deadline
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
@@ -32,6 +32,14 @@ FIELDS = {"entry", "params"}
 class InternalHandler(BaseHTTPRequestHandler):
     server: InternalServer
     timeout = 10  # seconds a client may stall on a read
+
+    def setup(self) -> None:
+        super().setup()
+        self._deadline = start_deadline(self.connection)
+
+    def finish(self) -> None:
+        self._deadline.cancel()
+        super().finish()
 
     def __getattr__(self, name: str):
         if name.startswith("do_"):  # every other method: 404, and the body stays unread

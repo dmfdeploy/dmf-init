@@ -10,7 +10,14 @@ import re
 from pathlib import Path
 
 import pytest
-from approval_service_support import CONSOLE, REQUEST, Harness, drip_then_read, executor
+from approval_service_support import (
+    CONSOLE,
+    REQUEST,
+    Harness,
+    drip_request_line,
+    drip_then_read,
+    executor,
+)
 
 from dmf_init.approval import public_http
 from dmf_init.approval.public_http import MAX_BODY
@@ -227,6 +234,19 @@ def test_a_body_sent_one_byte_at_a_time_gets_400_at_the_deadline(h, monkeypatch)
     head = f"POST {CREATE} HTTP/1.1\r\nAuthorization: Bearer good\r\nContent-Length: 100\r\n\r\n"
     reply, delay = drip_then_read(h.internal_port, head.encode(), interval=0.4)
     assert reply.startswith(b"HTTP/1.0 400") or reply.startswith(b"HTTP/1.1 400")
+    assert delay < 2.0  # the deadline of 1 s and a margin
+    assert nothing_created(h)
+
+
+def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_deadline(
+    h, monkeypatch
+):
+    from dmf_init.approval.internal_http import InternalHandler
+
+    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
+    reply, delay = drip_request_line(h.internal_port, interval=0.2)
+    assert reply == b""  # the connection ended while the request was parsed: no answer
     assert delay < 2.0  # the deadline of 1 s and a margin
     assert nothing_created(h)
 
