@@ -25,6 +25,9 @@ dev = [
   "ruff==0.17.6",
 ]
 
+[project.scripts]
+dmf-audit-owner = "dmf_init.audit.owner_http:main"
+
 [tool.setuptools]
 package-dir = {"" = "src"}
 

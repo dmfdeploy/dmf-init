@@ -10,6 +10,26 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# The approval service's image: Python, the package and what it needs at run time, and nothing
+# else. No Ansible, no node build and no CLI tools. It is not the last stage, so a plain
+# `docker build` still builds the launcher image below. Build this one with `--target approval`.
+FROM --platform=$TARGETPLATFORM python:3.15-slim AS approval
+LABEL org.opencontainers.image.title="dmf-init-approval" \
+      org.opencontainers.image.description="DMF approval service and audit owner"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY pyproject.toml README.md VERSION ./
+COPY src ./src
+
+# The audit owner uses the standard library only, so no dependencies are installed.
+RUN pip install --no-cache-dir --no-deps .
+
+CMD ["dmf-audit-owner"]
+
 FROM --platform=$TARGETPLATFORM python:3.15-slim
 LABEL org.opencontainers.image.title="dmf-init" \
       org.opencontainers.image.description="DMF Init local bootstrap container"
