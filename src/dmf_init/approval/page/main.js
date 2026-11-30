@@ -74,6 +74,7 @@ export function start(doc, win, session) {
       no.addEventListener("click", () => resolve(false));
     });
     const { groups } = await runEnrolled(env, session);
+    show(TEXT.enrolled);
     warn(groups);
   }));
   root.append(element(doc, "label", "Code from the installer (first passkey only)", { for: "code" }), code, add, approve, status);

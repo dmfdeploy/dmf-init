@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from approval_service_support import ok
+from approval_service_support import CREDENTIAL, ok
 from enroll_support import Enroller
 from webauthn_support import APPROVER_ID, KEY, ORIGIN, RP_ID, b64url
 
@@ -36,11 +36,13 @@ def jwk_of(key) -> dict:
 def page(h, tmp_path, session, role="new", **config) -> dict:
     assert shutil.which("node"), "Node 22.12 or later is required"
     path = tmp_path / f"{role}-{len(list(tmp_path.glob('*.json')))}.json"
-    path.write_text(json.dumps({"base": f"http://127.0.0.1:{h.public_port}", "session": session,
+    base = f"http://127.0.0.1:{h.public_port}" if h else ""
+    path.write_text(json.dumps({"base": base, "session": session,
                                 "role": role, "origin": ORIGIN, "rpId": RP_ID, **config}))
     run = subprocess.run(["node", str(RUNNER), str(path)], capture_output=True, text=True,
                          timeout=60)
     assert run.returncode == 0, run.stderr
+    assert run.stderr == ""  # the page writes nothing to its error stream
     return json.loads(run.stdout.strip().splitlines()[-1])
 
 
@@ -85,16 +87,72 @@ def test_a_wrong_code_ends_with_the_link_message_and_registers_nothing(empty, tm
     assert page(empty, tmp_path, record["session"], code=record["code"])["fingerprint"]
 
 
-def test_a_later_enrollment_runs_to_the_parked_copy_on_real_bytes(later, tmp_path):
-    session = later.later()
-    fresh = page(later, tmp_path, session)
-    evidence, expected = stored(later, session)
+KEYS = b"recovery keys of the facility, held as one plaintext"
+NEW_ID = bytes(range(0x40, 0x50))
+
+
+def sealed_later(tmp_path):
+    """A service whose one enrolled passkey holds a real copy of `KEYS`, sealed to its PRF key."""
+    seal = page(None, tmp_path, "-", role="seal", credentialId=b64url(APPROVER_ID),
+                plaintext=b64url(KEYS))
+    return Enroller(tmp_path / "svc", credential={**CREDENTIAL, "copy": seal["copy"]})
+
+
+@pytest.fixture
+def sealed(tmp_path):
+    harness = sealed_later(tmp_path)
+    yield harness
+    harness.close()
+
+
+def enrolled_page(h, tmp_path, session, **config):
+    return page(h, tmp_path, session, role="enrolled", credentialId=b64url(APPROVER_ID),
+                jwk=jwk_of(KEY), **config)
+
+
+def new_page(h, tmp_path, session):
+    return page(h, tmp_path, session, credentialId=b64url(NEW_ID))
+
+
+def test_a_later_enrollment_commits_one_copy_that_the_new_passkey_opens(sealed, tmp_path):
+    session = sealed.later()
+    fresh = new_page(sealed, tmp_path, session)
+    _, expected = stored(sealed, session)
     assert fresh["fingerprint"] == expected  # the page's own computation
-    enrolled = page(later, tmp_path, session, role="enrolled", credentialId=b64url(APPROVER_ID),
-                    jwk=jwk_of(KEY))
-    assert enrolled == {"error": "parked", "shown": expected}
-    assert later.enrolled_ids() == [b64url(APPROVER_ID)]  # nothing was added
-    assert evidence["registry_version"] == later.registry()["version"]
+    entries = len(sealed.enroll_entries())
+    enrolled = enrolled_page(sealed, tmp_path, session)
+    assert enrolled == {"finished": True}
+    assert sealed.enrolled_ids() == [b64url(APPROVER_ID), b64url(NEW_ID)]
+    assert len(sealed.enroll_entries()) == entries + 1  # one entry, one copy
+    new = next(c for c in sealed.registry()["credentials"] if c["id"] == b64url(NEW_ID))
+    opened = page(sealed, tmp_path, "-", role="open", credentialId=b64url(NEW_ID), copy=new["copy"])
+    assert unb64(opened["plaintext"]) == KEYS  # the new passkey's key opens it
+
+
+def test_a_wrong_or_missing_secret_abandons_and_adds_nothing(sealed, tmp_path):
+    for bad in ("wrong", "missing"):
+        session = sealed.later()
+        new_page(sealed, tmp_path, session)
+        outcome = enrolled_page(sealed, tmp_path, session, secret=bad)
+        assert outcome["error"] == "abandoned", bad
+        assert sealed.enrolled_ids() == [b64url(APPROVER_ID)], bad
+        assert sealed.registry()["version"] == 1
+
+
+def test_the_secret_and_the_keys_reach_no_log_and_no_file(sealed, tmp_path, capfd, caplog):
+    caplog.set_level(logging.DEBUG)
+    session = sealed.later()
+    new_page(sealed, tmp_path, session)
+    outcome = enrolled_page(sealed, tmp_path, session, reportSecret=True)
+    secret = outcome["secret"]
+    assert secret and len(secret) >= 40
+    seen = capfd.readouterr()
+    files = b"".join(p.read_bytes() for p in (tmp_path / "svc").rglob("*") if p.is_file())
+    recorded = str(sealed.owner.entries) + str(sealed.owner.calls)
+    for needle in (secret, b64url(KEYS)):
+        assert needle not in seen.out + seen.err + caplog.text + recorded, needle[:6]
+        assert needle.encode() not in files, needle[:6]
+    assert KEYS not in files
 
 
 def test_a_second_device_on_a_used_link_gets_the_link_message(later, tmp_path):
