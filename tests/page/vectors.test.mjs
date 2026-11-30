@@ -97,6 +97,15 @@ test("an all-zero Diffie-Hellman output gives no shared secret, and a low-order 
   await assert.rejects(hpke.sealCopy(new Uint8Array(32), CREDENTIAL, utf8("x")));
 });
 
+test("a plaintext of 4,047 bytes seals to a 4,096-byte copy and opens, and 4,048 bytes is refused", async () => {
+  const pair = await hpke.deriveKeyPair(PRF);
+  const longest = new Uint8Array(4047).fill(5);
+  const copy = await hpke.sealCopy(pair.pk, CREDENTIAL, longest, range(0x60, 32));
+  assert.equal(copy.length, 4096);
+  assert.deepEqual(await hpke.openCopy(pair, CREDENTIAL, copy), longest);
+  await assert.rejects(hpke.sealCopy(pair.pk, CREDENTIAL, new Uint8Array(4048)), /at most 4047 bytes/);
+});
+
 // ---- the fingerprint, G9 ----
 
 const X = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296";
