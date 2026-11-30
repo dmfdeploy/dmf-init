@@ -132,6 +132,11 @@ CI also runs these checks. Run them locally only if your change touches them:
   runner after the Python and frontend jobs pass. Run it when you change the
   `Dockerfile`, `requirements-collections.yml` or anything the image copies in.
   It needs a Docker daemon.
+- **The release smoke check (G10)** starts each deployed entry point in its image.
+  CI runs it in the `docker-build-smoke` job, against the launcher image and the
+  slim image and against small images that each break one rule
+  (`tests/smoke_images/`). The release workflow runs it again on each pushed image.
+  To run it by hand, see `scripts/release_smoke_check.py`. It needs a Docker daemon.
 - **`.umbrella/bin/check-working-model-sync.sh`** confirms that the working-model
   block in `AGENTS.md`, `CLAUDE.md` and `QWEN.md` matches the umbrella template.
   CI checks out the umbrella repo to run it. Edit the block only through the

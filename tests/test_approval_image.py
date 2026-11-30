@@ -77,3 +77,41 @@ def test_the_slim_stage_comes_before_the_last_stage_and_holds_only_the_package()
     assert 'pip install --no-cache-dir "cryptography>=44" "pyyaml>=6,<7"' in slim
     assert 'CMD ["dmf-audit-owner"]' in slim
     assert 'CMD ["python", "-m", "dmf_init.main"]' in found["default"]
+
+
+SMOKE = "scripts/release_smoke_check.py"
+SMOKE_PLATFORMS = ("linux/amd64", "linux/arm64")
+
+
+def smoke_steps(job: str) -> list[tuple[int, dict]]:
+    """The steps of the job that run the release smoke check (G10), with their positions."""
+    return [(i, s) for i, s in enumerate(JOBS[job]["steps"]) if SMOKE in s.get("run", "")]
+
+
+def test_each_build_job_checks_the_image_it_pushed_by_digest_for_each_platform():
+    for job, entry_points in {"build-push": 1, "build-push-approval": 2}.items():
+        steps = JOBS[job]["steps"]
+        (pushed,) = [i for i, s in enumerate(steps) if s.get("id") == "build"]
+        assert steps[pushed]["uses"].startswith(BUILD_STEP)
+        assert JOBS[job]["outputs"] == {"digest": "${{ steps.build.outputs.digest }}"}
+        checks = smoke_steps(job)
+        assert len(checks) == len(SMOKE_PLATFORMS)
+        for (at, check), platform in zip(checks, SMOKE_PLATFORMS, strict=True):
+            assert at > pushed  # a failed check fails the job, so its digest output never leaves
+            assert check["env"]["IMAGE"].endswith("@${{ steps.build.outputs.digest }}")
+            assert check["run"].count(f"--platform {platform}") == entry_points
+            assert "timeout-minutes" in check and "secrets" not in str(check)
+
+
+def test_the_check_runs_the_entry_points_of_the_image_it_checks():
+    def run_of(job: str) -> str:
+        return "".join(s["run"] for _, s in smoke_steps(job))
+
+    assert "launcher" in run_of("build-push") and "approval" not in run_of("build-push")
+    assert "audit-owner" in run_of("build-push-approval")
+    assert " approval " in run_of("build-push-approval")
+
+
+def test_the_launcher_job_needs_only_the_launcher_build_job():
+    assert JOBS["launcher"]["needs"] == "build-push"
+    assert "build-push-approval" not in str(JOBS["launcher"])
