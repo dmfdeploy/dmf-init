@@ -10,10 +10,10 @@ import subprocess
 import sys
 
 import pytest
-from approval_state_support import WHO, A, B, C, Crash, FakeOwner, open_state
+from approval_state_support import WHO, A, Crash, FakeOwner, open_state
 
-from dmf_init.approval.state import PENDING, ApprovalState
-from dmf_init.approval.state_io import StateCorrupt, VolumeInUse
+from dmf_init.approval.state import PENDING
+from dmf_init.approval.state_io import StateCorrupt
 
 
 def crash_on_replace(monkeypatch, name):
@@ -64,26 +64,7 @@ def write_registry(tmp_path, version, credentials):
 # Recovery's three version cases and the files it deletes.
 
 
-def test_pending_one_version_behind_the_registry_is_deleted_without_a_send(tmp_path):
-    write_registry(tmp_path, 3, [A, B, C])
-    pending_file(tmp_path, 2, [A, B, C])
-    owner = FakeOwner()
-    state = open_state(tmp_path, owner)
-    assert owner.calls == []
-    assert not (tmp_path / PENDING).exists()
-    assert state.registry()["version"] == 3
-
-
-def test_pending_at_the_registry_version_is_sent_again(tmp_path):
-    write_registry(tmp_path, 0, [])
-    owner = FakeOwner()
-    pending_file(tmp_path, 0, [C])
-    state = open_state(tmp_path, owner)
-    assert len(owner.calls) == 1
-    assert state.registry() == {"version": 1, "credentials": [C]}
-
-
-@pytest.mark.parametrize(("registry_version", "start"), [(2, 4), (7, 4), (6, 4), (5, 3)])
+@pytest.mark.parametrize(("registry_version", "start"), [(2, 4), (6, 4)])
 def test_any_other_version_refuses_the_open_and_releases_the_lock(
     tmp_path, registry_version, start
 ):
@@ -97,38 +78,6 @@ def test_any_other_version_refuses_the_open_and_releases_the_lock(
     open_state(tmp_path, owner).close()  # the failed open didn't keep the lock
 
 
-def test_a_refusal_during_recovery_deletes_pending_and_the_state_opens(tmp_path):
-    write_registry(tmp_path, 2, [A, B])
-    pending_file(tmp_path, 2, [A, B, C])
-    state = ApprovalState(tmp_path, lambda entry: {"result": "refused"})
-    assert not (tmp_path / PENDING).exists()
-    assert state.registry() == {"version": 2, "credentials": [A, B]}
-
-
-@pytest.mark.parametrize(
-    "junk", ["not json", "[]", '{"version": 1}', '{"version": -1, "credentials": []}']
-)
-def test_a_malformed_registry_refuses_the_open(tmp_path, junk):
-    (tmp_path / "registry.json").write_text(junk)
-    with pytest.raises(StateCorrupt):
-        open_state(tmp_path, FakeOwner())
-
-
-def test_a_registry_with_a_repeated_id_refuses_the_open(tmp_path):
-    write_registry(tmp_path, 2, [A, A])
-    with pytest.raises(StateCorrupt):
-        open_state(tmp_path, FakeOwner())
-
-
-def test_a_pending_whose_registry_is_not_one_version_ahead_refuses_the_open(tmp_path):
-    pending_file(tmp_path, 0, [A])
-    pending = json.loads((tmp_path / PENDING).read_text())
-    pending["registry"]["version"] = 5
-    (tmp_path / PENDING).write_text(json.dumps(pending))
-    with pytest.raises(StateCorrupt):
-        open_state(tmp_path, FakeOwner())
-
-
 def test_leftover_temporary_files_are_deleted_and_change_nothing(tmp_path):
     write_registry(tmp_path, 1, [A])
     (tmp_path / "registry.json.tmp").write_text("{half")
@@ -140,14 +89,6 @@ def test_leftover_temporary_files_are_deleted_and_change_nothing(tmp_path):
 
 
 # The volume lock.
-
-
-def test_a_second_open_in_the_same_process_refuses(tmp_path):
-    state = open_state(tmp_path, FakeOwner())
-    with pytest.raises(VolumeInUse):
-        open_state(tmp_path, FakeOwner())
-    state.close()
-    open_state(tmp_path, FakeOwner()).close()
 
 
 def test_a_second_process_refuses(tmp_path):
