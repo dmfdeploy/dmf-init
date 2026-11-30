@@ -30,6 +30,7 @@ FIELDS = {"entry", "params"}
 
 class InternalHandler(BaseHTTPRequestHandler):
     server: InternalServer
+    timeout = 10  # seconds a client may stall on a read
 
     def __getattr__(self, name: str):
         if name.startswith("do_"):  # every other method: 404, and the body stays unread
@@ -61,6 +62,8 @@ class InternalHandler(BaseHTTPRequestHandler):
         try:
             body = self.rfile.read(int(length))
         except OSError:  # a client that withholds the body: the read timed out
+            return self._reply(400, {"error": "bad request"})
+        if len(body) < int(length):  # the client closed early: a short body is never parsed
             return self._reply(400, {"error": "bad request"})
         self._create(body)
 

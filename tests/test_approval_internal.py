@@ -216,3 +216,25 @@ def test_a_withheld_body_gets_400_and_creates_nothing(h, monkeypatch):
             reply += chunk
     assert reply.startswith(b"HTTP/1.0 400") or reply.startswith(b"HTTP/1.1 400")
     assert nothing_created(h)
+
+
+def test_the_internal_handler_default_timeout_is_ten_seconds():
+    from dmf_init.approval.internal_http import InternalHandler
+
+    assert InternalHandler.timeout == 10  # a literal: no monkeypatch hides the default
+
+
+def test_a_short_body_after_the_client_closes_gets_400_and_creates_nothing(h):
+    import socket
+
+    body = json.dumps(REQUEST).encode()  # a whole request, so a parse would create a session
+    head = (f"POST {CREATE} HTTP/1.1\r\nAuthorization: Bearer good\r\n"
+            f"Content-Length: {len(body) + 20}\r\n\r\n")
+    with socket.create_connection(("127.0.0.1", h.internal_port), timeout=10) as client:
+        client.sendall(head.encode() + body)
+        client.shutdown(socket.SHUT_WR)
+        reply = b""
+        while chunk := client.recv(65536):
+            reply += chunk
+    assert reply.startswith(b"HTTP/1.0 400") or reply.startswith(b"HTTP/1.1 400")
+    assert nothing_created(h)
