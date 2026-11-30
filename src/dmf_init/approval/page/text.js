@@ -19,9 +19,9 @@ export const TEXT = {
   declined: "The enrollment was cancelled. Nothing was changed.",
   mismatch: "The values from the service don't match what this page expects. Nothing was signed and "
     + "no copy was made. Cancel this enrollment and start again from the console.",
-  parked: "Everything checked out up to the point where this device would open its own copy and "
-    + "make the new one. This version of the service doesn't release that copy yet, so the "
-    + "enrollment stops here. Nothing was changed.",
+  abandoned: "The service refused the new passkey's copy, and the one-time key that allowed it is "
+    + "now spent. Nothing was added. Start again from the console.",
+  enrolled: "The new passkey was added. It can approve from now on.",
   noFingerprint: "No fingerprint is shown, because this page has no result of its own to compute it "
     + "from. Cancel this enrollment and start again from the console.",
   warning: "Recommended: add a second passkey that lives in another account. One passkey is a single "
