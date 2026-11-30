@@ -144,6 +144,19 @@ def test_a_chunked_body_is_refused_and_leaves_the_session_alone(h):
     assert h.flow_state(session) == "new"
 
 
+@pytest.mark.parametrize("length", ["5" * 5000, "100000"])
+def test_a_very_long_content_length_is_an_oversize_body(h, length, capfd, caplog):
+    session = h.create()["session"]
+    before = h.counter().total
+    assert h.call("POST", BEGIN, b"{}", Content_Length=length) == REFUSAL
+    assert h.counter().total == before + 1
+    assert h.counter().recent()[-1]["reason"] == "oversize"
+    assert h.flow_state(session) == "new"
+    assert ok(h.post(BEGIN, {"session": session}))["code"]
+    seen = capfd.readouterr()
+    assert seen.out == seen.err == "" and caplog.text == ""  # no traceback, no log line
+
+
 class Counting(io.BytesIO):
     def __init__(self, data: bytes) -> None:
         super().__init__(data)
@@ -156,9 +169,12 @@ class Counting(io.BytesIO):
 
 
 def test_the_service_reads_at_most_one_byte_past_16_kib():
-    stream = Counting(b"x" * 100000)
-    assert read_body(stream, {"Content-Length": "100000"}) is None
+    stream = Counting(b"x" * 20000)
+    assert read_body(stream, {"Content-Length": "20000"}) is None
     assert stream.taken == MAX_BODY + 1
+    stream = Counting(b"x" * 100000)  # six digits: oversize without a read
+    assert read_body(stream, {"Content-Length": "100000"}) is None
+    assert stream.taken == 0
     stream = Counting(b"y" * MAX_BODY)
     assert read_body(stream, {"Content-Length": str(MAX_BODY)}) == b"y" * MAX_BODY
 
