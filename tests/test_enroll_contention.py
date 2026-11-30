@@ -113,6 +113,58 @@ def test_a_refused_entry_lets_the_second_session_run_its_own(h):  # row 3
         b64url(SECOND_ID)]
 
 
+def refuse_the_next_entry(h) -> None:
+    """The owner refuses the next entry it receives and answers the later ones as usual."""
+    real = h.owner.append
+    refused = []
+
+    def append(entry):
+        if not refused:
+            refused.append(entry)
+            return {"result": "refused"}
+        return real(entry)
+
+    h.owner.append = append
+
+
+def test_a_removal_refused_during_the_others_step_is_not_reported_done(h):  # row 3b
+    first = removing(h, THIRD_ID, APPROVER_ID)
+    second = removing(h, THIRD_ID, SECOND_ID)
+    h.owner.fail = ConnectionError("the owner isn't running")
+    assert ok(h.post(FINISH, first)) == UNKNOWN
+    h.owner.fail = None
+    refuse_the_next_entry(h)
+    assert ok(h.post(FINISH, second))["result"] == "done"  # A's entry is refused, then its own
+    assert h.post(FINISH, first) == REFUSAL
+    assert h.enrolled_ids() == [b64url(APPROVER_ID), b64url(SECOND_ID)]
+    assert len(removals_of(h, THIRD_ID)) == 1
+
+
+def test_an_enrollment_refused_during_the_others_step_is_not_reported_done(h):  # row 3c
+    first = enrolling(h, COPY)
+    other = b64url(b"\x01" + bytes(range(73)))
+    second = enrolling(h, other)
+    h.owner.fail = ConnectionError("the owner isn't running")
+    assert ok(h.post(FINISH, first)) == UNKNOWN
+    h.owner.fail = None
+    refuse_the_next_entry(h)
+    assert ok(h.post(FINISH, second))["result"] == "done"
+    assert h.post(FINISH, first) == REFUSAL
+    held = [c for c in h.registry()["credentials"] if c["id"] == b64url(CRED_ID)]
+    assert len(held) == 1 and held[0]["copy"] == other
+
+
+def test_an_entry_accepted_during_the_others_step_is_done_for_its_own_session(h):  # row 3d
+    first = removing(h, THIRD_ID, APPROVER_ID)
+    second = removing(h, SECOND_ID, APPROVER_ID)
+    h.owner.fail = ConnectionError("the owner isn't running")
+    assert ok(h.post(FINISH, first)) == UNKNOWN
+    h.owner.fail = None
+    assert h.post(FINISH, second) == REFUSAL  # A's entry is accepted; B's version is old
+    assert ok(h.post(FINISH, first))["result"] == "done"
+    assert h.enrolled_ids() == [b64url(APPROVER_ID), b64url(SECOND_ID)]
+
+
 def started(h):
     record = h.bootstrap()
     return record["session"], record["code"]

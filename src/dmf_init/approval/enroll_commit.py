@@ -32,11 +32,28 @@ class Transaction:
     approver_id: str = ""  # remove: the credential that approved
     fields: dict = field(default_factory=dict)  # the audit entry's own fields
     written: bool = False  # this transaction's own entry was sent to the owner
+    outcome: str | None = None  # `done` or `refused`, once the owner has answered its entry
 
 
 class Committer:
     def __init__(self, state: ApprovalState) -> None:
         self._state = state
+        self._waiting: Transaction | None = None  # the one whose own entry has no answer
+
+    def _resolve_pending(self) -> None:
+        """Send the pending entry again and record the answer on the transaction that owns it.
+
+        Raises OutcomeUnknown while the owner gives no answer; the owner stays recorded.
+        """
+        try:
+            self._state.retry()
+        except Refused:
+            result = "refused"
+        else:
+            result = "done"
+        if self._waiting is not None:
+            self._waiting.outcome = result
+            self._waiting = None
 
     def run(self, tx: Transaction) -> str:
         """Start the transaction. Returns `done` or `unknown`. Raises FlowRefused.
@@ -47,11 +64,9 @@ class Committer:
         is refused.
         """
         try:
-            self._state.retry()
+            self._resolve_pending()
         except OutcomeUnknown:
             return "unknown"
-        except Refused:
-            pass  # the other entry is gone and the registry is as it was
         tx.written = True
         try:
             if tx.kind == "enroll":
@@ -59,6 +74,7 @@ class Committer:
             else:
                 self._state.remove(tx.version, tx.credential_id, tx.approver_id, tx.fields)
         except OutcomeUnknown:
+            self._waiting = tx
             return "unknown"
         except Refused:
             tx.written = False
@@ -69,18 +85,17 @@ class Committer:
         """Try again. Returns `done` or `unknown`. Raises FlowRefused.
 
         A transaction that was never written runs again from the start, so a changed version
-        refuses it. A written one sends the pending entry again. It is `done` if the registry
-        now holds the change, and refused if it doesn't.
+        refuses it. A written one takes the answer to its own entry, which was recorded when
+        whoever resolved it first got that answer. It never infers the outcome from the registry,
+        because another session can have made the registry look the same.
         """
         if not tx.written:
             return self.run(tx)
-        try:
-            self._state.retry()
-        except OutcomeUnknown:
-            return "unknown"
-        except Refused:
-            raise FlowRefused("refused") from None
-        held = tx.credential_id in {c["id"] for c in self._state.registry()["credentials"]}
-        if held != (tx.kind == "enroll"):
+        if tx.outcome is None:
+            try:
+                self._resolve_pending()
+            except OutcomeUnknown:
+                return "unknown"
+        if tx.outcome != "done":
             raise FlowRefused("refused")
         return "done"
