@@ -173,12 +173,9 @@ def _policy_bytes(data: bytes, digest: str) -> bytes:
         refuse("the policy key's bytes don't match policy_sha256")
     if not data.endswith(b"\n"):
         refuse("the policy key doesn't end in a line feed")
-    try:
-        body = data[:-1].decode("utf-8")
-    except UnicodeDecodeError:
-        refuse("the policy key is not UTF-8")
-    if not body or body[-1].isspace():
-        refuse("the policy key has no text, or whitespace before its last line feed")
+    body = data[:-1].decode("utf-8", errors="replace")
+    if body != body.rstrip():
+        refuse("the policy key has whitespace before its last line feed")
     return data
 
 

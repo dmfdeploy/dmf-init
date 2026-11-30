@@ -23,6 +23,7 @@ from approval_catalogue_support import (
     build_mount,
     dump,
     first,
+    load,
     only_entry,
     point_data,
     refused,
@@ -187,8 +188,6 @@ WHITESPACE = "whitespace before its last line feed"
         (GOOD + b"\n", TWO_LF_DIGEST, WHITESPACE),
         (GOOD[:-1] + b" \n", SPACE_DIGEST, WHITESPACE),
         (GOOD[:-1] + "\u00a0".encode() + b"\n", NBSP_DIGEST, WHITESPACE),
-        (b"\n", EMPTY_DIGEST, "has no text"),
-        (b"\xff\n", NOT_UTF8_DIGEST, "not UTF-8"),
     ],
     ids=[
         "changed-byte",
@@ -196,14 +195,24 @@ WHITESPACE = "whitespace before its last line feed"
         "two-lf",
         "space-before-lf",
         "nbsp-before-lf",
-        "empty-policy",
-        "not-utf8",
     ],  # fmt: skip
 )
 def test_policy_digest_and_final_line_feed(tmp_path, policy, digest, why):
     doc = base_doc()
     first(doc)["policy_sha256"] = digest
     refused(tmp_path, dump(doc), why, {"rotate.hcl": policy})
+
+
+@pytest.mark.parametrize(
+    ("policy", "digest"),
+    [(b"\n", EMPTY_DIGEST), (b"\xff\n", NOT_UTF8_DIGEST)],
+    ids=["empty-policy", "not-utf8"],
+)
+def test_policy_rules_name_neither_text_nor_encoding(tmp_path, policy, digest):
+    doc = base_doc()
+    first(doc)["policy_sha256"] = digest
+    (entry,) = load(tmp_path, dump(doc), {"rotate.hcl": policy})
+    assert entry.policy_bytes == policy
 
 
 def test_policy_digest_accepts_the_exact_bytes(tmp_path):
