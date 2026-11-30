@@ -50,14 +50,18 @@ def read_body(rfile, headers) -> bytes | None:
     """Return the body, or None if it is over 16 KiB or has no usable length.
 
     It reads at most 16 KiB and one more byte. A body that has the extra byte is oversize.
-    A body with no `Content-Length`, such as a chunked one, isn't read at all.
+    A body with no `Content-Length`, such as a chunked one, isn't read at all. A read that fails
+    or returns fewer bytes than the length counts as oversize too.
     """
     length = headers.get("Content-Length", "")
     if "Transfer-Encoding" in headers or not length.isascii() or not length.isdigit():
         return None
     if len(length) > MAX_LENGTH_DIGITS:  # over 99,999, so oversize; no `int()` on a long string
         return None
-    data = rfile.read(min(int(length), MAX_BODY + 1))
+    try:
+        data = rfile.read(min(int(length), MAX_BODY + 1))
+    except OSError:  # a client that withholds the body until the socket times out
+        return None
     return data if len(data) <= MAX_BODY and len(data) == int(length) else None
 
 
@@ -142,7 +146,10 @@ class PublicHandler(BaseHTTPRequestHandler):
 
     def _refuse(self) -> None:
         self.close_connection = True  # an unread body would otherwise be read as a request
-        self.wfile.write(REFUSAL)
+        try:
+            self.wfile.write(REFUSAL)
+        except OSError:  # the client has gone, and there is nobody to answer
+            pass
 
 
 class PublicServer(ThreadingHTTPServer):

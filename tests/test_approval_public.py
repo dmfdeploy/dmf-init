@@ -6,6 +6,7 @@ bytes are a literal in this file, never read from the service.
 
 import io
 import json
+import socket
 
 import pytest
 from approval_service_support import (
@@ -20,7 +21,7 @@ from approval_service_support import (
     status_of,
 )
 
-from dmf_init.approval.public_http import MAX_BODY, read_body
+from dmf_init.approval.public_http import MAX_BODY, PublicHandler, read_body
 
 FORBIDDEN = {400, 401, 403, 405, 409, 413, 429, 500}
 METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS")
@@ -155,6 +156,28 @@ def test_a_very_long_content_length_is_an_oversize_body(h, length, capfd, caplog
     assert ok(h.post(BEGIN, {"session": session}))["code"]
     seen = capfd.readouterr()
     assert seen.out == seen.err == "" and caplog.text == ""  # no traceback, no log line
+
+
+def over_a_socket(h, request: bytes) -> bytes:
+    """Send `request` to the listening socket, then wait for the answer. The body never comes."""
+    with socket.create_connection(("127.0.0.1", h.public_port), timeout=10) as client:
+        client.sendall(request)
+        chunks = []
+        while chunk := client.recv(65536):
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@pytest.mark.parametrize("length, sent", [("1", b""), ("5000", b"{" * 100), ("16384", b"")])
+def test_a_withheld_or_partial_body_gets_the_refusal_and_is_counted(h, monkeypatch, length, sent):
+    monkeypatch.setattr(PublicHandler, "timeout", 0.3)  # test code only
+    session = h.create()["session"]
+    before = h.counter().total
+    head = (f"POST {BEGIN} HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n").encode()
+    assert over_a_socket(h, head + sent) == REFUSAL
+    assert h.counter().total == before + 1
+    assert h.counter().recent()[-1]["reason"] == "oversize"
+    assert h.flow_state(session) == "new"
 
 
 class Counting(io.BytesIO):

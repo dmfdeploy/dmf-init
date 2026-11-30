@@ -200,3 +200,19 @@ def test_a_very_long_content_length_gets_413_after_the_review(h, length, capfd, 
     assert nothing_created(h)
     seen = capfd.readouterr()
     assert seen.out == seen.err == "" and caplog.text == ""
+
+
+def test_a_withheld_body_gets_400_and_creates_nothing(h, monkeypatch):
+    import socket
+
+    from dmf_init.approval.internal_http import InternalHandler
+
+    monkeypatch.setattr(InternalHandler, "timeout", 0.3)  # test code only
+    head = f"POST {CREATE} HTTP/1.1\r\nAuthorization: Bearer good\r\nContent-Length: 40\r\n\r\n"
+    with socket.create_connection(("127.0.0.1", h.internal_port), timeout=10) as client:
+        client.sendall(head.encode() + b'{"entry"')
+        reply = b""
+        while chunk := client.recv(65536):
+            reply += chunk
+    assert reply.startswith(b"HTTP/1.0 400") or reply.startswith(b"HTTP/1.1 400")
+    assert nothing_created(h)
