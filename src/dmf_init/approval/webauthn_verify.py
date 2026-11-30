@@ -94,7 +94,8 @@ def _check_client_data(ctx: Ceremony, raw: bytes, kind: str, challenge: bytes) -
     got = data.get("challenge")
     checks = (
         (data.get("type") == kind, "type", f"the ceremony type isn't {kind}"),
-        (type(got) is str and hmac.compare_digest(got.encode(), expected), "challenge",
+        (type(got) is str and got.isascii() and hmac.compare_digest(got.encode("ascii"), expected),
+         "challenge",
          "the challenge isn't the one for this session"),
         (data.get("origin") == ctx.origin, "origin", "the origin isn't the approval page's"),
         (data.get("crossOrigin", False) is False, "cross-origin", "crossOrigin isn't false"),

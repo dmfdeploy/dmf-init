@@ -287,3 +287,11 @@ def test_bind_refuses_a_signature_that_the_pending_key_didnt_make():
     good = make("bind")
     forged = good.signature[:-1] + bytes([good.signature[-1] ^ 1])
     assert code("bind", replace(good, signature=forged)) == "signature"
+
+
+@pytest.mark.parametrize("purpose", ["approve", "bind"])
+def test_assertion_refuses_a_challenge_with_a_lone_surrogate_escape(purpose):
+    raw = client_data("webauthn.get", purpose).replace(
+        b'"challenge": "', b'"challenge": "\\ud800')
+    assert b"\\ud800" in raw
+    assert code(purpose, make(purpose, client_json=raw)) == "challenge"
