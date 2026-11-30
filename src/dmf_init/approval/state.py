@@ -116,11 +116,15 @@ class ApprovalState:
         return copy.deepcopy(self._registry)
 
     def close(self) -> None:
-        self._lock.release()
+        """Release the volume. A call in flight finishes first. A closed object changes nothing."""
+        with self._mutex:
+            self._pending = None
+            self._lock.release()
 
     def retry(self) -> dict | None:
         """Send the pending entry again and act on the answer. None if nothing is pending."""
         with self._mutex:
+            self._require_open()
             return None if self._pending is None else self._resolve()
 
     def enroll(self, expected_version: int, credential: dict, fields: dict) -> dict:
@@ -150,9 +154,12 @@ class ApprovalState:
                 raise Refused("the last credential can't be removed")
             return self._run("remove", credential_id, fields, remaining)
 
-    def _start(self, expected_version: int) -> None:
+    def _require_open(self) -> None:
         if not self._lock.held:
             raise RuntimeError("the state is closed")
+
+    def _start(self, expected_version: int) -> None:
+        self._require_open()
         if self._pending is not None:
             raise OutcomeUnknown("an earlier transaction has no answer yet")
         if expected_version != self._registry["version"]:

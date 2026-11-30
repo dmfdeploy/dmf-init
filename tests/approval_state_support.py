@@ -18,8 +18,12 @@ from dmf_init.audit.schema import AuditSchemaError, validate
 REQUEST_ID = re.compile(r"v(0|[1-9][0-9]*)-[0-9a-f]{32}")
 FIELDS_HIDDEN = {"seq", "time", "prev", "hash"}
 
-A = {"id": "cred-a", "copy": "copy-a", "attestation": {"x": 1, "y": [1, 2]}}
-B = {"id": "cred-b", "copy": "copy-b"}
+# The copies hold characters that a serializer may write another way: non-ASCII ones, a line
+# separator, a quote and a backslash. COPY_A and COPY_B are their UTF-8 JSON bytes, as literals.
+A = {"id": "cred-a", "copy": 'caf\u00e9 \u2028 "q" \\ end', "attestation": {"x": 1, "y": [1, 2]}}
+B = {"id": "cred-b", "copy": "b\u00f1"}
+COPY_A = b'"caf\xc3\xa9 \xe2\x80\xa8 \\"q\\" \\\\ end"'
+COPY_B = b'"b\xc3\xb1"'
 C = {"id": "cred-c", "copy": "copy-c"}
 WHO = {"actor": "admin", "role": "operator", "reason": "test"}
 
