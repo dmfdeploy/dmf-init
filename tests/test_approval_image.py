@@ -101,6 +101,10 @@ def test_each_build_job_checks_the_image_it_pushed_by_digest_for_each_platform()
             assert check["env"]["IMAGE"].endswith("@${{ steps.build.outputs.digest }}")
             assert check["run"].count(f"--platform {platform}") == entry_points
             assert "timeout-minutes" in check and "secrets" not in str(check)
+            # A failed check must fail the job, and nothing may skip it.
+            assert check.get("continue-on-error", False) is False
+            assert check.get("if") == steps[pushed].get("if")
+        assert JOBS[job].get("continue-on-error", False) is False
 
 
 def test_the_check_runs_the_entry_points_of_the_image_it_checks():
