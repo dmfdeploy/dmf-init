@@ -1,0 +1,104 @@
+"""What an enrollment or removal session holds, and how its requests are read (D7).
+
+The rules come from "Transaction protocol (G1)", "Copy design (G3)" and "Purpose semantics
+(G11)" in the build plan. A session of kind `bootstrap` is a first enrollment (decision 98), one
+of kind `enroll` is a later enrollment, and one of kind `remove` is a removal. Sessions live in
+memory only, so a restart ends them.
+
+`Evidence` is what the `bind` step fixed for a pending credential: the message and the
+assertion bytes. The encrypting side takes them from the service (G3), and nothing replaces
+them once `bind` has passed.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from .approve_flow import FlowRefused, b64url, unb64url
+from .webauthn_types import PendingCredential, RegistrationResponse
+
+COPY_VERSION = 1
+COPY_LENGTHS = range(50, 4097)
+MAX_COPY_TEXT = 5462  # base64url characters of 4096 bytes
+COSE_PREFIX = bytes.fromhex("a5010203262001215820")  # ES256, P-256, then `x`
+COSE_Y_LABEL = bytes.fromhex("225820")
+
+
+@dataclass(frozen=True)
+class Evidence:
+    message: Mapping[str, Any]
+    authenticator_data: bytes
+    client_data_json: bytes
+    signature: bytes
+
+
+@dataclass
+class Enrollment:
+    kind: str  # bootstrap, enroll or remove
+    code: str | None = None  # a bootstrap record's one-time code. Held here and nowhere else
+    stage: str = "new"  # new, registered, bound, committing
+    fields: dict[str, Any] = field(default_factory=dict)  # the message of the step begun
+    used: frozenset[str] = frozenset()  # nonces of passed steps
+    pending: PendingCredential | None = None
+    evidence: Evidence | None = None
+    options: frozenset[bytes] = frozenset()
+    removing: bytes | None = None
+    transaction: Any = None  # set while an unknown outcome is open
+
+
+def only(request: Mapping[str, Any], required: set[str], optional: set[str] = frozenset()) -> None:
+    """Refuse a request that lacks a required key or holds any key not listed."""
+    keys = set(request)
+    if not required <= keys or not keys <= required | optional:
+        raise FlowRefused("request")
+
+
+def parse_registration(response: object) -> RegistrationResponse:
+    names = ("raw_id", "client_data_json", "attestation_object")
+    if not isinstance(response, dict) or set(response) != set(names):
+        raise FlowRefused("response")
+    return RegistrationResponse(*(unb64url(response[name]) for name in names))
+
+
+def check_copy(value: object) -> str:
+    """G3's server check: base64url that re-encodes to itself, version 1, 50 to 4096 bytes."""
+    if not isinstance(value, str) or len(value) > MAX_COPY_TEXT:
+        raise FlowRefused("copy")
+    raw = unb64url(value, "copy")
+    if raw[:1] != bytes([COPY_VERSION]) or len(raw) not in COPY_LENGTHS:
+        raise FlowRefused("copy")
+    return value
+
+
+def cose_key(point: bytes) -> bytes:
+    """The canonical ES256 COSE key of an uncompressed P-256 point."""
+    return COSE_PREFIX + point[1:33] + COSE_Y_LABEL + point[33:65]
+
+
+def claimed_group(requested: object, credentials: list[dict]) -> dict | None:
+    """The `claimed` field: no answer is unknown, `new` starts a group, else an existing one."""
+    if requested is None:
+        return None
+    known = {c["claimed"]["group"] for c in credentials if "claimed" in c}
+    if requested == "new":
+        return {"group": secrets.token_hex(8)}
+    if isinstance(requested, str) and requested in known:
+        return {"group": requested}
+    raise FlowRefused("group")
+
+
+def evidence_of(session_id: str, pending: PendingCredential, evidence: Evidence) -> dict:
+    """What the service presents for a pending credential. These values never change."""
+    return {
+        "session": session_id, "registry_version": pending.bind_version,
+        "credential_id": b64url(pending.credential_id),
+        "public_key": b64url(pending.public_key), "cose_key": b64url(cose_key(pending.public_key)),
+        "pk": b64url(pending.pk or b""),
+        "bind": {"message": dict(evidence.message),
+                 "authenticator_data": b64url(evidence.authenticator_data),
+                 "client_data_json": b64url(evidence.client_data_json),
+                 "signature": b64url(evidence.signature)},
+    }

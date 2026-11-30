@@ -8,6 +8,14 @@ The rules come from these sections of the build plan:
 - "Case table", rows 12, 17 and 18, and the paragraph after the table: a running service
   answers `409 executor_unavailable` on every operation session.
 
+- "First enrollment (decision 98)", "Bootstrap confidentiality (G9)" and "Service-to-owner
+  channel (G5)": the installer's three routes start a first enrollment, read the pending
+  credential and confirm it. They take the identity `approval-installer`, and the console's
+  token is refused there as the installer's is refused on `/v1/sessions`. The body of
+  `/v1/sessions` may also name `enroll` or `remove`, which start a later enrollment or a
+  removal. Their answers hold the service's fixed words: `404` for an unknown session, `409` for
+  a refusal and `202` while the audit owner hasn't answered.
+
 The review runs before the body is read, so a call without the right identity gets `401` and
 no parse. `/healthz` is a fixed `200` with no review. The console's name has no default.
 The caller supplies no actor: the body holds `entry` and `params` and nothing else. The
@@ -20,13 +28,17 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from ..audit.owner_http import Review, denied_status
-from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable
+from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable, FlowRefused
+from .enroll_flow import EnrollFlow
 from .public_http import read_exactly, start_deadline
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # a longer length is oversize, and `int()` refuses 4,300 digits
 FIELDS = {"entry", "params"}
+# Each POST route: the method that serves it. Only `/v1/sessions` takes the console's identity.
+ROUTES = {"/v1/sessions": "_create", "/v1/bootstrap": "_bootstrap",
+          "/v1/bootstrap/credential": "_credential", "/v1/bootstrap/confirm": "_confirm"}
 
 
 class InternalHandler(BaseHTTPRequestHandler):
@@ -55,12 +67,12 @@ class InternalHandler(BaseHTTPRequestHandler):
         self._reply(404, {"error": "not found"})
 
     def do_POST(self) -> None:
-        if self.path != "/v1/sessions":
+        route = ROUTES.get(self.path)
+        if route is None:
             return self._reply(404, {"error": "not found"})
         server = self.server
-        denied = denied_status(
-            self.headers.get("Authorization", ""), server.review, server.username, AUDIENCE
-        )
+        who = server.username if route == "_create" else server.installer
+        denied = denied_status(self.headers.get("Authorization", ""), server.review, who, AUDIENCE)
         if denied:  # before the body is read
             return self._reply(denied, {"error": "unauthorized" if denied == 401 else "no review"})
         length = self.headers.get("Content-Length", "")
@@ -71,19 +83,53 @@ class InternalHandler(BaseHTTPRequestHandler):
         body = read_exactly(self.connection, self.rfile, int(length))
         if body is None:  # withheld, too slow, or the client closed early: never parsed
             return self._reply(400, {"error": "bad request"})
-        self._create(body)
-
-    def _create(self, body: bytes) -> None:
         try:
             request = json.loads(body)
-            if not isinstance(request, dict) or not {"entry"} <= set(request) <= FIELDS:
-                raise BadRequest("the body isn't an entry and its parameters")
-            answer = self.server.flow.create(request["entry"], request.get("params", {}))
+            if not isinstance(request, dict):
+                raise BadRequest("the body isn't an object")
+            answer = getattr(self, route)(request)
         except (ValueError, RecursionError, BadRequest):
             return self._reply(400, {"error": "bad request"})
         except ExecutorUnavailable:
             return self._reply(409, {"error": "executor_unavailable"})
-        self._reply(200, answer)
+        except FlowRefused as refused:  # an unknown session reads as unknown, never as refused
+            status = 404 if refused.code == "unknown" else 409
+            return self._reply(status, {"error": "not found" if status == 404 else "refused"})
+        self._reply(202 if answer.get("result") == "unknown" else 200, answer)
+
+    def _create(self, request: dict) -> dict:
+        """The console starts an approval, a later enrollment or a removal."""
+        if not {"entry"} <= set(request) <= FIELDS:
+            raise BadRequest("the body isn't an entry and its parameters")
+        if request["entry"] in ("enroll", "remove"):
+            if set(request) != {"entry"}:
+                raise BadRequest("an enrollment or a removal takes no parameters")
+            return self.server.enrollment.create(request["entry"])
+        return self.server.flow.create(request["entry"], request.get("params", {}))
+
+    def _bootstrap(self, request: dict) -> dict:
+        """The installer starts a first enrollment. The code leaves only in this answer."""
+        if request:
+            raise BadRequest("a bootstrap record takes no parameters")
+        return self.server.enrollment.create_bootstrap()
+
+    def _credential(self, request: dict) -> dict:
+        """The installer reads the pending credential's values to make the first copy."""
+        if set(request) != {"session"} or not isinstance(request["session"], str):
+            raise BadRequest("the body names a session and nothing else")
+        return self.server.enrollment.evidence(request["session"])
+
+    def _confirm(self, request: dict) -> dict:
+        """The installer confirms the fingerprint and posts the first copy in one call."""
+        session = request.get("session")
+        if not isinstance(session, str):
+            raise BadRequest("the body names a session")
+        try:
+            return self.server.enrollment.confirm(session, request)
+        except FlowRefused as refused:
+            if refused.code == "request":
+                raise BadRequest("the body has other fields") from None
+            raise
 
     def _reply(self, status: int, body: dict) -> None:
         data = json.dumps(body).encode()
@@ -98,7 +144,13 @@ class InternalServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(
-        self, address: tuple[str, int], flow: ApproveFlow, review: Review, username: str
+        self,
+        address: tuple[str, int],
+        flows: tuple[ApproveFlow, EnrollFlow],
+        review: Review,
+        usernames: tuple[str, str],
     ) -> None:
         super().__init__(address, InternalHandler)
-        self.flow, self.review, self.username = flow, review, username
+        self.flow, self.enrollment = flows
+        self.review = review
+        self.username, self.installer = usernames

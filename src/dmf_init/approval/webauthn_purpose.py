@@ -30,7 +30,7 @@ def key_digest(pk: bytes) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(pk).digest()).rstrip(b"=").decode("ascii")
 
 
-def _credential_digest(entry: str, credential_id: bytes) -> str:
+def credential_digest(entry: str, credential_id: bytes) -> str:
     digest = hashlib.sha256(credential_id).hexdigest()
     return request_digest(entry, {"credential_sha256": digest})
 
@@ -67,7 +67,7 @@ def _bind(ctx: Ceremony) -> None:
     pending = _pending(ctx)
     if pending.pk is None:
         raise Refusal("purpose", "the pending credential has no key to bind")
-    digest = _credential_digest("bind", pending.credential_id)
+    digest = credential_digest("bind", pending.credential_id)
     _fixed(ctx, digest, pending.registry_version, key_digest(pending.pk))
 
 
@@ -77,14 +77,14 @@ def _enroll_approve(ctx: Ceremony) -> None:
         raise Refusal("purpose", "the pending credential never passed bind")
     if ctx.registry.version != pending.bind_version:
         raise Refusal("purpose", "the registry changed after the credential's bind")
-    digest = _credential_digest("enroll-approve", pending.credential_id)
+    digest = credential_digest("enroll-approve", pending.credential_id)
     _fixed(ctx, digest, ctx.registry.version, pending.bind_recipient)
 
 
 def _remove_approve(ctx: Ceremony) -> None:
     if ctx.removing is None or ctx.removing not in ctx.registry.entries:
         raise Refusal("purpose", "the credential to remove isn't registered")
-    digest = _credential_digest("remove-approve", ctx.removing)
+    digest = credential_digest("remove-approve", ctx.removing)
     _fixed(ctx, digest, ctx.registry.version, "")
 
 

@@ -107,6 +107,11 @@ class SessionTable:
             self._records[record_id] = replace(found, wrong_codes=count, state=state)
             return self._records[record_id]
 
+    def named(self, session_id: str) -> Session | BootstrapRecord | None:
+        """The live session or the live bootstrap record that `session_id` names, or None."""
+        with self._lock:
+            return self._live_session(session_id) or self._live_record(session_id)
+
     def anything_live(self) -> bool:
         with self._lock:
             return any(self._live_session(i) for i in self._sessions) or any(

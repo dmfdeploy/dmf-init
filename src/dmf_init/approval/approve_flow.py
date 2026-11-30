@@ -88,7 +88,7 @@ def unb64url(value: object, code: str = "encoding") -> bytes:
     return raw
 
 
-def _registry(raw: Mapping[str, Any]) -> tuple[Registry, dict[bytes, str]]:
+def registry_view(raw: Mapping[str, Any]) -> tuple[Registry, dict[bytes, str]]:
     """The verifier's view of the state module's registry, and each credential's stored copy.
 
     A credential holds `id` and `public_key` in base64url, a `counter` and its `copy`.
@@ -107,7 +107,7 @@ def _registry(raw: Mapping[str, Any]) -> tuple[Registry, dict[bytes, str]]:
     return Registry(raw["version"], entries), copies
 
 
-def _assertion(response: object) -> AssertionResponse:
+def parse_assertion(response: object) -> AssertionResponse:
     names = ("raw_id", "client_data_json", "authenticator_data", "signature")
     if not isinstance(response, dict) or set(response) != set(names):
         raise FlowRefused("response")
@@ -172,7 +172,7 @@ class ApproveFlow:
             session, flow = self._live(session_id)
             if flow.state != "new":
                 raise FlowRefused("state")
-            registry, _ = _registry(self._state.registry())
+            registry, _ = registry_view(self._state.registry())
             if not registry.entries or registry.version != session.registry_version:
                 raise FlowRefused("registry")
             fields = {
@@ -195,10 +195,10 @@ class ApproveFlow:
 
     def finish(self, session_id: str, response: object) -> dict[str, str]:
         """Verify the assertion and release the credential's copy. Succeeds once in a session."""
-        assertion = _assertion(response)
+        assertion = parse_assertion(response)
         with self._lock:
             _, flow = self._live(session_id)
-            registry, copies = _registry(self._state.registry())
+            registry, copies = registry_view(self._state.registry())
             ctx = Ceremony(
                 fields=flow.fields, origin=self._site.origin, rp_id=self._site.rp_id,
                 now=int(self._site.clock()), epoch=self._epoch, state=flow.state,

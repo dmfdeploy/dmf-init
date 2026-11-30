@@ -16,6 +16,10 @@ is over 16 KiB, is refused and counted if its source isn't paused (step 3). A ca
 live session is the same (step 4). A call that names a live session runs its checks with no
 limit, and a failure counts toward the counter for that session only (step 5).
 
+The enrollment calls (`/v1/enroll/begin`, `finish` and `credential`) are session calls like the
+approve calls, and they name a bootstrap record by its session ID too. A wrong code is a step 5
+failure, so it never changes a pause.
+
 The handler writes its own bytes, so the framework adds no `Date` or `Server` header, and it
 logs nothing, so no log line holds a path, a session ID or a response.
 """
@@ -32,6 +36,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from .approve_flow import ApproveFlow, FlowRefused
+from .enroll_flow import EnrollFlow
 from .limits import Limits
 from .sessions import SessionTable
 
@@ -39,7 +44,12 @@ MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # 16 KiB and one byte is 16385
 BODY_DEADLINE = 10  # seconds from the start of a body read to its end, however the bytes arrive
 CONNECTION_DEADLINE = 20  # seconds from accept to the end of the connection, on both listeners
-CALLS = {"/v1/approve/begin": "begin", "/v1/approve/finish": "finish"}
+# Each session call: the flow that serves it and the method it runs.
+CALLS = {
+    "/v1/approve/begin": ("flow", "begin"), "/v1/approve/finish": ("flow", "finish"),
+    "/v1/enroll/begin": ("enrollment", "begin"), "/v1/enroll/finish": ("enrollment", "finish"),
+    "/v1/enroll/credential": ("enrollment", "credential"),
+}
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
     b"Content-Type: text/plain; charset=utf-8\r\n"
@@ -174,7 +184,7 @@ class PublicHandler(BaseHTTPRequestHandler):
             return self._static(path) if self.command == "GET" else self._refuse()
         self._session_call(call)
 
-    def _session_call(self, call: str) -> None:
+    def _session_call(self, call: tuple[str, str]) -> None:
         source = self.client_address[0]
         post = self.command == "POST"
         body = read_body(self.connection, self.rfile, self.headers) if post else None
@@ -183,11 +193,10 @@ class PublicHandler(BaseHTTPRequestHandler):
             return self._unnamed(source, kind)
         request = _json(body)
         session_id = request.get("session") if request else None
-        if not isinstance(session_id, str) or self.server.table.session(session_id) is None:
+        if not isinstance(session_id, str) or self.server.table.named(session_id) is None:
             return self._unnamed(source, "unknown-session")  # step 4
         try:  # step 5
-            args = (session_id, request.get("response")) if call == "finish" else (session_id,)
-            answer = getattr(self.server.flow, call)(*args)
+            answer = self._run(call, session_id, request)
         except FlowRefused as refused:
             self.server.limits.live_failure(source, refused.code)
             return self._refuse()
@@ -195,6 +204,15 @@ class PublicHandler(BaseHTTPRequestHandler):
             self.server.limits.live_failure(source, "error")
             return self._refuse()
         self._send(200, json.dumps(answer).encode(), "application/json")
+
+    def _run(self, call: tuple[str, str], session_id: str, request: dict) -> dict:
+        """Run a call on the flow that serves it. The approve flow takes a response, not a body."""
+        flow, method = call
+        if flow == "enrollment":
+            return getattr(self.server.enrollment, method)(session_id, request)
+        if method == "finish":
+            return self.server.flow.finish(session_id, request.get("response"))
+        return self.server.flow.begin(session_id)
 
     def _unnamed(self, source: str, kind: str) -> None:
         self.server.limits.unnamed_failure(source, kind)  # counted only if no pause applies
@@ -235,11 +253,12 @@ class PublicServer(ThreadingHTTPServer):
     def __init__(
         self,
         address: tuple[str, int],
-        flow: ApproveFlow,
+        flows: tuple[ApproveFlow, EnrollFlow],
         table: SessionTable,
         limits: Limits,
         static_dir: Path,
     ) -> None:
         super().__init__(address, PublicHandler)
-        self.flow, self.table, self.limits = flow, table, limits
+        self.flow, self.enrollment = flows
+        self.table, self.limits = table, limits
         self.static_dir = Path(static_dir).resolve()

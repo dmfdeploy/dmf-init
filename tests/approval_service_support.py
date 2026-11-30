@@ -68,7 +68,7 @@ class Harness:
                  (CATALOGUE / "ops-admin-password-rotation.hcl").read_bytes()})
         self.catalogue = catalogue
         self.clock = Clock(NOW)
-        self.owner = FakeOwner()
+        self.owner = self.make_owner()
         self.reviews: list[tuple[str, str]] = []
         self.identity = {"username": CONSOLE, "audiences": ["approval-service"]}
         config = ServiceConfig(
@@ -81,6 +81,9 @@ class Harness:
         self.service.serve()
         self.internal_port = self.service.internal.server_address[1]
         self.public_port = self.service.public.server_address[1]
+
+    def make_owner(self) -> FakeOwner:
+        return FakeOwner()
 
     def review(self, token: str, audience: str) -> dict:
         self.reviews.append((token, audience))
