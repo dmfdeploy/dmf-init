@@ -156,6 +156,9 @@ jobs:
       # too, and the tests then build small images from it that each break one rule.
       - name: Build the slim image
         run: docker build --target approval -t dmf-init-approval:ci .
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Release smoke check on both images, and on images that break one rule
         env:
           DMF_SMOKE_IMAGE_LAUNCHER: dmf-init:ci
