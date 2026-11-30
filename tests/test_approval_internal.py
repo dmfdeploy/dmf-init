@@ -183,3 +183,20 @@ def test_no_setting_turns_the_409_off():
     for module in ("service", "internal_http", "public_http", "approve_flow"):
         text = (SOURCE / f"{module}.py").read_text()
         assert not re.search(r"os\.environ|getenv|argparse|sys\.argv", text), module
+
+
+@pytest.mark.parametrize("length", ["5" * 5000, "100000"])
+def test_a_very_long_content_length_gets_413_after_the_review(h, length, capfd, caplog):
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", h.internal_port, timeout=5)
+    connection.putrequest("POST", CREATE)
+    connection.putheader("Authorization", "Bearer good")
+    connection.putheader("Content-Length", length)
+    connection.endheaders()
+    assert connection.getresponse().status == 413
+    connection.close()
+    assert h.reviews == [("good", "approval-service")]
+    assert nothing_created(h)
+    seen = capfd.readouterr()
+    assert seen.out == seen.err == "" and caplog.text == ""

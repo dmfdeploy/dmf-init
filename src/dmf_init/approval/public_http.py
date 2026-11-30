@@ -33,6 +33,7 @@ from .limits import Limits
 from .sessions import SessionTable
 
 MAX_BODY = 16 * 1024
+MAX_LENGTH_DIGITS = 5  # 16 KiB and one byte is 16385
 CALLS = {"/v1/approve/begin": "begin", "/v1/approve/finish": "finish"}
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
@@ -53,6 +54,8 @@ def read_body(rfile, headers) -> bytes | None:
     """
     length = headers.get("Content-Length", "")
     if "Transfer-Encoding" in headers or not length.isascii() or not length.isdigit():
+        return None
+    if len(length) > MAX_LENGTH_DIGITS:  # over 99,999, so oversize; no `int()` on a long string
         return None
     data = rfile.read(min(int(length), MAX_BODY + 1))
     return data if len(data) <= MAX_BODY and len(data) == int(length) else None

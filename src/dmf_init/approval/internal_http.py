@@ -24,6 +24,7 @@ from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
+MAX_LENGTH_DIGITS = 5  # a longer length is oversize, and `int()` refuses 4,300 digits
 FIELDS = {"entry", "params"}
 
 
@@ -55,7 +56,7 @@ class InternalHandler(BaseHTTPRequestHandler):
         length = self.headers.get("Content-Length", "")
         if not length.isascii() or not length.isdigit():
             return self._reply(400, {"error": "bad request"})
-        if int(length) > MAX_BODY:  # refused on size alone, with the body unread
+        if len(length) > MAX_LENGTH_DIGITS or int(length) > MAX_BODY:  # size alone, body unread
             return self._reply(413, {"error": "too large"})
         self._create(self.rfile.read(int(length)))
 
