@@ -253,12 +253,13 @@ class EnrollFlow(FlowCore):
         only(request, BASE, {"credential"})
         if enr.stage != "new" or enr.fields:
             raise FlowRefused("state")
-        registry, _ = registry_view(self._state.registry())
+        stored = self._state.registry()  # one read: the version and the list belong together
+        registry, _ = registry_view(stored)
         if "credential" not in request:  # the listing step answers once and builds no message
             if enr.listed is not None:
                 raise FlowRefused("state")
             enr.listed = registry.version
-            return {"passkeys": passkey_list(self._state.registry()["credentials"])}
+            return {"passkeys": passkey_list(stored["credentials"])}
         if enr.listed != registry.version:  # no list was shown, or the one shown is out of date
             raise FlowRefused("registry")
         removing = unb64url(request["credential"], "credential")
