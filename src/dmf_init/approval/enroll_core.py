@@ -3,7 +3,8 @@ the checks on a session before a step runs (D7).
 
 `FlowCore` holds the sessions' state in memory only. `_live` is where a record is refused when
 the registry doesn't fit its kind (case 33): a first enrollment needs an empty registry, and a
-later enrollment or a removal needs a non-empty one. `_settle` tells a caller `done` only after
+later enrollment or a removal needs a non-empty one. A session in stage `committing` skips that
+check, so it can recover the outcome of its own entry. `_settle` tells a caller `done` only after
 the registry's rename (G1), and `unknown` while the audit owner hasn't answered.
 """
 
@@ -78,7 +79,9 @@ class FlowCore:
         if (step is not None and enr.kind not in KINDS[step]) or (kind and enr.kind != kind):
             raise FlowRefused("kind")
         registry, _ = registry_view(self._state.registry())
-        if bool(registry.entries) == (enr.kind == "bootstrap"):  # case 33
+        # Case 33. A session that is committing may still learn its outcome: another session's
+        # step can have resolved its entry, which makes the registry non-empty.
+        if enr.stage != "committing" and bool(registry.entries) == (enr.kind == "bootstrap"):
             raise FlowRefused("registry")
         return enr, live
 

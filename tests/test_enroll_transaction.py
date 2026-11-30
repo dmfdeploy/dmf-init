@@ -69,7 +69,8 @@ def test_an_owner_that_cant_write_leaves_the_registry_unchanged(tmp_path, fail):
     assert (h.service.state._dir / PENDING).exists()
     sent = len(h.owner.calls)
     assert ok(h.post("/v1/enroll/finish", other)) == {"result": "unknown"}
-    assert len(h.owner.calls) == sent  # nothing new starts while one has no answer
+    assert len(h.owner.calls) == sent + 1  # the pending entry is sent again, and only it
+    assert h.owner.calls[-1]["request_id"] == h.owner.calls[-2]["request_id"]
     h.owner.fail = None
     assert ok(h.post("/v1/enroll/finish", request))["result"] == "done"
     assert h.registry()["version"] == 2 and len(new_entries(h)) == 1
