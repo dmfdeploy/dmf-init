@@ -40,6 +40,10 @@ class SessionTable:
         self._sessions: dict[str, Session] = {}
         self._records: dict[str, BootstrapRecord] = {}
 
+    def now(self) -> float:
+        """The table's clock, for a step that stamps a time (decision 119)."""
+        return self._clock()
+
     def create_session(self, registry_version: int) -> Session:
         with self._lock:
             self._drop_dead()

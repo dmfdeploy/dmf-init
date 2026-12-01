@@ -16,6 +16,7 @@ from enroll_support import (
     COPY,
     ENROLL_BEGIN,
     INSTALLER,
+    LABEL,
     PK_TEXT,
     SECOND_ID,
     Enroller,
@@ -171,8 +172,9 @@ def test_when_two_devices_begin_together_the_first_valid_registration_wins(h):  
     first = h.offer(session, "register", code=code)
     second = h.offer(session, "register", code=code)  # the other device, with the same code
     assert second == first  # one message and one nonce
-    assert ok(h.finish_raw(session, "register", registration_for(first, CRED_ID)))
-    assert h.finish_raw(session, "register", registration_for(second, SECOND_ID)) == REFUSAL
+    assert ok(h.finish_raw(session, "register", registration_for(first, CRED_ID), label=LABEL))
+    late = registration_for(second, SECOND_ID)
+    assert h.finish_raw(session, "register", late, label=LABEL) == REFUSAL
     assert h.table().record(session).state == "pending-confirm"
     h.bind(session)
     assert ok(h.credential_route(session))["credential_id"] == b64url(CRED_ID)
@@ -227,7 +229,7 @@ def test_the_right_code_at_599_seconds_registers_and_at_600_does_not(h):  # G9
     session, code = started(h)
     begun = h.offer(session, "register", code=code)
     h.clock.now = NOW + 600
-    assert h.finish_raw(session, "register", registration_for(begun)) == REFUSAL
+    assert h.finish_raw(session, "register", registration_for(begun), label=LABEL) == REFUSAL
     assert h.table().named(session) is None and h.registry()["credentials"] == []
 
 

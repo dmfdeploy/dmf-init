@@ -85,6 +85,18 @@ def only(request: Mapping[str, Any], required: set[str], optional: set[str] = fr
         raise FlowRefused("request")
 
 
+LABEL_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ,'.-")
+
+
+def check_label(value: object) -> str:
+    """The label rule (case 54): 1 to 40 characters from a fixed set, the first a letter or digit.
+    Anything else, a non-string included, is refused with the fixed word `label`."""
+    if (not isinstance(value, str) or not 1 <= len(value) <= 40
+            or not value[0].isalnum() or not set(value) <= LABEL_CHARACTERS):
+        raise FlowRefused("label")
+    return value
+
+
 def parse_registration(response: object) -> RegistrationResponse:
     names = ("raw_id", "client_data_json", "attestation_object")
     if not isinstance(response, dict) or set(response) != set(names):
