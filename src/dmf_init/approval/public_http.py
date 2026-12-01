@@ -6,19 +6,22 @@ The listener sends three kinds of response and no others:
 1. The uniform refusal: status `404`, the same headers and the same bytes (`REFUSAL`), whatever
    the path, the method or the reason. Nothing else leaves it: no `400`, `401`, `403`, `405`,
    `409`, `413`, `429` or `500`. The same holds in LAN mode and in public mode.
-2. A static file of the page, with `200`, while a session is live.
-3. A successful session call, with `200`.
+2. A static file of the page, with `200`, while a session is live or retained.
+3. A successful session call, with `200`. The result call (decision 124) that passes its checks
+   on a session retained after a completed enrollment is one too.
 
-The order of the checks is G4's. Nothing live gets the refusal without a read of the body
-(step 1). A `GET` of a static file gets its file, and any other request outside the session
-calls gets the refusal with no count (step 2). A session call that isn't a `POST`, or whose body
-is over 16 KiB, is refused and counted if its source isn't paused (step 3). A call that names no
-live session is the same (step 4). A call that names a live session runs its checks with no
-limit, and a failure counts toward the counter for that session only (step 5).
+The order of the checks is G4's. Nothing live and nothing retained gets the refusal without a
+read of the body (step 1). A `GET` of a static file gets its file, and any other request
+outside the session calls gets the refusal with no count (step 2). A session call that isn't a
+`POST`, or whose body is over 16 KiB, is refused and counted if its source isn't paused
+(step 3). A call that names no live session is the same (step 4), unless it is the result call
+on a retained session. A call that names a live session, or is the result call on a retained
+session, runs its checks with no limit, and a failure counts toward the counter for that
+session only (step 5).
 
-The enrollment calls (`/v1/enroll/begin`, `finish` and `credential`) are session calls like the
-approve calls, and they name a bootstrap record by its session ID too. A wrong code is a step 5
-failure, so it never changes a pause.
+The enrollment calls (`/v1/enroll/begin`, `finish`, `credential` and `result`) are session
+calls like the approve calls, and they name a bootstrap record by its session ID too. A wrong
+code is a step 5 failure, so it never changes a pause.
 
 The handler writes its own bytes, so the framework adds no `Date` or `Server` header, and it
 logs nothing, so no log line holds a path, a session ID or a response.
@@ -49,7 +52,9 @@ CALLS = {
     "/v1/approve/begin": ("flow", "begin"), "/v1/approve/finish": ("flow", "finish"),
     "/v1/enroll/begin": ("enrollment", "begin"), "/v1/enroll/finish": ("enrollment", "finish"),
     "/v1/enroll/credential": ("enrollment", "credential"),
+    "/v1/enroll/result": ("enrollment", "result"),
 }
+RESULT_CALL = CALLS["/v1/enroll/result"]
 REFUSAL = (
     b"HTTP/1.1 404 Not Found\r\n"
     b"Content-Type: text/plain; charset=utf-8\r\n"
@@ -177,7 +182,8 @@ class PublicHandler(BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         path = self.path.split("?", 1)[0]
-        if not self.server.table.anything_live():  # step 1
+        table = self.server.table
+        if not (table.anything_live() or table.anything_retained()):  # step 1
             return self._refuse()
         call = CALLS.get(path)
         if call is None:  # step 2
@@ -193,7 +199,7 @@ class PublicHandler(BaseHTTPRequestHandler):
             return self._unnamed(source, kind)
         request = _json(body)
         session_id = request.get("session") if request else None
-        if not isinstance(session_id, str) or self.server.table.named(session_id) is None:
+        if not isinstance(session_id, str) or not self._names(call, session_id):
             return self._unnamed(source, "unknown-session")  # step 4
         try:  # step 5
             answer = self._run(call, session_id, request)
@@ -204,6 +210,13 @@ class PublicHandler(BaseHTTPRequestHandler):
             self.server.limits.live_failure(source, "error")
             return self._refuse()
         self._send(200, json.dumps(answer).encode(), "application/json")
+
+    def _names(self, call: tuple[str, str], session_id: str) -> bool:
+        """A live session, or a retained one when the call is the result call (decision 135)."""
+        table = self.server.table
+        if table.named(session_id) is not None:
+            return True
+        return call == RESULT_CALL and table.retained(session_id) is not None
 
     def _run(self, call: tuple[str, str], session_id: str, request: dict) -> dict:
         """Run a call on the flow that serves it. The approve flow takes a response, not a body."""

@@ -3,6 +3,12 @@
 An ended, expired or unknown ID looks the same to a caller: `None`. The code check for a
 bootstrap record belongs to the caller. This table holds the record's state and the count of
 wrong codes.
+
+A completed enrollment leaves a retained entry (decision 135): the session ID, the credential ID
+that it enrolled and the session's own `expires_at`. Nothing extends it. `retained` finds it
+before that time and never at or after it. A retained entry is not a live session, so `named`,
+`record`, `session` and `anything_live` never see it, and the result call (decision 124) is the
+only caller that reads it. A removal and an ended session of any other kind leave none.
 """
 
 from __future__ import annotations
@@ -26,6 +32,12 @@ class Session:
 
 
 @dataclass(frozen=True)
+class Retained:
+    credential_id: bytes
+    expires_at: float  # the original expiry of the session or record
+
+
+@dataclass(frozen=True)
 class BootstrapRecord:
     id: str
     expires_at: float
@@ -39,6 +51,7 @@ class SessionTable:
         self._lock = threading.Lock()
         self._sessions: dict[str, Session] = {}
         self._records: dict[str, BootstrapRecord] = {}
+        self._retained: dict[str, Retained] = {}
 
     def now(self) -> float:
         """The table's clock, for a step that stamps a time (decision 119)."""
@@ -66,6 +79,7 @@ class SessionTable:
         """Forget expired sessions and records that are no longer live; they read as unknown."""
         self._sessions = {i: s for i, s in self._sessions.items() if self._live_session(i)}
         self._records = {i: r for i, r in self._records.items() if self._live_record(i)}
+        self._retained = {i: r for i, r in self._retained.items() if self._live_retained(i)}
 
     def end_session(self, session_id: str) -> None:
         """End a session on use."""
@@ -121,3 +135,22 @@ class SessionTable:
             return any(self._live_session(i) for i in self._sessions) or any(
                 self._live_record(i) for i in self._records
             )
+
+    def retain(self, session_id: str, credential_id: bytes, expires_at: float) -> None:
+        """Keep a completed enrollment's credential ID until `expires_at`, and no longer."""
+        with self._lock:
+            self._drop_dead()
+            self._retained[session_id] = Retained(credential_id, expires_at)
+
+    def retained(self, session_id: str) -> Retained | None:
+        """The retained entry of a completed enrollment before its expiry, otherwise None."""
+        with self._lock:
+            return self._live_retained(session_id)
+
+    def _live_retained(self, session_id: str) -> Retained | None:
+        found = self._retained.get(session_id)
+        return found if found and self._clock() < found.expires_at else None
+
+    def anything_retained(self) -> bool:
+        with self._lock:
+            return any(self._live_retained(i) for i in self._retained)
