@@ -1,6 +1,6 @@
 """The label and date on a new passkey's registry entry (D7b, cases 52 to 54, decisions 113, 114
 and 119). The label comes with the accepted `register` finish and the service stamps the date
-when it builds the transaction. Rows K1 to K13 are in the round's case table.
+when it builds the transaction.
 """
 
 import json
@@ -108,7 +108,8 @@ def test_an_entry_holds_the_label_and_the_build_time(h):  # decision 114, decisi
     assert set(h.owner.calls[-1]) == {"event", "request_id", "credential_id", "reason"}
 
 
-def test_the_date_is_the_build_time_when_the_commit_is_sent_again_later(tmp_path):  # K7
+# decision 119, case 39
+def test_the_date_is_the_build_time_when_the_commit_is_sent_again_later(tmp_path):
     h = Enroller(tmp_path, owner=RaisingOwner())
     session, request = enrolled(h)
     h.owner.fail = TIMEOUT
@@ -120,7 +121,8 @@ def test_the_date_is_the_build_time_when_the_commit_is_sent_again_later(tmp_path
     h.close()
 
 
-def test_a_transaction_not_yet_written_keeps_its_build_time_when_it_runs_later(tmp_path):  # K7
+# decision 119, case 39
+def test_a_transaction_not_yet_written_keeps_its_build_time_when_it_runs_later(tmp_path):
     h = Enroller(tmp_path, owner=RaisingOwner())
     first, one = enrolled(h)
     second, two = enrolled(h, "Second", SECOND_ID)
@@ -139,7 +141,7 @@ def test_a_transaction_not_yet_written_keeps_its_build_time_when_it_runs_later(t
     h.close()
 
 
-def test_pending_json_holds_the_label_and_date_before_the_commit(tmp_path):  # K8
+def test_pending_json_holds_the_label_and_date_before_the_commit(tmp_path):  # decision 119
     h = Enroller(tmp_path, owner=RaisingOwner())
     session, request = enrolled(h)
     h.owner.fail = TIMEOUT
@@ -155,7 +157,8 @@ def test_pending_json_holds_the_label_and_date_before_the_commit(tmp_path):  # K
 
 # ---- who can set it ----
 
-def test_the_first_accepted_registration_keeps_its_label_and_the_second_is_refused(h):  # K1, K5
+# cases 30 and 31
+def test_the_first_accepted_registration_keeps_its_label_and_the_second_is_refused(h):
     session = h.later()
     first = h.offer(session, "register")
     assert h.offer(session, "register") == first
@@ -168,7 +171,7 @@ def test_the_first_accepted_registration_keeps_its_label_and_the_second_is_refus
     assert "Device-B" not in json.dumps(h.registry()) + json.dumps(h.owner.entries)
 
 
-def test_a_refused_registration_leaves_no_label_for_the_next(h):  # K2
+def test_a_refused_registration_leaves_no_label_for_the_next(h):  # case 30
     session = h.later()
     begun = h.offer(session, "register")
     assert h.finish_raw(session, "register", {}, label="Device-A") == REFUSAL
@@ -179,7 +182,7 @@ def test_a_refused_registration_leaves_no_label_for_the_next(h):  # K2
     assert "Device-A" not in json.dumps(h.registry())
 
 
-def test_label_and_date_are_refused_in_every_other_request(h):  # K3, case 18
+def test_label_and_date_are_refused_in_every_other_request(h):  # case 18
     session = h.later()
     assert ok(h.register(session)) == {"result": "registered"}
     for extra in ({"label": "Other"}, {"date": "2020-01-01T00:00:00Z"}):
@@ -201,7 +204,7 @@ def test_label_and_date_are_refused_in_every_other_request(h):  # K3, case 18
     assert (stored(h)["label"], stored(h)["date"]) == (LABEL, BUILT)
 
 
-def test_a_second_register_finish_changes_nothing(h):  # K4
+def test_a_second_register_finish_changes_nothing(h):  # case 30
     session = h.later()
     begun = h.offer(session, "register")
     sent = registration_for(begun)
@@ -212,7 +215,8 @@ def test_a_second_register_finish_changes_nothing(h):  # K4
     assert stored(h)["label"] == "First"
 
 
-def test_a_confirmation_takes_no_label_and_the_new_devices_label_is_kept(tmp_path):  # K11
+# decision 114, case 31
+def test_a_confirmation_takes_no_label_and_the_new_devices_label_is_kept(tmp_path):
     h = Enroller(tmp_path, credential=None)
     record = h.bootstrap()
     session, code = record["session"], record["code"]
@@ -227,7 +231,7 @@ def test_a_confirmation_takes_no_label_and_the_new_devices_label_is_kept(tmp_pat
 
 # ---- two writers ----
 
-def test_the_enrollment_that_loses_the_version_check_stores_no_label(tmp_path):  # K10, K9
+def test_the_enrollment_that_loses_the_version_check_stores_no_label(tmp_path):  # case 24
     h = Enroller(tmp_path)
     h.service.state.enroll(1, credential_record(SECOND_ID) | {"label": "Old", "date": BUILT}, WHO)
     one, first = enrolled(h, "Label-1")
@@ -256,7 +260,7 @@ def test_the_removal_list_shows_the_label_and_date_in_the_registry(tmp_path):  #
     h.close()
 
 
-def test_no_log_holds_a_label_a_date_or_a_credential_id(tmp_path, caplog, capfd):  # case 52, K12
+def test_no_log_holds_a_label_a_date_or_a_credential_id(tmp_path, caplog, capfd):  # case 52
     caplog.set_level(logging.DEBUG)
     label = "Zq-Marker-Label"
     h = Enroller(tmp_path)
