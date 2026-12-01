@@ -159,11 +159,19 @@ class EnrollFlow(FlowCore):
             raise FlowRefused("state")
         if enr.kind == "bootstrap":
             self._check_code(session_id, enr, request.get("code"))
-        if enr.fields:  # every device that holds the code signs the one message
-            return self._messages.again(enr)
         registry, _ = registry_view(self._state.registry())
-        step = Step("register", registry.version, request_digest("register", {}))
-        return self._messages.offer(enr, session_id, live.expires_at, step)
+        if enr.fields:  # every device that holds the code signs the one message
+            answer = self._messages.again(enr)
+        else:
+            step = Step("register", registry.version, request_digest("register", {}))
+            answer = self._messages.offer(enr, session_id, live.expires_at, step)
+        if enr.kind == "enroll":
+            # Decision 134. A register `begin` that passes its checks on a live later-enrollment
+            # session names the credential IDs that the registry holds at this call, for the
+            # browser to exclude. The list sits beside `message`, is rebuilt at every call, is
+            # never stored or logged, and holds no label, date or count field.
+            answer["exclude"] = sorted(b64url(i) for i in registry.entries)
+        return answer
 
     def _finish_register(self, session_id, enr, live, request) -> dict[str, Any]:
         only(request, BASE | {"response", "label"})
