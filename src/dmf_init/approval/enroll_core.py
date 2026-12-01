@@ -5,7 +5,8 @@ the checks on a session before a step runs (D7).
 the registry doesn't fit its kind (case 33): a first enrollment needs an empty registry, and a
 later enrollment or a removal needs a non-empty one. A session in stage `committing` skips that
 check, so it can recover the outcome of its own entry. `_settle` tells a caller `done` only after
-the registry's rename (G1), and `unknown` while the audit owner hasn't answered.
+the registry's rename (G1), and `unknown` while the audit owner hasn't answered. After a `done`
+of a first or later enrollment it also leaves the session's retained entry (decision 135).
 """
 
 from __future__ import annotations
@@ -49,6 +50,11 @@ class FlowCore:
         if outcome == "unknown":
             return {"result": "unknown"}
         self._flows.pop(session_id, None)
+        live = self._table.named(session_id)
+        if live is not None and enr.kind in ("bootstrap", "enroll"):
+            # Decision 135. A completed enrollment stays known to the result call until the
+            # session's own expiry. A removal is never retained.
+            self._table.retain(session_id, enr.pending.credential_id, live.expires_at)
         if enr.kind == "bootstrap":
             self._table.move_record(session_id, "done")
         else:

@@ -13,6 +13,8 @@ The rules come from these sections of the build plan:
 - "First enrollment (decision 98)" and "Bootstrap confidentiality (G9)": the one-time code is
   held in memory, compared in constant time and never written anywhere. Ten wrong codes burn
   the record. The confirmation must carry the fingerprint of the credential presented.
+- "The result call (decision 124)": `result` answers whether the session's credential is in the
+  registry at that call, for a live session and for one retained after its commit (decision 135).
 - "Limits and the uniform refusal (G4)": a refusal raises `FlowRefused` with a fixed word that
   holds nothing from the client. A wrong code is a step 5 failure.
 
@@ -64,6 +66,7 @@ from .webauthn_verify import verify_assertion, verify_bind, verify_registration
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 CODE_LENGTH = 8
 BASE = {"session", "step"}
+RESULT_STAGES = ("bound", "released", "committing")
 
 
 class EnrollFlow(FlowCore):
@@ -125,6 +128,40 @@ class EnrollFlow(FlowCore):
         with self._lock:
             enr, _ = self._live(session_id, None)
             return self._evidence(session_id, enr)
+
+    def result(self, session_id: str, request: dict) -> dict[str, Any]:
+        """The result call (decision 124): is this session's credential in the registry now?
+
+        The registry is read once at each call and the answer is never kept. `done` needs the
+        credential in that read. A live session in `bound`, `released` or `committing` answers
+        `not-yet` while it isn't there. A retained session never does: a credential that is gone
+        after the commit gets the refusal. Case 33's registry check doesn't apply, so this
+        doesn't use `_live`. The answer holds one word and nothing of the registry.
+        """
+        only(request, {"session", "credential"})
+        sent = unb64url(request["credential"], "credential")
+        with self._lock:
+            enr = self._flows.get(session_id)
+            live = self._table.named(session_id) is not None and enr is not None
+            if live:
+                if enr.kind not in ("bootstrap", "enroll"):
+                    raise FlowRefused("kind")
+                if enr.stage not in RESULT_STAGES:
+                    raise FlowRefused("state")
+                expected = enr.pending.credential_id
+            else:
+                kept = self._table.retained(session_id)
+                if kept is None:
+                    raise FlowRefused("unknown")
+                expected = kept.credential_id
+            if not hmac.compare_digest(sent, expected):
+                raise FlowRefused("credential")
+            registry, _ = registry_view(self._state.registry())
+            if sent in registry.entries:
+                return {"result": "done"}
+            if not live:
+                raise FlowRefused("credential")
+            return {"result": "not-yet"}
 
     # ---- the installer's calls ----
 
