@@ -39,6 +39,7 @@ ENROLL_BEGIN, ENROLL_FINISH, ENROLL_CREDENTIAL = (
 SECOND_ID = bytes(range(0x90, 0xA0))
 THIRD_ID = bytes(range(0xA0, 0xB0))
 # G3's copy vector: version byte, `enc`, ciphertext and tag. 74 bytes.
+LABEL = "Anna's iPad"
 COPY = b64url(bytes.fromhex(
     "01675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f"
     "a91ae49d1fe676aba0a2cd6f981e29e1462c20cab01323ca5ddcf6790d75efb4"
@@ -155,9 +156,11 @@ class Enroller(Harness):
         body = {"session": session, "step": step, "response": response, **extra}
         return self.post(ENROLL_FINISH, body, source)
 
-    def register(self, session: str, raw_id: bytes = CRED_ID, **extra) -> bytes:
+    def register(self, session: str, raw_id: bytes = CRED_ID, label: object = LABEL,
+                 **extra) -> bytes:
         begun = self.offer(session, "register", **extra)
-        return self.finish_raw(session, "register", registration_for(begun, raw_id))
+        return self.finish_raw(session, "register", registration_for(begun, raw_id),
+                               label=label)
 
     def bind(self, session: str, raw_id: bytes = CRED_ID, pk: bytes = PK) -> bytes:
         begun = self.offer(session, "bind", pk=b64url(pk))

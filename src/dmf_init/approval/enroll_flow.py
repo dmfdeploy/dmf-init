@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hmac
 import secrets
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -47,6 +48,7 @@ from .enrollment import (
     Evidence,
     Release,
     check_copy,
+    check_label,
     check_secret,
     claimed_group,
     only,
@@ -100,12 +102,22 @@ class EnrollFlow(FlowCore):
         with self._lock:
             enr, live = self._live(session_id, step)
             if enr.stage == "committing":  # an unknown outcome: send again, take nothing new
-                if step == "enroll-approve":  # the second request's shape and secret
-                    only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
-                    check_secret(enr.secret, request["secret"])
+                self._check_retry(enr, step, request)
                 return self._settle(session_id, enr, self._committer.resume(enr.transaction))
             run = getattr(self, "_finish_" + step.replace("-", "_"))
             return run(session_id, enr, live, request)
+
+    @staticmethod
+    def _check_retry(enr: Enrollment, step: str, request: dict) -> None:
+        """Case 54, case 18: a retry at `committing` is the step that started the commit, with
+        that step's strict key set. A first enrollment retries through `confirm` only."""
+        if step == "enroll-approve":  # the second request's shape and secret
+            only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
+            check_secret(enr.secret, request["secret"])
+        elif step == "remove-approve":
+            only(request, BASE | {"response"})
+        else:
+            raise FlowRefused("state")
 
     def credential(self, session_id: str, request: dict) -> dict[str, Any]:
         """The pending credential's values, as `bind` fixed them. The same on every call."""
@@ -154,8 +166,9 @@ class EnrollFlow(FlowCore):
         return self._messages.offer(enr, session_id, live.expires_at, step)
 
     def _finish_register(self, session_id, enr, live, request) -> dict[str, Any]:
-        only(request, BASE | {"response"})
+        only(request, BASE | {"response", "label"})
         self._expect(enr, "new", "register")
+        label = check_label(request["label"])
         response = parse_registration(request["response"])
         registry, _ = registry_view(self._state.registry())
         try:
@@ -164,7 +177,7 @@ class EnrollFlow(FlowCore):
             raise FlowRefused(refusal.code) from None
         if enr.kind == "bootstrap" and not self._table.move_record(session_id, "pending-confirm"):
             raise FlowRefused("state")
-        self._advance(enr, "registered", pending=pending)
+        self._advance(enr, "registered", pending=replace(pending, label=label))
         return {"result": "registered"}
 
     def _begin_bind(self, session_id, enr, live, request) -> dict[str, Any]:
@@ -299,7 +312,9 @@ class EnrollFlow(FlowCore):
         claimed = claimed_group(request.get("group"), self._state.registry()["credentials"])
         extra = {"claimed": claimed} if claimed else {}
         credential = {"id": b64url(pending.credential_id), "public_key": b64url(pending.public_key),
-                      "counter": 0, "copy": copy, **extra}
+                      "counter": 0, "copy": copy, "label": pending.label,
+                      "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._table.now())),
+                      **extra}
         tx = Transaction("enroll", version, credential["id"], credential,
                          fields={"reason": REASONS[enr.kind], **extra})
         return self._commit(session_id, enr, tx)

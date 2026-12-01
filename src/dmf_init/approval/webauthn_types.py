@@ -32,6 +32,7 @@ class PendingCredential:
     pk: bytes | None = None  # the key `bind` binds, stored once at `begin`
     bind_recipient: str | None = None  # set when its `bind` assertion verifies
     bind_version: int | None = None
+    label: str | None = None  # the device's name, set with the accepted registration (case 52)
 
 
 @dataclass(frozen=True)

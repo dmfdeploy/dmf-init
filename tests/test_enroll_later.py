@@ -16,6 +16,7 @@ from enroll_support import (
     COPY,
     DIGESTS,
     ENROLL_BEGIN,
+    LABEL,
     PK_TEXT,
     SECOND_ID,
     Enroller,
@@ -68,7 +69,7 @@ def test_each_message_carries_the_plans_digests_and_the_challenge_of_d1(h):  # G
     assert registered["message"]["request_digest"] == DIGESTS["register"]
     assert registered["message"]["recipient"] == ""
     assert registered["message"]["registry_version"] == 1
-    h.finish_raw(session, "register", registration_for(registered))
+    h.finish_raw(session, "register", registration_for(registered), label=LABEL)
     bind = h.offer(session, "bind", pk=PK_TEXT)
     assert bind["message"]["request_digest"] == DIGESTS["bind"]
     assert bind["message"]["recipient"] == BIND_RECIPIENT
@@ -117,7 +118,7 @@ def test_a_second_register_bind_or_pk_cannot_replace_the_values(h):  # decision 
     assert h.offer_raw(session, "register") == REFUSAL
     other = registration_for(
         {"challenge": fixed["bind"]["message"]["nonce"]}, SECOND_ID)
-    assert h.finish_raw(session, "register", other) == REFUSAL
+    assert h.finish_raw(session, "register", other, label=LABEL) == REFUSAL
     assert ok(h.credential_route(session)) == fixed
 
 
