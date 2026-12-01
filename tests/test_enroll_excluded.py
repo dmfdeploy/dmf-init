@@ -38,13 +38,10 @@ def sorted_ids(*raw_ids):
 HELD = (APPROVER_ID, THIRD_ID, SECOND_ID)
 
 
-def test_the_registry_is_stored_out_of_sorted_order(h):  # case 73, the premise of the order test
-    stored = h.enrolled_ids()
+def test_a_later_enrollment_begin_lists_the_sorted_ids_beside_the_message(h):  # case 73
+    stored = h.enrolled_ids()  # stored in the order of enrollment, not sorted
     assert stored == [b64url(i) for i in HELD]
     assert stored != sorted(stored)
-
-
-def test_a_later_enrollment_begin_lists_the_sorted_ids_beside_the_message(h):  # case 73
     begun = h.offer(h.later(), "register")
     assert set(begun) == {"message", "challenge", "exclude"}
     assert begun["exclude"] == sorted_ids(*HELD)
@@ -83,7 +80,10 @@ def test_a_removal_committed_between_two_begins_shrinks_the_list(h):  # case 73
 def test_the_list_is_the_registrys_at_each_call_and_finish_ignores_it(h):  # case 73
     session = h.later()
     begun = h.offer(session, "register")
+    assert begun["exclude"] == sorted_ids(*HELD)
     h.service.state.enroll(3, credential_record(CRED_ID), WHO)
+    # A repeat `begin` that passes its checks lists the new set.
+    assert h.offer(session, "register")["exclude"] == sorted_ids(*HELD, CRED_ID)
     # `finish` is unchanged by the list: a moved registry version refuses it, as before.
     answer = h.finish_raw(
         session, "register", registration_for(begun, bytes(range(1, 17))), label="x"
