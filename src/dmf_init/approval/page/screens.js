@@ -26,6 +26,8 @@ export class Screens {
     this.status = element(doc, "p", "", { role: "status" });
     this.startedAt = win.performance.now(); // the page's own clock starts when it reads the link
     this.code = ""; // the installer's code: in memory only, sent in one request's body
+    this.making = false; // one new-device flow per session at a time
+    this.budget = { calls: 0 }; // the result calls of this session, counted in one place
     this.env = this.makeEnv();
   }
 
@@ -99,13 +101,22 @@ export class Screens {
     const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
     label.value = proposeLabel(this.win.navigator.userAgent);
     this.status.textContent = "";
-    const make = this.button("Make passkey", () => this.run(async () => {
-      const sent = this.code;
-      this.code = "";
-      this.show("Waiting for the passkey prompt.");
-      const made = await this.flows.runNewDevice(this.env, this.session, sent, label.value);
-      this.waitForResult(made, first);
-    }));
+    const make = this.button("Make passkey", () => {
+      if (this.making) return; // a click while a flow runs starts nothing
+      this.making = true;
+      this.run(async () => {
+        try {
+          const sent = this.code;
+          this.code = "";
+          this.show("Waiting for the passkey prompt.");
+          const made = await this.flows.runNewDevice(this.env, this.session, sent, label.value);
+          this.waitForResult(made, first); // a success keeps `making` set: the session has its one flow
+        } catch (error) {
+          this.making = false; // a failed flow leaves the button working
+          throw error;
+        }
+      });
+    });
     this.draw(this.el("label", "Name for this passkey", { for: "label" }), label,
       this.el("p", nameLine(this.win.location.hostname)), make, this.status);
   }
@@ -113,19 +124,22 @@ export class Screens {
   /** N3: the 16 characters stay on screen while the page asks for the result. */
   waitForResult({ fingerprint, credentialId }, first) {
     const sentence = this.el("p", compareLine(fingerprint, first), { id: "fingerprint" });
-    const watch = watchResult({
-      env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
-      isCurrent: this.isCurrent,
-      onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
-      onEnded: () => { this.status.textContent = TEXT.ended; this.draw(sentence, this.status); },
-    });
+    let watch = null;
     const cancel = this.button("Cancel", () => {
-      watch.stop();
+      watch?.stop();
       this.status.textContent = TEXT.differ;
       this.draw(sentence, this.status);
     });
+    // Draw N3 before the watcher starts: a watcher past the 10 minutes ends at once, and W2 must be
+    // the last screen drawn.
     this.status.textContent = TEXT.waiting;
     this.draw(sentence, this.status, cancel);
+    watch = watchResult({
+      env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
+      isCurrent: this.isCurrent, budget: this.budget,
+      onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
+      onEnded: () => { this.status.textContent = TEXT.ended; this.draw(sentence, this.status); },
+    });
   }
 
   approveScreen() {
