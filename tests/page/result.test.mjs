@@ -152,3 +152,36 @@ test("a replaced session makes no call, reports nothing and leaves no timer to f
   assert.equal(calls(), 1);
   assert.deepEqual(events, []);
 });
+
+// A call in flight when the page's clock passes the session's end, and an answer that arrives before
+// the expiry timer runs. The clock moves with no timer firing, as a busy page or a slept tab would.
+function lateAnswer(answerFor) {
+  let now = 0;
+  const clock = fakeClock();
+  const win = { ...clock, performance: { now: () => now }, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout };
+  const held = {};
+  held.promise = new Promise((resolve) => { held.resolve = resolve; });
+  const service = newDeviceService({ result: (n) => (n === 1 ? () => held.promise : "not-yet") });
+  const events = [];
+  watchResult({
+    env: { post: service.post }, win, session: SESSION, credentialId: CREDENTIAL, startedAt: 0, isCurrent: () => true,
+    onDone: () => events.push("done"), onEnded: () => events.push("ended"),
+  });
+  return { clock, service, events, finish: async () => {
+    await until(() => service.posts.length === 1, "the first call");
+    now = SESSION_MS + 1;
+    held.resolve(answerFor);
+    await clock.flush();
+  } };
+}
+
+for (const [name, answer] of [["done", "done"], ["not-yet", "not-yet"], ["a refusal", "refuse"]]) {
+  test(`an answer (${name}) that arrives after the 10 minutes ends the wait and asks no more`, async () => {
+    const { clock, service, events, finish } = lateAnswer(answer);
+    await finish();
+    assert.deepEqual(events, ["ended"]);
+    await clock.advance(SESSION_MS * 2);
+    assert.equal(service.posts.length, 1);
+    assert.deepEqual(events, ["ended"]);
+  });
+}

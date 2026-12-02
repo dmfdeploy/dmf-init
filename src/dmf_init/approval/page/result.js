@@ -47,9 +47,14 @@ export function watchResult({ env, win, session, credentialId, isCurrent, starte
     stop();
     onEnded();
   };
-  const later = () => { if (alive()) pending = win.setTimeout(ask, RESULT_ASK.everyMs); };
-  const answered = (answer) => {
+  // An answer or a refusal that arrives after the 10 minutes ends the wait, whatever it says.
+  const settled = (next) => (value) => {
     if (!alive()) return;
+    if (left() <= 0) { end(); return; }
+    next(value);
+  };
+  const later = () => { pending = win.setTimeout(ask, RESULT_ASK.everyMs); };
+  const answered = (answer) => {
     if (answer === "done") { stop(); onDone(); } else later();
   };
   function ask() {
@@ -57,7 +62,7 @@ export function watchResult({ env, win, session, credentialId, isCurrent, starte
     if (left() <= 0) { end(); return; }
     if (budget.calls >= RESULT_ASK.maxCalls) return; // the 10 minutes' timer ends the wait
     budget.calls += 1;
-    askResult(env, session, credentialId).then(answered, later);
+    askResult(env, session, credentialId).then(settled(answered), settled(later));
   }
 
   ender = win.setTimeout(end, Math.max(left(), 0));
