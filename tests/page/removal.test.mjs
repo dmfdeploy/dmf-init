@@ -195,18 +195,21 @@ const SECRETS = [CREDENTIAL_ID, OTHER_ID, "Anna's iPad", "Work laptop", "2026-11
   "2026-11-20T18:05:00Z", "20 Nov 2026"];
 const ENTRIES = [["Anna's iPad", "12 Nov 2026"], ["Work laptop", "20 Nov 2026"]];
 
+/** The direct text of a node that the scan reads: its own text and its string children. */
+const directText = (node) => [node.own, ...node.children.filter((c) => typeof c === "string")].join("");
+
 /** Each place that a secret shows: in any attribute (name or value), or in text that `allow(node)` doesn't list. */
 const leaks = (page, allow = () => []) => page.app.find(() => true).flatMap((node) => {
   const attributes = JSON.stringify(node.attributes);
-  const text = [node.own, ...node.children.filter((c) => typeof c === "string")].join("");
+  const text = directText(node);
   return SECRETS.filter((secret) => attributes.includes(secret) || (text.includes(secret) && !allow(node).includes(secret)))
     .map((secret) => `${node.tag} shows ${secret}`);
 });
-// R1: a button, or the plain text of an entry that reads like another, may show its own entry's label and date, and only when its own text equals the entry's shown string exactly. R2: its sentence may show the chosen entry's.
-const ownEntry = (node) => (["button", "p"].includes(node.tag) ? ENTRIES.find(([label, date]) => node.own === `${label}, ${date}`) ?? [] : []);
+// R1: a button, or the plain text of an entry that reads like another, may show its own entry's label and date, and only when its whole direct text equals the entry's shown string exactly. R2: its sentence may show the chosen entry's.
+const ownEntry = (node) => (["button", "p"].includes(node.tag) ? ENTRIES.find(([label, date]) => directText(node) === `${label}, ${date}`) ?? [] : []);
 const chosenEntry = (node) => (node.tag === "p" && node.own.startsWith("Remove ") ? ENTRIES[0] : []);
 
-test("the entry allowance covers only a node whose own text equals an entry's shown string", () => {
+test("the entry allowance covers only a node whose whole direct text equals an entry's shown string", () => {
   const node = (tag, own) => ({ tag, own, attributes: {}, children: [] });
   const page = (...nodes) => ({ app: { find: () => nodes } });
   const row = "Anna's iPad, 12 Nov 2026";
@@ -214,6 +217,9 @@ test("the entry allowance covers only a node whose own text equals an entry's sh
   assert.deepEqual(leaks(page(node("p", `${row} (extra)`)), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
   assert.deepEqual(leaks(page(node("p", "Anna's iPad again, on 12 Nov 2026")), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
   assert.deepEqual(leaks(page(node("button", `${row} (extra)`)), ownEntry), ["button shows Anna's iPad", "button shows 12 Nov 2026"]);
+  const withChild = (tag, own, child) => ({ tag, own, attributes: {}, children: [child] });
+  assert.deepEqual(leaks(page(withChild("p", row, "Anna's iPad")), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
+  assert.deepEqual(leaks(page(withChild("p", row, "12 Nov 2026")), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
   // A second node with the exact row text can't be told from the real row: the helper only sees a node's text.
 });
 
@@ -338,7 +344,7 @@ test("R2 for an entry with no label and a date adds the date to the passkey with
 test("a button with no label still matches its own entry, and no ID or position shows on R1 or R2", async () => {
   const entry = { id: CREDENTIAL_ID, label: null, date: "2026-11-12T09:30:00Z" };
   // R1: each button may show its own entry's text, and the "No label" button its own date.
-  const own = (node) => (node.tag === "button" ? (node.own === "No label, 12 Nov 2026" ? ["12 Nov 2026"] : ownEntry(node)) : []);
+  const own = (node) => (node.tag === "button" ? (directText(node) === "No label, 12 Nov 2026" ? ["12 Nov 2026"] : ownEntry(node)) : []);
   const list = await setup({ list: () => [entry, PASSKEYS[1]] });
   await until(() => texts(list.page).length === 2, "R1's entries");
   assert.equal(texts(list.page)[0], "No label, 12 Nov 2026"); // no ID and no position
