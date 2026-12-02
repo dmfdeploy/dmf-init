@@ -30,6 +30,13 @@ export const TEXT = {
   differ: "If the 16 characters differ, cancel here and on the other device, and don't confirm there. "
     + "Someone else may have made a passkey.",
   waiting: "Approve on the other device. A session lasts 10 minutes.",
+  waitDetails: "Waiting for the new passkey's details. They appear after the new device finishes its steps. "
+    + "Keep this page open.",
+  stillWaiting: "Still waiting. The new device may not be finished, this link may be meant for a different step, "
+    + "or the session may have ended. Keep this page open, or open the link again from the console.",
+  otherEnded: "This page's 10 minutes for this session have passed. A change sent from another screen or device "
+    + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
+    + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.",
   warning: "Add a second passkey that lives in another account. One passkey is a single "
     + "point of loss. The count of passkeys per account is reported by you and isn't verified.",
 };

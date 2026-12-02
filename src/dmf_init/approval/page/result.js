@@ -9,6 +9,7 @@ import { PageError } from "./webauthn.js";
 
 export const RESULT_ASK = { everyMs: 5000, maxCalls: 120 };
 export const SESSION_MS = 10 * 60 * 1000;
+export const WAIT_HINT_MS = 60 * 1000; // after this long without an answer, a waiting screen says so
 
 const RESULT = "/v1/enroll/result";
 
@@ -33,8 +34,14 @@ export async function askResult(env, session, credentialId) {
  * bound whatever starts. A refusal, and an answer that is neither `done` nor "not yet", change nothing:
  * after the bind the page holds no answer from the server that nothing was changed, so it shows
  * no text for them and asks again within the bound. Returns `{ stop }`.
+ *
+ * The approving screen's first call reuses this timer. It passes `call`, which makes the request,
+ * and `finished`, which says whether an answer ends the wait. `onDone` receives that answer.
  */
-export function watchResult({ env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded, budget = { calls: 0 } }) {
+export function watchResult({
+  env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded, budget = { calls: 0 },
+  call = () => askResult(env, session, credentialId), finished = (answer) => answer === "done",
+}) {
   let stopped = false;
   let pending = null;
   let ender = null;
@@ -55,14 +62,14 @@ export function watchResult({ env, win, session, credentialId, isCurrent, starte
   };
   const later = () => { pending = win.setTimeout(ask, RESULT_ASK.everyMs); };
   const answered = (answer) => {
-    if (answer === "done") { stop(); onDone(); } else later();
+    if (finished(answer)) { stop(); onDone(answer); } else later();
   };
   function ask() {
     if (!alive()) return;
     if (left() <= 0) { end(); return; }
     if (budget.calls >= RESULT_ASK.maxCalls) return; // the 10 minutes' timer ends the wait
     budget.calls += 1;
-    askResult(env, session, credentialId).then(settled(answered), settled(later));
+    call().then(settled(answered), settled(later));
   }
 
   ender = win.setTimeout(end, Math.max(left(), 0));
