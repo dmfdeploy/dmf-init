@@ -56,11 +56,13 @@ export class Removal {
     if (entries.length === 1) { this.stop(TEXT.removeLast); return; } // W13: the page offers no entry
     this.phase = "list";
     this.s.status.textContent = "";
-    // The service's enrollment stores a label and a date for every passkey it adds, so an entry
-    // without them comes only from a registry written another way.
-    const buttons = entries.map((entry) => this.s.button(
-      [entry.label || "No label", entry.date].filter(Boolean).join(", "), () => this.choose(entry)));
-    this.s.draw(this.s.el("p", TEXT.removeList), ...buttons, this.s.status);
+    // An entry is drawn as the label and date that it shows. Entries that show the same text are
+    // plain text with no control, so that no tap can remove one of them. The others keep a button.
+    const shown = entries.map((entry) => [entry.label || "No label", entry.date].filter(Boolean).join(", "));
+    const alike = shown.map((text) => shown.indexOf(text) !== shown.lastIndexOf(text));
+    const rows = entries.map((entry, i) => (alike[i] ? this.s.el("p", shown[i]) : this.s.button(shown[i], () => this.choose(entry))));
+    const note = alike.includes(true) ? [this.s.el("p", TEXT.removeAlike)] : [];
+    this.s.draw(this.s.el("p", TEXT.removeList), ...rows, ...note, this.s.status);
   }
 
   /** The 10 minutes pass while R1 shows: W2, and nothing more is sent. */

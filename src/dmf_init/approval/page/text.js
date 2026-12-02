@@ -38,6 +38,7 @@ export const TEXT = {
     + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
     + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.",
   removeList: "These passkeys are enrolled. Choose the one to remove.",
+  removeAlike: "Some passkeys here read the same. This page can't remove those, because it can't show which is which.",
   removeLoading: "Loading the passkeys.",
   removing: "Removing the passkey. Keep this page open.",
   removed: "The passkey was removed.",
