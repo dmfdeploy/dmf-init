@@ -86,9 +86,11 @@ export class Screens {
   codeScreen() {
     const field = this.el("input", "", { id: "code", autocomplete: "off", maxlength: "8" });
     const next = this.button("Continue", () => {
-      this.code = field.value.trim().toUpperCase();
+      const code = field.value.trim().toUpperCase();
+      if (code === "") return; // no code: nothing is sent and P1 stays
+      this.code = code;
       field.value = "";
-      this.makeScreen(this.code !== "");
+      this.makeScreen(true);
     });
     this.draw(this.el("label", "Enter the code that the installer shows.", { for: "code" }), field, next);
   }
@@ -116,7 +118,6 @@ export class Screens {
       isCurrent: this.isCurrent,
       onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
       onEnded: () => { this.status.textContent = TEXT.ended; this.draw(sentence, this.status); },
-      onFailed: (error) => this.show(messageFor(error, this.win.location.hostname)),
     });
     const cancel = this.button("Cancel", () => {
       watch.stop();

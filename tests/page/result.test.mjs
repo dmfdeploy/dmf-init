@@ -9,6 +9,7 @@ import { RESULT_ASK, SESSION_MS, askResult, watchResult } from "../../src/dmf_in
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
 import { fakeClock } from "./support/dom.mjs";
 import { CREDENTIAL_ID, SESSION, newDeviceService } from "./support/service.mjs";
+import { until } from "./support/wait.mjs";
 
 const CREDENTIAL = CREDENTIAL_ID;
 
@@ -45,7 +46,7 @@ function watching(options = {}) {
   const watch = watchResult({
     env: { post: service.post }, win: clock, session: SESSION, credentialId: CREDENTIAL, startedAt: 0,
     isCurrent: options.isCurrent ?? (() => true),
-    onDone: () => events.push("done"), onEnded: () => events.push("ended"), onFailed: (e) => events.push(e.key),
+    onDone: () => events.push("done"), onEnded: () => events.push("ended"),
   });
   const calls = () => service.posts.length;
   return { clock, service, events, watch, calls };
@@ -53,8 +54,7 @@ function watching(options = {}) {
 
 test("the first call is made at once and the next ones are RESULT_ASK.everyMs apart", async () => {
   const { clock, calls } = watching();
-  await clock.flush();
-  assert.equal(calls(), 1);
+  await until(() => calls() === 1, "the first call");
   await clock.advance(RESULT_ASK.everyMs - 1);
   assert.equal(calls(), 1);
   await clock.advance(1);
@@ -104,7 +104,7 @@ test("only one call is in flight at a time", async () => {
   await clock.advance(RESULT_ASK.everyMs * 10);
   assert.equal(calls(), 1);
   held.resolve("not-yet");
-  await clock.flush();
+  await until(() => clock.waiting === 2, "the next call to be armed");
   await clock.advance(RESULT_ASK.everyMs);
   assert.equal(calls(), 2);
 });
@@ -116,18 +116,26 @@ test("a refusal changes nothing: the page asks again within the bound", async ()
   assert.deepEqual(events, ["done"]);
 });
 
-test("an answer outside the two words stops the asking and is reported as a mismatch", async () => {
-  const { clock, calls, events } = watching({ result: () => ({ raw: { result: "maybe" } }) });
+test("an answer outside the two words is handled like a refusal: nothing is reported and the page asks again", async () => {
+  const { clock, calls, events } = watching({ result: (n) => (n < 4 ? { raw: { result: "maybe" } } : "done") });
   await clock.advance(RESULT_ASK.everyMs * 5);
-  assert.equal(calls(), 1);
-  assert.deepEqual(events, ["mismatch"]);
+  assert.equal(calls(), 4);
+  assert.deepEqual(events, ["done"]);
+});
+
+test("an answer outside the two words, kept up, is asked again until the bound and then the 10 minutes end the wait", async () => {
+  const { clock, calls, events } = watching({ result: () => ({ raw: [] }) });
+  await clock.advance(SESSION_MS - 1);
+  assert.equal(calls(), RESULT_ASK.maxCalls);
+  await clock.advance(1);
+  assert.deepEqual(events, ["ended"]);
 });
 
 test("stop ends the asking, even for a call in flight", async () => {
   const held = {};
   held.promise = new Promise((resolve) => { held.resolve = resolve; });
   const { clock, calls, events, watch } = watching({ result: (n) => (n === 1 ? () => held.promise : "not-yet") });
-  await clock.flush();
+  await until(() => calls() === 1, "the first call");
   watch.stop();
   held.resolve("done");
   await clock.advance(SESSION_MS * 2);
@@ -138,7 +146,7 @@ test("stop ends the asking, even for a call in flight", async () => {
 test("a replaced session makes no call, reports nothing and leaves no timer to fire", async () => {
   let current = true;
   const { clock, calls, events } = watching({ isCurrent: () => current });
-  await clock.flush();
+  await until(() => calls() === 1, "the first call");
   current = false;
   await clock.advance(SESSION_MS * 2);
   assert.equal(calls(), 1);
