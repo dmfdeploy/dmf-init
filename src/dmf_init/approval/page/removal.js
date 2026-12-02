@@ -122,18 +122,7 @@ export class Removal {
         challenge: fromB64url(challenge), allowed: options.map(fromB64url),
       });
       this.response = taken.response;
-      let answer;
-      try {
-        answer = await env.post(FINISH, { session, step: STEP, response: this.response });
-      } catch (error) {
-        if (error instanceof Refused && !(error instanceof NoAnswer)) throw error;
-        // `finish` was sent and its answer is lost or can't be read, so the change may have happened.
-        if (this.replaced() || this.phase !== "confirm") return;
-        this.busy = false;
-        this.pending();
-        return;
-      }
-      this.settle(answer);
+      await this.finish();
     } catch (error) {
       this.failed(error, "confirm");
     }
@@ -143,22 +132,34 @@ export class Removal {
   async retry() {
     if (this.phase !== "unknown" || this.busy) return;
     this.busy = true;
-    try {
-      const { env, session } = this.s;
-      this.settle(await env.post(FINISH, { session, step: STEP, response: this.response }));
-    } catch (error) {
-      this.failed(error, "unknown");
-    }
+    await this.finish();
   }
 
-  /** The answer of `finish`. Any word but `done` and `unknown` leaves the screen as it is. */
-  settle(answer) {
+  /** The `finish` call, for the first try and for "Try again". It never throws: `settle` takes every outcome. */
+  async finish() {
+    const { env, session } = this.s;
+    let answer = null;
+    let error = null;
+    try {
+      answer = await env.post(FINISH, { session, step: STEP, response: this.response });
+    } catch (caught) {
+      error = caught;
+    }
+    this.settle(answer, error);
+  }
+
+  /**
+   * The one rule for what `finish` gave back. A plain object with the result `done` is success: the
+   * removed text. A refusal that is not `NoAnswer` is W12. Everything else leaves the outcome open,
+   * because the service may have committed the removal: W16 stays with "Try again", and the kept
+   * response is resent as it is.
+   */
+  settle(answer, error) {
     if (this.replaced()) return;
-    const result = plain(answer) ? answer.result : null;
-    if (result === "done") { this.stop(TEXT.removed); return; }
+    if (error instanceof Refused && !(error instanceof NoAnswer)) { this.stop(TEXT.removeRefused); return; }
+    if (!error && plain(answer) && answer.result === "done") { this.stop(TEXT.removed); return; }
     this.busy = false;
-    if (result === "unknown") this.pending();
-    else if (this.phase === "confirm") this.s.show(""); // R2 stays and the waiting line goes
+    this.pending();
   }
 
   /** W16, with "Try again". */
@@ -172,11 +173,9 @@ export class Removal {
   failed(error, phase) {
     if (this.replaced()) return;
     if (this.phase !== phase) return;
-    if (error instanceof NoAnswer && phase === "unknown") { this.busy = false; return; } // W16 stays on screen
     if (error instanceof Refused) { this.stop(TEXT.removeRefused); return; } // W12
     this.busy = false;
     if (phase === "loading" || phase === "choosing") { this.phase = "ended"; return; } // a replaced flow: nothing shows
-    if (phase === "unknown") return; // W16 stays on screen
     // R2 stays, and "Remove" works again. A failed check shows no cause.
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
