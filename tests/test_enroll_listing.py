@@ -11,7 +11,15 @@ import secrets
 import pytest
 from approval_service_support import REFUSAL, ok
 from approval_state_support import WHO
-from enroll_support import SECOND_ID, THIRD_ID, Enroller, assertion_for, credential_record
+from enroll_support import (
+    APPROVER_DATE,
+    APPROVER_LABEL,
+    SECOND_ID,
+    THIRD_ID,
+    Enroller,
+    assertion_for,
+    credential_record,
+)
 from test_enroll_transaction import together
 from webauthn_support import APPROVER_ID, b64url
 
@@ -152,7 +160,7 @@ def test_an_entry_holds_three_keys_and_nothing_a_copy_can_come_from(tmp_path):  
         h.close()
 
 
-def test_a_removal_session_with_a_pre_114_credential_lists_null_label_and_date(two):
-    assert "label" not in two.registry()["credentials"][0]
+def test_a_removal_session_lists_each_entry_with_its_label_and_date(two):
     entries = two.listed(two.later("remove"))["passkeys"]
-    assert entries == [{"id": i, "label": None, "date": None} for i in (A, B)]
+    assert entries == [{"id": A, "label": APPROVER_LABEL, "date": APPROVER_DATE},
+                       {"id": B, "label": "Passkey 90", "date": APPROVER_DATE}]

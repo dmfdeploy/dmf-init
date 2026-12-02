@@ -105,7 +105,7 @@ export class Screens {
 
   makeScreen(first) {
     const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
-    label.value = proposeLabel(this.win.navigator.userAgent);
+    label.value = proposeLabel(this.win.navigator.userAgent, new this.win.Date());
     this.status.textContent = "";
     const make = this.button("Make passkey", () => {
       if (this.making) return; // a click while a flow runs starts nothing

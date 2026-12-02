@@ -15,8 +15,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from approval_service_support import CREDENTIAL, ok
-from enroll_support import Enroller
+from approval_service_support import ok
+from enroll_support import APPROVER, Enroller
 from webauthn_support import APPROVER_ID, KEY, ORIGIN, RP_ID, b64url
 
 from dmf_init.approval.fingerprint import fingerprint
@@ -95,7 +95,7 @@ def sealed_later(tmp_path):
     """A service whose one enrolled passkey holds a real copy of `KEYS`, sealed to its PRF key."""
     seal = page(None, tmp_path, "-", role="seal", credentialId=b64url(APPROVER_ID),
                 plaintext=b64url(KEYS))
-    return Enroller(tmp_path / "svc", credential={**CREDENTIAL, "copy": seal["copy"]})
+    return Enroller(tmp_path / "svc", credential={**APPROVER, "copy": seal["copy"]})
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { messageFor, mount } from "../../src/dmf_init/approval/page/main.js";
 import { toB64url } from "../../src/dmf_init/approval/page/bytes.js";
-import { checkLabel, proposeLabel } from "../../src/dmf_init/approval/page/label.js";
+import { checkLabel, dayAndTime, proposeLabel } from "../../src/dmf_init/approval/page/label.js";
 import { runNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
 import { TEXT, nameLine, secondPasskeyText } from "../../src/dmf_init/approval/page/text.js";
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
@@ -150,6 +150,48 @@ test("the label is sent at finish and is both user names of the create call (cas
   }
 });
 
+// ---- a name in use (decision 147, W19, case 83) ----
+
+const IN_USE = { label: "in-use" };
+const inUseFor = (...names) => ({ register: (body, offered) => (names.includes(body.label) ? { ...IN_USE } : offered) });
+
+test("the register begin carries the label, with the code at a first enrollment (decision 147)", async () => {
+  const { run, env, posts } = await setup();
+  await run("Mac, Safari");
+  assert.deepEqual(posts[0].body, { session: SESSION, step: "register", label: "Mac, Safari" });
+  await runNewDevice(env, SESSION, "ABCD2345", "Mac, Safari");
+  const begin = posts.filter(({ body }) => body.step === "register" && !("response" in body))[1];
+  assert.deepEqual(Object.keys(begin.body).sort(), ["code", "label", "session", "step"]);
+});
+
+test("an in-use answer stops the flow before the excluded list, the create call and finish (case 83)", async () => {
+  const { run, credentials, posts } = await setup({ service: { ...inUseFor("Mac, Safari"), exclude: listed } });
+  await assert.rejects(run("Mac, Safari"), (error) => error instanceof PageError && error.key === "labelInUse");
+  assert.deepEqual(posts.map(({ path, body }) => `${path.split("/").pop()}:${body.step}`), ["begin:register"]);
+  assert.equal(credentials.calls.create.length, 0);
+  await run("Mac, Safari 2"); // a changed name goes on as usual
+  assert.equal(credentials.calls.create.length, 1);
+});
+
+test("only the whole in-use answer stops the flow; any other answer is read as an offer", async () => {
+  const odd = [{ ...IN_USE, extra: 1 }, { label: "IN-USE" }, { label: "in-use " }, { label: "in-use", exclude: [] }, {}, []];
+  for (const answer of odd) {
+    const { run, credentials } = await setup({ service: { register: () => answer } });
+    await assert.rejects(run(), (error) => !(error instanceof PageError && error.key === "labelInUse"), JSON.stringify(answer));
+    assert.equal(credentials.calls.create.length, 0);
+  }
+  const { run, credentials } = await setup({ service: { register: (_body, offered) => ({ ...offered, label: "in-use" }) } });
+  await run(); // an offer that also holds the key `label` is still an offer
+  assert.equal(credentials.calls.create.length, 1);
+});
+
+test("W19 is the plan's text and the flow's error shows it", () => {
+  const words = "A passkey with this name is already enrolled. Capital letters and extra spaces don't make a name "
+    + "different. Choose another name and try again.";
+  assert.equal(TEXT.labelInUse, words);
+  assert.equal(messageFor(new PageError("labelInUse")), words);
+});
+
 test("surrounding spaces are trimmed and nothing else in the label changes", async () => {
   const { run, posts } = await setup();
   await run("  Mac,  Safari  ");
@@ -187,14 +229,17 @@ test("the page refuses a wrong name before any call, shows the name message and 
   assert.equal(field.value, "-bad");
 });
 
+const NOON = new Date(2026, 11, 2, 21, 45); // 2 Dec 2026, 21:45 in the local time of the test run
+
 test("N1 has one text input with a visible label element, a proposal, maxlength 40 and its line", () => {
   const page = fakePage(`#${LINK}.new`);
   page.win.navigator.userAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/130.0 Mobile/15E148 Safari/604.1";
+  page.win.Date = class extends Date { constructor() { super(NOON); } };
   mount(page.doc, page.win, {});
   const [field] = page.app.find((n) => n.attributes.id === "label");
   assert.equal(field.tag, "input");
   assert.equal(field.attributes.maxlength, "40");
-  assert.equal(field.value, "iPad, Chrome");
+  assert.equal(field.value, "iPad, Chrome, 2 Dec 21.45");
   const [name] = page.app.find((n) => n.tag === "label" && n.attributes.for === "label");
   assert.ok(name.textContent.length > 0);
   assert.equal(nameLine("approve.dmf.example.com"), "If you already have a passkey for approve.dmf.example.com in the "
@@ -218,11 +263,26 @@ test("the proposal maps a user agent to a device word and a browser word, and pa
     ["", "This device"], [undefined, "This device"], ["curl/8.0", "This device"],
     ["Mozilla/5.0 (Windows NT 10.0)", "This device"], ["Safari/604.1", "This device"],
   ];
+  const longest = new Date(2026, 8, 29, 23, 59); // two digits for the day, the hours and the minutes
   for (const [agent, expected] of cases) {
-    const got = proposeLabel(agent);
-    assert.equal(got, expected, String(agent));
+    const got = proposeLabel(agent, NOON);
+    assert.equal(got, `${expected}, 2 Dec 21.45`, String(agent));
     assert.equal(checkLabel(got), got);
+    const wide = proposeLabel(agent, longest);
+    assert.equal(wide, `${expected}, 29 Sep 23.59`, String(agent));
+    assert.ok(wide.length <= 40, wide);
+    assert.equal(checkLabel(wide), wide);
   }
+  assert.equal(proposeLabel("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36",
+    new Date(2026, 11, 12, 21, 45)).length, 39);
+});
+
+test("the day and time part has no leading zero on the day and two digits for hours and minutes", () => {
+  assert.equal(dayAndTime(new Date(2026, 0, 5, 7, 3)), "5 Jan 07.03");
+  assert.equal(dayAndTime(new Date(2026, 11, 2, 21, 45)), "2 Dec 21.45");
+  assert.equal(dayAndTime(new Date(2026, 5, 30, 0, 0)), "30 Jun 00.00");
+  const months = Array.from({ length: 12 }, (_, month) => dayAndTime(new Date(2026, month, 15, 12, 0)).split(" ")[1]);
+  assert.deepEqual(months, ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
 });
 
 test("only ASCII spaces are trimmed from the label; any other edge character is refused", () => {

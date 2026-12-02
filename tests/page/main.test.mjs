@@ -756,7 +756,7 @@ test("a first enrollment with a wrong name keeps the code, and the right name se
   page.press(MAKE);
   await until(() => stand.posts.length >= 1, "register begin");
   assert.deepEqual(codes, ["ABCD2345"]);
-  assert.deepEqual(stand.posts[0].body, { session: FIRST, step: "register", code: "ABCD2345" });
+  assert.deepEqual(stand.posts[0].body, { session: FIRST, step: "register", label: "iPad, Chrome", code: "ABCD2345" });
 });
 
 test("a first enrollment whose create call fails once sends the code in both register begin requests, and N3 clears it", async () => {
@@ -785,6 +785,33 @@ test("a first enrollment whose create call fails once sends the code in both reg
   assert.equal(begins.length, 2);
   for (const begin of begins) assert.equal(begin.body.code, "ABCD2345");
   assert.equal(screens.code, ""); // N3 reached: no later path can send it
+});
+
+// ---- a name in use shows W19 and leaves the page working ----
+
+test("an in-use answer shows W19 with no passkey made, keeps the name, and a changed name goes on (case 83)", async () => {
+  const page = fakePage(`#${FIRST}.new`);
+  const stand = newDeviceService({ register: (body, offered) => (body.label === "iPad, Chrome" ? { label: "in-use" } : offered) });
+  page.win.fetch = serveFetch(stand);
+  const key = await makeKey({
+    kty: "EC", crv: "P-256", d: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
+    x: "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY", y: "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU" });
+  const credentials = fakeCredentials({
+    origin: page.win.location.origin, rpId: page.win.location.hostname, credentialId: CREDENTIAL_ID_BYTES, key,
+    registrationPrf: "output" });
+  page.win.navigator.credentials = credentials;
+  mount(page.doc, page.win, { runNewDevice: realNewDevice });
+  const [name] = fields(page);
+  name.value = "iPad, Chrome";
+  page.press(MAKE);
+  await until(() => page.app.textContent.includes(TEXT.labelInUse), "W19");
+  assert.deepEqual(stand.posts.map((p) => `${p.path.split("/").pop()}:${p.body.step}`), ["begin:register"]);
+  assert.equal(credentials.calls.create.length, 0);
+  assert.equal(name.value, "iPad, Chrome"); // the name stays as it was typed
+  name.value = "iPad, Chrome 2";
+  page.press(MAKE);
+  await until(() => onN3(page), "N3 after the name was changed");
+  assert.equal(credentials.calls.create.length, 1);
 });
 
 // ---- A1: the first credential call repeats until the details arrive ----

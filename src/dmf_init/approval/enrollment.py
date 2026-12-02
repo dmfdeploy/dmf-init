@@ -97,6 +97,14 @@ def check_label(value: object) -> str:
     return value
 
 
+def label_in_use(label: str, credentials: list[dict]) -> bool:
+    """Decision 147 item 1: two labels are the same when they are equal after the spaces at both
+    ends go, each run of spaces becomes one, and the case of letters is ignored."""
+    def same(text: str) -> str:
+        return " ".join(text.lower().split())
+    return any(same(c["label"]) == same(label) for c in credentials)
+
+
 def parse_registration(response: object) -> RegistrationResponse:
     names = ("raw_id", "client_data_json", "attestation_object")
     if not isinstance(response, dict) or set(response) != set(names):

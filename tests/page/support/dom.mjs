@@ -75,7 +75,7 @@ export function fakePage(hash = "") {
     history: { replaceState: (_s, _t, path) => { win.location.hash = ""; win.location.path = path; } },
     addEventListener: (name, listener) => { (listeners[name] ??= []).push(listener); },
     fetch: async () => { throw new Error("no network in this test"); },
-    navigator: { credentials: {} },
+    navigator: { credentials: {} }, Date,
     performance: clock.performance, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
   };
   /** Open a link in the same tab: the fragment changes and the page isn't reloaded. */
