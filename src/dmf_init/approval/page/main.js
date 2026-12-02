@@ -33,25 +33,31 @@ export function readLink(fragment) {
  * `isCurrent` turns false when a newer link replaced this session, and then nothing more is drawn.
  */
 export function start(doc, win, link, flows = { runNewDevice, runEnrolled }, isCurrent = () => true) {
-  new Screens(doc, win, link, flows, isCurrent).open();
+  const screens = new Screens(doc, win, link, flows, isCurrent);
+  screens.open();
+  return screens;
 }
 
 /**
  * Show the page for the link in the address. The address loses its fragment as soon as the
  * page has read it, and a link opened in this tab later changes the fragment without a reload,
- * so the page reads the address again then and starts over for that session.
+ * so the page reads the address again then and starts over for that session. The replaced
+ * session keeps no answer. Returns a function that gives the `Screens` object on show (for tests).
  */
 export function mount(doc, win, flows) {
   let generation = 0;
+  let shown = null;
   const open = () => {
     const link = readLink(win.location.hash);
     win.history.replaceState(null, "", win.location.pathname);
     const mine = ++generation;
-    if (link) start(doc, win, link, flows, () => mine === generation);
-    else doc.getElementById("app").replaceChildren(TEXT.noLink);
+    shown?.removal.drop();
+    shown = link ? start(doc, win, link, flows, () => mine === generation) : null;
+    if (!link) doc.getElementById("app").replaceChildren(TEXT.noLink);
   };
   win.addEventListener("hashchange", () => { if (readLink(win.location.hash)) open(); });
   open();
+  return () => shown;
 }
 
 if (typeof document !== "undefined") mount(document, window);

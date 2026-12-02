@@ -5,7 +5,9 @@
 // in no text and no attribute. The page's own clock ends R1 at the 10 minutes. R2 has no clock. A
 // session holds one removal: a tap while a call or a prompt is open starts nothing. A flow that a
 // newer link replaced sends no request and makes no credential call, because `env` checks it
-// before and after each one, and draws nothing, because `Screens.draw` and `show` check it.
+// before and after each one, and draws nothing, because `Screens.draw` and `show` check it. It
+// keeps no answer either: `drop` clears them when the link is replaced, and each call that returns
+// late finds the flow replaced and ends there.
 
 import { Refused } from "./api.js";
 import { fromB64url } from "./bytes.js";
@@ -44,7 +46,7 @@ export class Removal {
     this.s.draw(status);
     try {
       const entries = readList(await this.s.env.post(BEGIN, { session: this.s.session, step: STEP }));
-      if (this.phase === "loading") this.list(entries);
+      if (!this.replaced() && this.phase === "loading") this.list(entries);
     } catch (error) {
       this.failed(error, "loading");
     }
@@ -74,7 +76,7 @@ export class Removal {
     this.s.show(TEXT.removeLoading);
     try {
       const answer = await this.s.env.post(BEGIN, { session: this.s.session, step: STEP, credential: entry.id });
-      if (this.phase !== "choosing") return;
+      if (this.replaced() || this.phase !== "choosing") return;
       if (!plain(answer) || !plain(answer.message) || typeof answer.challenge !== "string" || !Array.isArray(answer.options)) {
         throw new Refused("the choice has no message");
       }
@@ -133,6 +135,7 @@ export class Removal {
 
   /** The answer of `finish`. Any word but `done` and `unknown` leaves the screen as it is. */
   settle(answer) {
+    if (this.replaced()) return;
     const result = plain(answer) ? answer.result : null;
     if (result === "done") { this.stop(TEXT.removed); return; }
     this.busy = false;
@@ -143,16 +146,13 @@ export class Removal {
   /** W16, with "Try again". */
   pending() {
     this.phase = "unknown";
-    const again = this.s.el("button", "Try again");
-    again.addEventListener("click", () => {
-      if (this.s.isCurrent()) this.retry(); else this.response = null; // a replaced link drops the response
-    });
     this.s.show(TEXT.removePending);
-    this.s.draw(this.s.status, again);
+    this.s.draw(this.s.status, this.s.button("Try again", () => this.retry()));
   }
 
   /** A call or a check ended with `error` while the view was in `phase`. */
   failed(error, phase) {
+    if (this.replaced()) return;
     if (this.phase !== phase) return;
     if (error instanceof Refused) { this.stop(TEXT.removeRefused); return; } // W12
     this.busy = false;
@@ -162,6 +162,20 @@ export class Removal {
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
     else this.s.show(key === "attachment" ? TEXT.attachment : "");
+  }
+
+  /** Forget every kept answer. The page calls this when a newer link replaces the flow. */
+  drop() {
+    this.begun = null;
+    this.chosen = null;
+    this.response = null;
+  }
+
+  /** True once a newer link replaced the flow. Then the kept answers are gone and the caller stops. */
+  replaced() {
+    if (this.s.isCurrent()) return false;
+    this.drop();
+    return true;
   }
 
   /** The last screen of the view: no timer runs and nothing is kept. */
