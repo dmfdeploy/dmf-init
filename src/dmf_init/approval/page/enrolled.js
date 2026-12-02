@@ -59,10 +59,14 @@ async function releaseAndSeal(env, session, kept, taken, group) {
 /**
  * `env` holds `post`, `credentials`, `now`, `rpId`, `origin` and `confirm`, which shows the
  * fingerprint and resolves true when the administrator says it matches, and optionally `group`
- * (`"new"` or an existing group the service listed). Returns `{ groups }`.
+ * (`"new"` or an existing group the service listed), and `waitForCredential`, which makes the first
+ * `credential` call. Returns `{ groups }`.
  */
 export async function runEnrolled(env, session) {
-  const kept = readEvidence(await env.post(ENROLL.credential, { session }));
+  // The first call may repeat while the new device finishes its steps: `env.waitForCredential`
+  // takes the place of `env.post` for it. Every later call goes straight to `env.post`.
+  const firstCall = env.waitForCredential ?? env.post;
+  const kept = readEvidence(await firstCall(ENROLL.credential, { session }));
   const shown = await fingerprint(kept.credentialId, kept.point, session);
   if (!(await env.confirm(shown))) throw new PageError("declined");
   // The kept values are checked before anything is begun, against the registry version they

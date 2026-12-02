@@ -4,7 +4,8 @@
 // excluded list that a later enrollment's register `begin` answers with. `result(call, posts)`
 // answers each result call: "done", "not-yet", "refuse", `{ raw }` for any other body, or a
 // function that returns a promise of one of those (an answer held until a test lets it go).
-// Without it, the answer is "not-yet".
+// Without it, the answer is "not-yet". `credential(call, posts)` answers each `credential` call the same
+// way: "refuse", an evidence object, or a function that returns a promise of one of those.
 
 import { Refused } from "../../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url } from "../../../src/dmf_init/approval/page/bytes.js";
@@ -27,8 +28,9 @@ export async function offer(purpose, details) {
   return { message: fields, challenge: toB64url(await challengeOf(fields)) };
 }
 
-export function newDeviceService({ refuse, tamper, exclude, result } = {}) {
+export function newDeviceService({ refuse, tamper, exclude, result, credential } = {}) {
   const posts = [];
+  let credentialCalls = 0;
   let credentialId;
   let resultCalls = 0;
   const answerResult = async (body) => {
@@ -38,6 +40,13 @@ export function newDeviceService({ refuse, tamper, exclude, result } = {}) {
     if (answer === "refuse") throw new Refused("refused");
     if (answer !== null && typeof answer === "object" && "raw" in answer) return answer.raw;
     return { result: answer };
+  };
+  const answerCredential = async () => {
+    credentialCalls += 1;
+    let answer = await (credential ?? (() => "refuse"))(credentialCalls, posts);
+    if (typeof answer === "function") answer = await answer();
+    if (answer === "refuse") throw new Refused("refused");
+    return structuredClone(answer);
   };
   const post = async (path, body) => {
     posts.push({ path, body: structuredClone(body) });
@@ -60,6 +69,7 @@ export function newDeviceService({ refuse, tamper, exclude, result } = {}) {
       }
       case "/v1/enroll/finish:bind": return { result: "bound" };
       case "/v1/enroll/result:": return answerResult(body);
+      case "/v1/enroll/credential:": return answerCredential();
       default: throw new Error(`unexpected call ${key}`);
     }
   };

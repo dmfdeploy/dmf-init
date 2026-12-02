@@ -182,7 +182,7 @@ test("the page refuses a wrong name before any call, shows the name message and 
   field.value = "-bad";
   page.press("Make passkey");
   await settled(page);
-  assert.deepEqual(seen, ["-bad"]);
+  assert.deepEqual(seen, []); // the page checks the name first, so the flow doesn't start
   assert.match(page.app.textContent, new RegExp(TEXT.label.slice(0, 40)));
   assert.equal(field.value, "-bad");
 });

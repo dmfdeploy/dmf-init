@@ -4,10 +4,13 @@
 // time and for the service.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { runEnrolled as realRunEnrolled } from "../../src/dmf_init/approval/page/enrolled.js";
+import { runNewDevice as realNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
 import { mount, readLink } from "../../src/dmf_init/approval/page/main.js";
-import { RESULT_ASK, SESSION_MS } from "../../src/dmf_init/approval/page/result.js";
+import { RESULT_ASK, SESSION_MS, WAIT_HINT_MS } from "../../src/dmf_init/approval/page/result.js";
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, newDeviceService, serveFetch } from "./support/service.mjs";
@@ -712,4 +715,150 @@ test("after a failed flow Make passkey works again, and a click during the retry
   assert.equal(started, 2);
   retry.resolve();
   await until(() => onN3(page), "N3 after the retry");
+});
+
+// ---- the first enrollment's code survives a wrong name ----
+
+test("a first enrollment with a wrong name keeps the code, and the right name sends it once in register begin", async () => {
+  const page = fakePage(`#${FIRST}.first`);
+  const stand = newDeviceService();
+  page.win.fetch = serveFetch(stand);
+  const codes = [];
+  mount(page.doc, page.win, { runNewDevice: async (env, session, code, label) => {
+    codes.push(code);
+    return realNewDevice(env, session, code, label);
+  } });
+  fields(page)[0].value = "abcd2345";
+  page.press("Continue");
+  const [name] = fields(page);
+  name.value = "-bad";
+  page.press(MAKE);
+  assert.equal(page.app.textContent.includes(TEXT.label), true);
+  assert.deepEqual(codes, []); // the flow did not start
+  assert.deepEqual(stand.posts, []);
+  name.value = "iPad, Chrome";
+  page.press(MAKE);
+  await until(() => stand.posts.length >= 1, "register begin");
+  assert.deepEqual(codes, ["ABCD2345"]);
+  assert.deepEqual(stand.posts[0].body, { session: FIRST, step: "register", code: "ABCD2345" });
+});
+
+// ---- A1: the first credential call repeats until the details arrive ----
+
+const evidence = JSON.parse(readFileSync(process.env.DMF_SERVICE_FIXTURE)).evidence.ok;
+const WAIT_DETAILS = "Waiting for the new passkey's details. They appear after the new device finishes its steps. "
+  + "Keep this page open.";
+const STILL_WAITING = "Still waiting. The new device may not be finished, this link may be meant for a different step, "
+  + "or the session may have ended. Keep this page open, or open the link again from the console.";
+const OTHER_ENDED = "This page's 10 minutes for this session have passed. A change sent from another screen or device "
+  + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
+  + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.";
+
+/** The approving page at `fragment`, with the real approving flow and a scripted service. */
+function approving(credential, fragment = `#${FIRST}.approve`) {
+  const page = fakePage(fragment);
+  const stand = newDeviceService({ credential });
+  page.win.fetch = serveFetch(stand);
+  mount(page.doc, page.win, { runEnrolled: realRunEnrolled });
+  const asked = () => stand.posts.filter((p) => p.path === "/v1/enroll/credential");
+  return { page, stand, asked };
+}
+const shown = (page) => page.app.textContent;
+
+test("A1 asks again after each refusal, 5 seconds apart, and reaches the comparison when the details arrive", async () => {
+  const { page, asked } = approving((n) => (n < 3 ? "refuse" : evidence));
+  await until(() => asked().length === 1, "the first credential call");
+  assert.equal(shown(page), WAIT_DETAILS);
+  assert.ok(!shown(page).includes(TEXT.link));
+  await page.clock.advance(RESULT_ASK.everyMs - 1);
+  assert.equal(asked().length, 1);
+  await page.clock.advance(1);
+  assert.equal(asked().length, 2);
+  assert.equal(shown(page), WAIT_DETAILS);
+  await page.clock.advance(RESULT_ASK.everyMs);
+  await until(() => confirming(page), "the comparison");
+  assert.equal(asked().length, 3);
+  assert.equal(page.app.textContent.includes("Waiting for"), false);
+  await page.clock.advance(RESULT_ASK.everyMs * 5);
+  assert.equal(asked().length, 3); // no call after the answer
+});
+
+test("A1 shows the Still waiting text after 60 seconds without the details, and no sooner", async () => {
+  const { page } = approving(() => "refuse");
+  await page.clock.advance(WAIT_HINT_MS - 1);
+  assert.equal(shown(page), WAIT_DETAILS);
+  await page.clock.advance(1);
+  assert.equal(shown(page), STILL_WAITING);
+  assert.equal(page.buttons().length, 0);
+});
+
+test("A1 shows W2's text for other screens at the 10 minutes and makes no call after it", async () => {
+  const { page, asked } = approving(() => "refuse");
+  await page.clock.advance(SESSION_MS);
+  assert.equal(shown(page), OTHER_ENDED);
+  assert.equal(page.buttons().length, 0);
+  const calls = asked().length;
+  await page.clock.advance(SESSION_MS * 2);
+  assert.equal(asked().length, calls);
+  assert.equal(shown(page), OTHER_ENDED);
+});
+
+test("A1 makes RESULT_ASK.maxCalls calls over the session and no more", async () => {
+  const { page, asked } = approving(() => "refuse");
+  await page.clock.advance(SESSION_MS - 1);
+  assert.equal(asked().length, RESULT_ASK.maxCalls);
+  await page.clock.advance(1);
+  assert.equal(shown(page), OTHER_ENDED);
+  assert.equal(asked().length, RESULT_ASK.maxCalls);
+});
+
+test("A1 has one credential call in flight at a time", async () => {
+  const wait = held();
+  const { page, asked } = approving((n) => (n === 1 ? () => wait.promise : "refuse"));
+  await until(() => asked().length === 1, "the first call");
+  await page.clock.advance(RESULT_ASK.everyMs * 10);
+  assert.equal(asked().length, 1);
+  wait.resolve("refuse");
+  await page.clock.advance(RESULT_ASK.everyMs);
+  assert.equal(asked().length, 2);
+});
+
+test("a later call of the approving flow keeps the merged behavior: a refusal shows the link text and is not repeated", async () => {
+  const page = fakePage(`#${FIRST}.approve`);
+  const stand = newDeviceService({ credential: () => "refuse" });
+  page.win.fetch = serveFetch(stand);
+  mount(page.doc, page.win, { runEnrolled: async (env, session) => {
+    await env.post("/v1/enroll/credential", { session }); // a call after the first goes through `post`
+    return { groups: [] };
+  } });
+  await until(() => shown(page).includes(TEXT.link), "the link text");
+  await page.clock.advance(SESSION_MS);
+  assert.equal(stand.posts.length, 1);
+  assert.equal(shown(page), TEXT.link);
+});
+
+test("a newer link while A1's call is held draws nothing and makes no further request", async () => {
+  const wait = held();
+  const { page, stand, asked } = approving((n) => (n === 1 ? () => wait.promise : evidence));
+  await until(() => asked().length === 1, "the held call");
+  page.follow(`#${SECOND}`);
+  const screen = shown(page);
+  wait.resolve("refuse");
+  await page.clock.advance(SESSION_MS * 2);
+  assert.equal(shown(page), screen);
+  assert.ok(startScreen(page));
+  assert.equal(stand.posts.length, 1);
+});
+
+test("a newer link while A1 waits between two calls leaves no request, no credential call and no screen", async () => {
+  const { page, stand, asked } = approving(() => "refuse");
+  await until(() => asked().length === 1, "the first call");
+  await page.clock.advance(1);
+  page.follow(`#${SECOND}`);
+  const screen = shown(page);
+  const calls = stand.posts.length;
+  await page.clock.advance(SESSION_MS * 2);
+  assert.equal(stand.posts.length, calls);
+  assert.equal(shown(page), screen);
+  assert.ok(startScreen(page));
 });

@@ -4,8 +4,9 @@
 // a credential call.
 
 import { createApi } from "./api.js";
+import { waitForDetails } from "./details.js";
 import { messageFor } from "./errortext.js";
-import { proposeLabel } from "./label.js";
+import { checkLabel, proposeLabel } from "./label.js";
 import { watchResult } from "./result.js";
 import { TEXT, compareLine, nameLine } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
@@ -103,6 +104,12 @@ export class Screens {
     this.status.textContent = "";
     const make = this.button("Make passkey", () => {
       if (this.making) return; // a click while a flow runs starts nothing
+      try {
+        checkLabel(label.value);
+      } catch {
+        this.show(TEXT.label); // the code stays in memory and the button keeps working
+        return;
+      }
       this.making = true;
       this.run(async () => {
         try {
@@ -146,6 +153,7 @@ export class Screens {
     this.draw(this.status);
     this.run(async () => {
       this.env.confirm = (text) => this.confirmation(text);
+      this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
       const { groups } = await this.flows.runEnrolled(this.env, this.session);
       this.show(TEXT.enrolled);
       const found = secondPasskeyWarning(groups);
