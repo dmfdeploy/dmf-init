@@ -2,10 +2,12 @@
 //
 // The service answers every refusal with the same `404`, so the page can't tell an expired link
 // from a stale registry version. Any status other than `200`, and any network failure, becomes
-// one `Refused` error, and the page shows one message for it. Secrets only ever go in the body:
-// no URL carries them, and the request sends no referrer and no cookie.
+// one `Refused` error, and the page shows one message for it. A network failure is the subclass
+// `NoAnswer`, for the view that must tell a lost answer from a refusal. Secrets only ever go in
+// the body: no URL carries them, and the request sends no referrer and no cookie.
 
 export class Refused extends Error {}
+export class NoAnswer extends Refused {}
 
 export function createApi(fetchFn, base = "") {
   return async function post(path, body) {
@@ -16,7 +18,7 @@ export function createApi(fetchFn, base = "") {
         referrerPolicy: "no-referrer", headers: { "Content-Type": "application/json" },
       });
     } catch {
-      throw new Refused("no answer");
+      throw new NoAnswer("no answer");
     }
     if (response.status !== 200) throw new Refused("refused");
     return response.json();

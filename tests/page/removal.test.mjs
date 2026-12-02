@@ -533,6 +533,31 @@ test("a 200 finish answer with a body that can't be parsed shows W16, and Try ag
   assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
 });
 
+test("a network failure on finish shows W16, and Try again resends the kept response, also after a second network failure", async () => {
+  // The real `createApi` runs on a fake fetch whose first two `finish` calls reject, as a lost connection does.
+  let lost = 2;
+  const bodies = [];
+  const wrap = (fetch) => async (url, init) => {
+    if (url.endsWith("/finish")) bodies.push(init.body);
+    if (url.endsWith("/finish") && lost > 0) { lost -= 1; throw new TypeError("network"); }
+    return fetch(url, init);
+  };
+  const run = await onR2({ removal: () => "done" }, { wrap });
+  run.page.press("Remove");
+  await until(() => prose(run.page) === PENDING, "W16");
+  assert.deepEqual(texts(run.page), ["Try again"]);
+  run.page.press("Try again");
+  await until(() => run.ran.failed > 0 && run.removal.busy === false, "the second failure");
+  assert.equal(prose(run.page), PENDING);
+  assert.deepEqual(texts(run.page), ["Try again"]);
+  run.page.press("Try again");
+  await until(() => run.page.app.textContent === REMOVED, "the result");
+  assert.equal(run.credentials.calls.get.length, 1);
+  assert.equal(bodies.length, 3);
+  assert.deepEqual(bodies, [bodies[0], bodies[0], bodies[0]]);
+  assert.equal(finishes(run).length, 1);
+});
+
 test("the page repeats W16's call on its own never", async () => {
   const run = await onR2({ removal: () => "unknown" });
   run.page.press("Remove");

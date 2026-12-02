@@ -9,7 +9,7 @@
 // keeps no answer and no timer either: `drop` clears them when the link is replaced, and each call
 // that returns late finds the flow replaced and ends there.
 
-import { Refused } from "./api.js";
+import { NoAnswer, Refused } from "./api.js";
 import { fromB64url } from "./bytes.js";
 import { prfSalt } from "./hpke.js";
 import { deviceCheck } from "./message.js";
@@ -126,8 +126,8 @@ export class Removal {
       try {
         answer = await env.post(FINISH, { session, step: STEP, response: this.response });
       } catch (error) {
-        if (error instanceof Refused) throw error;
-        // `finish` was sent and its answer can't be read, so the change may have happened.
+        if (error instanceof Refused && !(error instanceof NoAnswer)) throw error;
+        // `finish` was sent and its answer is lost or can't be read, so the change may have happened.
         if (this.replaced() || this.phase !== "confirm") return;
         this.busy = false;
         this.pending();
@@ -172,6 +172,7 @@ export class Removal {
   failed(error, phase) {
     if (this.replaced()) return;
     if (this.phase !== phase) return;
+    if (error instanceof NoAnswer && phase === "unknown") { this.busy = false; return; } // W16 stays on screen
     if (error instanceof Refused) { this.stop(TEXT.removeRefused); return; } // W12
     this.busy = false;
     if (phase === "loading" || phase === "choosing") { this.phase = "ended"; return; } // a replaced flow: nothing shows
