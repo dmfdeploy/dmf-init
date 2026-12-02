@@ -113,10 +113,10 @@ export class Screens {
       this.making = true;
       this.run(async () => {
         try {
-          const sent = this.code;
-          this.code = "";
           this.show("Waiting for the passkey prompt.");
-          const made = await this.flows.runNewDevice(this.env, this.session, sent, label.value);
+          // The code stays in memory until the flow reaches N3, so a retry sends it in register begin again.
+          const made = await this.flows.runNewDevice(this.env, this.session, this.code, label.value);
+          this.code = "";
           this.waitForResult(made, first); // a success keeps `making` set: the session has its one flow
         } catch (error) {
           this.making = false; // a failed flow leaves the button working
