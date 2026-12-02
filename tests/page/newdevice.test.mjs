@@ -101,7 +101,9 @@ test("a call that fails without a prompt shows one plain message, never a bare e
   assert.equal(describeFailure(quick, 20), "noPrompt");
   assert.equal(describeFailure(quick, 30000), "cancelled");
   assert.equal(describeFailure(new Error("boom"), 5), "failed");
-  assert.match(TEXT.noPrompt, /Close and reopen the browser, then try again/);
+  const w8 = "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.";
+  assert.equal(TEXT.noPrompt, w8);
+  for (const text of Object.values(TEXT)) assert.ok(!/showed no passkey prompt/.test(text));
   const { run } = await setup({ failWith: (kind) => (kind === "create" ? quick : null) });
   await assert.rejects(run(), (error) => messageFor(error) === TEXT.noPrompt);
   for (const text of Object.values(TEXT)) assert.ok(!/NotAllowedError|SecurityError/.test(text));

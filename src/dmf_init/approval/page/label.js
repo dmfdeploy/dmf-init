@@ -29,9 +29,10 @@ export function proposeLabel(userAgent) {
   return device && browser ? `${device}, ${browser}` : "This device";
 }
 
-/** The label with its surrounding spaces trimmed, or a `PageError` when it breaks the rule. */
+/** The label with its surrounding ASCII spaces (U+0020) trimmed, or a `PageError` when it breaks the rule. */
 export function checkLabel(value) {
-  const label = typeof value === "string" ? value.trim() : "";
+  // Not `trim()`: that also removes tabs, line ends and no-break spaces, which the rule refuses.
+  const label = typeof value === "string" ? value.replace(/^ +| +$/g, "") : "";
   if (!PLAIN.test(label)) throw new PageError("label");
   return label;
 }

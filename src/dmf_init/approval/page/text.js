@@ -5,7 +5,7 @@ export const TEXT = {
     + "the passkey list may have changed. Nothing was added. Start again from the console. If "
     + "this device made a passkey for this page, you can remove it from the device's passkey settings.",
   noLink: "Open the link from the console or the installer. This page needs the session in the link.",
-  noPrompt: "The browser showed no passkey prompt. Close and reopen the browser, then try again.",
+  noPrompt: "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.",
   cancelled: "The passkey prompt was cancelled or timed out. Try again when you are ready.",
   failed: "The passkey step failed. Try again, or use another device.",
   attachment: "This page needs a passkey that lives on this device. A security key or a phone over "

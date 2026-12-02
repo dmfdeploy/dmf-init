@@ -19,7 +19,7 @@ export class PageError extends Error {
   }
 }
 
-const NO_PROMPT_MS = 1000; // a `NotAllowedError` this fast means the browser showed no prompt
+const NO_PROMPT_MS = 1000; // a `NotAllowedError` within this time gets the words for "nothing happened" (W8)
 const TIMEOUT_MS = 120000;
 
 /**

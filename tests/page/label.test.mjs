@@ -153,7 +153,8 @@ test("surrounding spaces are trimmed and nothing else in the label changes", asy
 });
 
 test("a label outside the rule stops the flow before begin (case 53)", async () => {
-  const wrong = ["", "   ", "x".repeat(41), " ,Mac", "-Mac", "Mac_Safari", "Mäc", "a\nb", "Mac; Safari", null, 5];
+  const wrong = ["", "   ", "x".repeat(41), " ,Mac", "-Mac", "Mac_Safari", "Mäc", "a\nb", "Mac; Safari", null, 5,
+    "\tName", "Name\t", "\u00a0Name", "Name\u00a0", "\nName", "Name\n", "\rName", "Name\r"];
   for (const label of wrong) {
     const { run, posts, credentials } = await setup();
     await assert.rejects(run(label), (error) => error instanceof PageError && error.key === "label", String(label));
@@ -218,4 +219,15 @@ test("the proposal maps a user agent to a device word and a browser word, and pa
     assert.equal(got, expected, String(agent));
     assert.equal(checkLabel(got), got);
   }
+});
+
+test("only ASCII spaces are trimmed from the label; any other edge character is refused", () => {
+  for (const edge of ["\t", "\u00a0", "\n", "\r"]) {
+    for (const value of [`${edge}Name`, `Name${edge}`]) {
+      assert.throws(() => checkLabel(value), (error) => error.key === "label", JSON.stringify(value));
+    }
+  }
+  assert.equal(checkLabel("  Name  "), "Name");
+  assert.equal(checkLabel(" Name"), "Name");
+  assert.equal(checkLabel("Name "), "Name");
 });
