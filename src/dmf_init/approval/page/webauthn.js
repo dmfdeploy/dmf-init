@@ -3,7 +3,7 @@
 // Registration asks for a passkey on this device only: `platform` attachment, the
 // `client-device` hint, user verification, ES256 alone and attestation `none`. Assertion steers
 // with `internal` transports. All of that is advisory, so the page also refuses a result that
-// doesn't report `platform`, an algorithm other than ES256, and a device without the PRF
+// doesn't report `platform`, an algorithm other than ES256, and a result without the PRF
 // feature. A call that fails shows one plain message, never a bare error name.
 
 import { toB64url } from "./bytes.js";
