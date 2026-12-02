@@ -29,11 +29,11 @@ export async function askResult(env, session, credentialId) {
 /**
  * Ask on a timer until `onDone`, `stop()`, the session's end or a newer link. `startedAt` is the
  * page's clock (`win.performance.now()`) when it read the link. `onEnded` runs once when the 10
- * minutes pass. `onFailed(error)` runs for an answer that is neither `done` nor "not yet": the
- * page stops asking then. A refusal changes nothing: the page asks again within the bound.
- * Returns `{ stop }`.
+ * minutes pass. A refusal, and an answer that is neither `done` nor "not yet", change nothing:
+ * after the bind the page holds no answer from the server that nothing was changed, so it shows
+ * no text for them and asks again within the bound. Returns `{ stop }`.
  */
-export function watchResult({ env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded, onFailed }) {
+export function watchResult({ env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded }) {
   let stopped = false;
   let calls = 0;
   let pending = null;
@@ -52,16 +52,12 @@ export function watchResult({ env, win, session, credentialId, isCurrent, starte
     if (!alive()) return;
     if (answer === "done") { stop(); onDone(); } else later();
   };
-  const failed = (error) => {
-    if (!alive()) return;
-    if (error instanceof PageError) { stop(); onFailed(error); } else later(); // a refusal: ask again
-  };
   function ask() {
     if (!alive()) return;
     if (left() <= 0) { end(); return; }
     if (calls >= RESULT_ASK.maxCalls) return; // the 10 minutes' timer ends the wait
     calls += 1;
-    askResult(env, session, credentialId).then(answered, failed);
+    askResult(env, session, credentialId).then(answered, later);
   }
 
   ender = win.setTimeout(end, Math.max(left(), 0));

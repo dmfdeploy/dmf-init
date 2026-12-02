@@ -11,13 +11,13 @@ import { RESULT_ASK, SESSION_MS } from "../../src/dmf_init/approval/page/result.
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, newDeviceService, serveFetch } from "./support/service.mjs";
+import { until } from "./support/wait.mjs";
 
 const FIRST = "AAECAwQFBgcICQoLDA0ODw";
 const SECOND = "EBESExQVFhcYGRobHB0eHw";
 const CHARACTERS = "P24O MYH5 FW4E RT4P";
 const CREDENTIAL = CREDENTIAL_ID;
 const MAKE = "Make passkey";
-const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // W2's text for the new device, and W9's, as the plan words them.
 const ENDED = "This session has ended, and this page can't tell whether the passkey was added. Look at the "
@@ -33,6 +33,9 @@ const newDevice = () => ({ runNewDevice: async () => ({ fingerprint: CHARACTERS,
 const texts = (page) => page.buttons().map((b) => b.textContent);
 const fields = (page) => page.app.find((n) => n.tag === "input");
 const ids = (page, id) => page.app.find((n) => n.attributes.id === id);
+const startScreen = (page) => /^What do you want to do\?/.test(page.app.textContent);
+const onN3 = (page) => texts(page).includes("Cancel");
+const confirming = (page) => texts(page).includes("They match");
 
 /** A page at `fragment` whose requests go to a scripted service. Returns the page and its records. */
 function serve(fragment, service = {}, flows = newDevice()) {
@@ -49,7 +52,7 @@ function serve(fragment, service = {}, flows = newDevice()) {
 async function onWait(service, fragment = `#${FIRST}.new`) {
   const run = serve(fragment, service);
   run.page.press(MAKE);
-  await run.page.clock.flush();
+  await until(() => onN3(run.page) && run.asked().length >= 1, "N3 shown and the first result call made");
   return run;
 }
 
@@ -120,7 +123,7 @@ test("approve opens A1 and starts the approving flow at once, with no button to 
     await env.confirm(CHARACTERS);
     return { groups: [] };
   } });
-  await settle();
+  await until(() => confirming(page), "A1's confirmation buttons");
   assert.deepEqual(seen, [FIRST]);
   assert.deepEqual(texts(page), ["They match", "They differ, cancel"]);
 });
@@ -148,7 +151,7 @@ test("S offers three choices and no removal, and a choice shows its screen alone
   assert.deepEqual(texts(page), [MAKE]);
   page.follow(`#${FIRST}`);
   page.press("Approve a new device");
-  await settle();
+  await until(() => confirming(page), "A1's confirmation buttons");
   assert.deepEqual(texts(page), ["They match", "They differ, cancel"]);
 });
 
@@ -171,6 +174,32 @@ test("Continue keeps the code, clears the field, sends nothing and opens N1", ()
   assert.deepEqual(seen, []);
 });
 
+test("Continue with an empty field sends nothing, stays on P1 and opens no N1", async () => {
+  for (const typed of ["", "   "]) {
+    const { page, seen } = serve(`#${FIRST}.first`);
+    const [field] = fields(page);
+    field.value = typed;
+    page.press("Continue");
+    await page.clock.advance(RESULT_ASK.everyMs);
+    assert.deepEqual(texts(page), ["Continue"], JSON.stringify(typed));
+    assert.equal(ids(page, "label").length, 0);
+    assert.equal(fields(page).length, 1);
+    assert.deepEqual(seen, []);
+  }
+});
+
+test("after an empty Continue a non-empty code opens N1 as a first enrollment", async () => {
+  const { page } = serve(`#${FIRST}.first`);
+  const [field] = fields(page);
+  page.press("Continue");
+  field.value = "abcd2345";
+  page.press("Continue");
+  assert.deepEqual(texts(page), [MAKE]);
+  page.press(MAKE);
+  await until(() => onN3(page), "N3 at a first enrollment");
+  assert.equal(ids(page, "fingerprint")[0].textContent.startsWith("Check that the installer"), true);
+});
+
 test("a first enrollment sends the code once, and a later one sends none", async () => {
   const codes = [];
   const flows = { runNewDevice: async (_env, _session, code) => { codes.push(code); return { fingerprint: CHARACTERS, credentialId: CREDENTIAL }; } };
@@ -180,12 +209,12 @@ test("a first enrollment sends the code once, and a later one sends none", async
   fields(first)[0].value = "abcd2345";
   first.press("Continue");
   first.press(MAKE);
-  await first.clock.flush();
+  await until(() => onN3(first), "N3 at a first enrollment");
   const later = fakePage(`#${FIRST}.new`);
   later.win.fetch = serveFetch(newDeviceService());
   mount(later.doc, later.win, flows);
   later.press(MAKE);
-  await later.clock.flush();
+  await until(() => onN3(later), "N3 at a later enrollment");
   assert.deepEqual(codes, ["ABCD2345", ""]);
 });
 
@@ -205,7 +234,7 @@ test("at a first enrollment N3 names the installer", async () => {
   fields(run.page)[0].value = "abcd2345";
   run.page.press("Continue");
   run.page.press(MAKE);
-  await run.page.clock.flush();
+  await until(() => onN3(run.page), "N3 at a first enrollment");
   assert.equal(ids(run.page, "fingerprint")[0].textContent, `Check that the installer shows these 16 characters: ${CHARACTERS}.`);
 });
 
@@ -249,6 +278,20 @@ test("a refused result call leaves N3 unchanged, shows no cause and the page ask
   assert.deepEqual(texts(page), ["Cancel"]);
 });
 
+test("an answer that is neither done nor not-yet is handled like a refusal: N3 unchanged, no text, asks again", async () => {
+  const raw = { raw: { result: "maybe" } };
+  const { page, asked } = await onWait({ result: (n) => (n < 4 ? raw : "not-yet") });
+  const before = page.app.textContent;
+  await page.clock.advance(RESULT_ASK.everyMs * 3);
+  await until(() => asked().length >= 4, "the fourth result call");
+  assert.equal(page.app.textContent, before);
+  for (const text of [TEXT.link, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
+    assert.ok(!page.app.textContent.includes(text), text);
+  }
+  assert.deepEqual(texts(page), ["Cancel"]);
+  assert.ok(ids(page, "fingerprint").length === 1);
+});
+
 test("the credential ID shows in no text and no attribute of the page", async () => {
   const { page } = await onWait();
   await page.clock.advance(RESULT_ASK.everyMs * 2);
@@ -286,7 +329,8 @@ test("an answer in flight when Cancel is pressed draws nothing", async () => {
   page.press("Cancel");
   const after = page.app.textContent;
   wait.resolve("done");
-  await page.clock.flush();
+  await page.clock.advance(RESULT_ASK.everyMs * 2);
+  await until(() => page.app.textContent.endsWith(DIFFER), "W9's text still shown");
   assert.equal(page.app.textContent, after);
   assert.equal(asked().length, 1);
 });
@@ -337,7 +381,7 @@ test("the page's clock starts when it reads the link, not when N3 shows", async 
   const run = serve(`#${FIRST}.new`);
   await run.page.clock.advance(SESSION_MS - 1000);
   run.page.press(MAKE);
-  await run.page.clock.flush();
+  await until(() => onN3(run.page), "N3");
   assert.deepEqual(texts(run.page), ["Cancel"]);
   await run.page.clock.advance(1000);
   assert.ok(run.page.app.textContent.endsWith(ENDED));
@@ -367,7 +411,7 @@ test("a second link starts the flow for the second session", async () => {
   mount(page.doc, page.win, { runEnrolled: async (_env, session) => { seen.push(session); return { groups: [] }; },
     runNewDevice: async () => "X" });
   page.follow(`#${SECOND}.approve`);
-  await settle();
+  await until(() => seen.length === 2, "the second session's flow to start");
   assert.deepEqual(seen, [FIRST, SECOND]);
   assert.equal(page.win.location.hash, ""); // the fragment leaves the address again
 });
@@ -375,9 +419,9 @@ test("a second link starts the flow for the second session", async () => {
 test("the second-passkey warning says Recommended once, with its icon", async () => {
   const page = fakePage(`#${FIRST}.approve`);
   mount(page.doc, page.win, approver([]));
-  await settle();
+  await until(() => confirming(page), "A1's confirmation buttons");
   page.press("They match");
-  await settle();
+  await until(() => page.app.find((n) => n.attributes.class === "warning").length === 1, "the warning");
   const [warning] = page.app.find((n) => n.attributes.class === "warning");
   assert.equal(warning.textContent.match(/Recommended/g).length, 1);
   assert.match(warning.textContent, /^⚠ Recommended: Add a second passkey/);
@@ -386,10 +430,10 @@ test("the second-passkey warning says Recommended once, with its icon", async ()
 test("after the new passkey was added the approver's page has no buttons and no fingerprint", async () => {
   const page = fakePage(`#${FIRST}.approve`);
   mount(page.doc, page.win, approver([]));
-  await settle();
+  await until(() => confirming(page), "A1's confirmation buttons");
   assert.ok(ids(page, "fingerprint").length === 1);
   page.press("They match");
-  await settle();
+  await until(() => page.app.textContent.includes(TEXT.enrolled), "A3's message");
   assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
   assert.equal(page.buttons().length, 0);
   assert.equal(ids(page, "fingerprint").length, 0);
@@ -408,16 +452,23 @@ test("an approver whose assertion returns after a newer link sends no release an
   const page = fakePage(`#${FIRST}.approve`);
   const sent = withNetwork(page);
   const prompt = held();
-  page.win.navigator.credentials = { get: () => prompt.promise };
+  let asking = false;
+  let ended = false;
+  page.win.navigator.credentials = { get: () => { asking = true; return prompt.promise; } };
   mount(page.doc, page.win, { runEnrolled: async (env) => {
-    await env.credentials.get({});
-    await env.post("/finish", {});
-    return { groups: [] };
+    try {
+      await env.credentials.get({});
+      await env.post("/finish", {});
+      return { groups: [] };
+    } finally {
+      ended = true;
+    }
   } });
-  await settle();
+  await until(() => asking, "the assertion call");
   page.follow(`#${SECOND}`);
   prompt.resolve({});
-  await settle();
+  await until(() => ended, "the replaced flow to end");
+  assert.ok(startScreen(page));
   assert.deepEqual(sent, []);
 });
 
@@ -425,18 +476,25 @@ test("a new device replaced during its create call sends no finish request", asy
   const page = fakePage(`#${FIRST}.new`);
   const sent = withNetwork(page);
   const prompt = held();
-  page.win.navigator.credentials = { create: () => prompt.promise };
+  let creating = false;
+  let ended = false;
+  page.win.navigator.credentials = { create: () => { creating = true; return prompt.promise; } };
   mount(page.doc, page.win, { runNewDevice: async (env) => {
-    await env.post("/begin", {});
-    await env.credentials.create({});
-    await env.post("/finish", {});
-    return { fingerprint: CHARACTERS, credentialId: CREDENTIAL };
+    try {
+      await env.post("/begin", {});
+      await env.credentials.create({});
+      await env.post("/finish", {});
+      return { fingerprint: CHARACTERS, credentialId: CREDENTIAL };
+    } finally {
+      ended = true;
+    }
   } });
   page.press(MAKE);
-  await settle();
+  await until(() => creating, "the create call");
   page.follow(`#${SECOND}`);
   prompt.resolve({});
-  await settle();
+  await until(() => ended, "the replaced flow to end");
+  assert.ok(startScreen(page));
   assert.deepEqual(sent, ["/begin"]);
 });
 
@@ -449,9 +507,8 @@ test("a flow that no newer link replaced still runs to the end", async () => {
     await env.post("/finish", {});
     return { groups: [] };
   } });
-  await settle();
+  await until(() => page.app.textContent.includes(TEXT.enrolled), "A3's message");
   assert.deepEqual(sent, ["/finish"]);
-  assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
 });
 
 test("a click on They match after a newer link replaced the session rejects and sends nothing", async () => {
@@ -468,11 +525,11 @@ test("a click on They match after a newer link replaced the session rejects and 
     await env.post("/finish", {});
     return { groups: [] };
   } });
-  await settle();
+  await until(() => confirming(page), "A1's confirmation buttons");
   const yes = page.buttons().find((b) => b.textContent === "They match");
   page.follow(`#${SECOND}`);
   yes.click();
-  await settle();
+  await until(() => outcome !== "pending", "the click's outcome");
   assert.equal(outcome, "rejected");
   assert.deepEqual(sent, []);
 });
@@ -483,7 +540,8 @@ test("a result answer that arrives after a newer link draws nothing and sends no
   page.follow(`#${SECOND}`);
   const screen = page.app.textContent;
   wait.resolve("done");
-  await page.clock.flush();
+  await page.clock.advance(RESULT_ASK.everyMs * 2);
+  await until(() => startScreen(page), "the replacing session's screen");
   assert.equal(page.app.textContent, screen);
   assert.ok(!page.app.textContent.includes(TEXT.enrolledHere));
   await page.clock.advance(SESSION_MS);
@@ -547,7 +605,7 @@ test("a click on N1's Make passkey after a newer link starts no flow", async () 
   const make = page.buttons()[0];
   page.follow(`#${SECOND}`);
   make.click();
-  await settle();
+  await page.clock.advance(1);
+  await until(() => startScreen(page), "the replacing session's screen");
   assert.equal(started, 0);
-  assert.match(page.app.textContent, /^What do you want to do\?/);
 });
