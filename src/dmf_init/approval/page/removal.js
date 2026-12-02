@@ -58,8 +58,11 @@ export class Removal {
     this.s.status.textContent = "";
     // An entry is drawn as the label and date that it shows. Entries that show the same text are
     // plain text with no control, so that no tap can remove one of them. The others keep a button.
-    const shown = entries.map((entry) => [entry.label || "No label", entry.date].filter(Boolean).join(", "));
-    const alike = shown.map((text) => shown.indexOf(text) !== shown.lastIndexOf(text));
+    // A browser draws a run of spaces as one, so the comparison collapses them.
+    const line = (label, date) => [label || "No label", date].filter(Boolean).join(", ");
+    const shown = entries.map((entry) => line(entry.label, entry.date));
+    const read = entries.map((entry) => line(entry.label?.replace(/\s+/g, " ").trim(), entry.date));
+    const alike = read.map((text) => read.indexOf(text) !== read.lastIndexOf(text));
     const rows = entries.map((entry, i) => (alike[i] ? this.s.el("p", shown[i]) : this.s.button(shown[i], () => this.choose(entry))));
     const note = alike.includes(true) ? [this.s.el("p", TEXT.removeAlike)] : [];
     this.s.draw(this.s.el("p", TEXT.removeList), ...rows, ...note, this.s.status);
