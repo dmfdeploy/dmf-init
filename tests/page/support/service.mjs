@@ -7,6 +7,10 @@
 // Without it, the answer is "not-yet". `credential(call, posts)` answers each `credential` call the same
 // way: "refuse", an evidence object, or a function that returns a promise of one of those.
 // `approve` is the answer of `begin` for `enroll-approve`.
+// A removal session: `list(call, posts)` answers the listing (an array of passkeys, "refuse", `{ raw }`
+// or a function that returns a promise of one), and a second listing is refused as the service does.
+// `choice(call, posts)` may return "refuse" for the choice call, or `{ edit(answer) }` to alter its answer, and `removal(call, posts)` answers each
+// `finish` of `remove-approve` with "done", "unknown", "refuse" or `{ raw }` (or a promise of one).
 
 import { Refused } from "../../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url } from "../../../src/dmf_init/approval/page/bytes.js";
@@ -29,7 +33,13 @@ export async function offer(purpose, details) {
   return { message: fields, challenge: toB64url(await challengeOf(fields)) };
 }
 
-export function newDeviceService({ refuse, tamper, exclude, result, credential, approve } = {}) {
+export const OTHER_ID = toB64url(Uint8Array.from({ length: 16 }, (_, i) => 96 + i));
+export const PASSKEYS = [
+  { id: CREDENTIAL_ID, label: "Anna's iPad", date: "2026-11-12T09:30:00Z" },
+  { id: OTHER_ID, label: "Work laptop", date: "2026-11-20T18:05:00Z" },
+];
+
+export function newDeviceService({ refuse, tamper, exclude, result, credential, approve, list, choice, removal } = {}) {
   const posts = [];
   let credentialCalls = 0;
   let credentialId;
@@ -48,6 +58,38 @@ export function newDeviceService({ refuse, tamper, exclude, result, credential, 
     if (typeof answer === "function") answer = await answer();
     if (answer === "refuse") throw new Refused("refused");
     return structuredClone(answer);
+  };
+  let removalCalls = 0;
+  let listings = 0;
+  const settled = async (make, call) => {
+    let answer = await make(call, posts);
+    if (typeof answer === "function") answer = await answer();
+    return answer;
+  };
+  const answerRemoval = async () => {
+    removalCalls += 1;
+    const answer = await settled(removal ?? (() => "done"), removalCalls);
+    if (answer === "refuse") throw new Refused("refused");
+    if (answer !== null && typeof answer === "object" && "raw" in answer) return answer.raw;
+    return answer === "done" ? { result: "done", registry_version: 4 } : { result: answer };
+  };
+  const answerListing = async () => {
+    listings += 1;
+    if (listings > 1) throw new Refused("listed already"); // the service lists once
+    const answer = await settled(list ?? (() => PASSKEYS), listings);
+    if (answer === "refuse") throw new Refused("refused");
+    if (answer !== null && typeof answer === "object" && "raw" in answer) return answer.raw;
+    return { passkeys: structuredClone(answer) };
+  };
+  let choiceCalls = 0;
+  const answerChoice = async (body) => {
+    choiceCalls += 1;
+    const wish = await settled(choice ?? (() => "ok"), choiceCalls);
+    if (wish === "refuse") throw new Refused("refused");
+    const offered = await offer("remove-approve", {
+      digest: await credentialDigest("remove-approve", fromB64url(body.credential)), version: 3, recipient: "" });
+    const answer = { ...offered, options: [CREDENTIAL_ID, OTHER_ID].sort() };
+    return typeof wish?.edit === "function" ? wish.edit(answer) : answer; // a test may alter the answer
   };
   const post = async (path, body) => {
     posts.push({ path, body: structuredClone(body) });
@@ -72,6 +114,8 @@ export function newDeviceService({ refuse, tamper, exclude, result, credential, 
       case "/v1/enroll/result:": return answerResult(body);
       case "/v1/enroll/credential:": return answerCredential();
       case "/v1/enroll/begin:enroll-approve": return structuredClone(approve);
+      case "/v1/enroll/begin:remove-approve": return body.credential === undefined ? answerListing() : answerChoice(body);
+      case "/v1/enroll/finish:remove-approve": return answerRemoval();
       default: throw new Error(`unexpected call ${key}`);
     }
   };
