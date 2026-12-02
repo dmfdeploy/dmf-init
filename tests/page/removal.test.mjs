@@ -183,6 +183,15 @@ test("a list of three entries that read the same shows no button and the sentenc
   noCredentialSent(run);
 });
 
+test("two labels that differ only in a run of spaces, a browser draws them the same: no button for the pair, the sentence once", async () => {
+  const date = "2026-11-05T00:00:00Z";
+  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: "Work laptop", date }, { id: OTHER_ID, label: "Work  laptop", date }] });
+  await until(() => plainTexts(run.page).includes(ALIKE), "R1's sentence");
+  assert.deepEqual(texts(run.page), []);
+  assert.deepEqual(plainTexts(run.page).filter((t) => t === ALIKE), [ALIKE]);
+  noCredentialSent(run);
+});
+
 test("one entry with no label next to labelled entries keeps its button, and no sentence shows", async () => {
   const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: null, date: "2026-02-03T04:05:06Z" }, { id: OTHER_ID, label: "Work", date: null }] });
   await until(() => texts(run.page).length === 2, "R1's entries");
