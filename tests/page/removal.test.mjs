@@ -613,6 +613,39 @@ test("a refusal at the retry shows W12 alone and keeps no response to resend", a
   assert.equal(finishes(run).length, 2);
 });
 
+// ---- an answer that the page can't read, before anything is committed ----
+
+/** A fake fetch whose answer to the call that `match` picks is `answer`; every other call goes on. */
+const answering = (match, answer) => (fetch) => async (url, init) => (match(JSON.parse(init.body)) ? answer() : fetch(url, init));
+const isListing = (body) => body.credential === undefined;
+const isChoice = (body) => body.credential !== undefined;
+const notJson = () => ({ status: 200, json: async () => JSON.parse("{\"passkeys\": ") });
+
+test("a 200 listing answer whose body isn't JSON shows W12 and no button", async () => {
+  const run = await setup({}, { wrap: answering(isListing, notJson) });
+  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  assert.deepEqual(texts(run.page), []);
+  assert.equal(run.page.clock.waiting, 0);
+});
+
+test("a 200 choice answer whose body isn't JSON shows W12 and no Remove", async () => {
+  const run = await onList({}, { wrap: answering(isChoice, notJson) });
+  run.page.press(ANNA);
+  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  assert.ok(!texts(run.page).includes("Remove"));
+  assert.deepEqual(texts(run.page), []);
+  assert.equal(run.page.clock.waiting, 0);
+  assert.equal(run.credentials.calls.get.length, 0);
+});
+
+test("an error that isn't a refusal, thrown from the listing call of a current flow, shows W12", async () => {
+  const unreadable = () => ({ get status() { throw new TypeError("no status"); } });
+  const run = await setup({}, { wrap: answering(isListing, unreadable) });
+  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  assert.deepEqual(texts(run.page), []);
+  assert.equal(run.page.clock.waiting, 0);
+});
+
 // ---- a flow that a newer link replaced ----
 
 // What a flow holds. A replaced flow holds no answer, and a late call that returns changes none of it.
