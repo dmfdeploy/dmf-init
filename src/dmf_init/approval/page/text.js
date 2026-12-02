@@ -23,6 +23,13 @@ export const TEXT = {
   enrolled: "The new passkey was added. It can approve from now on.",
   noFingerprint: "No fingerprint is shown, because this page has no result of its own to compute it "
     + "from. Cancel this enrollment and start again from the console.",
+  enrolledHere: "This passkey is enrolled. It can approve from now on.",
+  ended: "This session has ended, and this page can't tell whether the passkey was added. Look at the "
+    + "approving device, or at the installer at a first enrollment. If it says the passkey was added, you "
+    + "are done. If it says the change hasn't finished, follow its text and don't start a new session.",
+  differ: "If the 16 characters differ, cancel here and on the other device, and don't confirm there. "
+    + "Someone else may have made a passkey.",
+  waiting: "Approve on the other device. A session lasts 10 minutes.",
   warning: "Add a second passkey that lives in another account. One passkey is a single "
     + "point of loss. The count of passkeys per account is reported by you and isn't verified.",
 };
@@ -37,3 +44,7 @@ export const secondPasskeyText = (host) => `The browser didn't make a second pas
 /** N1's line under the name field. */
 export const nameLine = (host) => `If you already have a passkey for ${host} in the password manager `
   + "that the prompt offers, you can cancel the prompt.";
+
+/** N3's sentence. `first` is true at a first enrollment, where the installer shows the characters. */
+export const compareLine = (characters, first) => `Check that the ${first ? "installer" : "approving device"} `
+  + `shows these 16 characters: ${characters}.`;

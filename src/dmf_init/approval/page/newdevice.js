@@ -51,7 +51,9 @@ async function prfOutputFor(env, registered, salt) {
 /**
  * Run the new device's steps. `env` holds `post`, `credentials`, `now` and `rpId`. `code` is the
  * installer's code for a first enrollment, or empty. `label` is the name for the new passkey: a
- * name outside the rule stops the flow before `begin`. Returns the fingerprint text.
+ * name outside the rule stops the flow before `begin`. Returns `{ fingerprint, credentialId }`: the
+ * fingerprint text, and the new passkey's credential ID (base64url) for the result call. The ID
+ * stays in memory and is shown nowhere.
  */
 export async function runNewDevice(env, session, code, label) {
   const name = checkLabel(label);
@@ -75,5 +77,8 @@ export async function runNewDevice(env, session, code, label) {
     challenge: fromB64url(offer.challenge), allowed: [registered.credentialId],
   });
   await env.post(ENROLL.finish, { session, step: "bind", response: signed.response });
-  return fingerprint(registered.credentialId, registered.point, session);
+  return {
+    fingerprint: await fingerprint(registered.credentialId, registered.point, session),
+    credentialId: toB64url(registered.credentialId),
+  };
 }

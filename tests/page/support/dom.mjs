@@ -31,7 +31,40 @@ class Node {
   }
 }
 
+/**
+ * A controllable clock for the page's timers: `win.setTimeout`, `win.clearTimeout` and
+ * `win.performance.now`. `advance(ms)` runs each timer that falls due, in order, and lets the
+ * promise callbacks that a timer starts finish before the next one runs.
+ */
+export function fakeClock() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const nextDue = (limit) => [...timers].filter(([, t]) => t.at <= limit).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+  return {
+    performance: { now: () => now },
+    setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    get waiting() { return timers.size; },
+    flush,
+    async advance(ms) {
+      await flush(); // answers that are already on their way arrive before time moves
+      const target = now + ms;
+      for (let due = nextDue(target); due; due = nextDue(target)) {
+        timers.delete(due[0]);
+        now = Math.max(now, due[1].at);
+        due[1].fn();
+        await flush();
+      }
+      now = target;
+      await flush();
+    },
+  };
+}
+
 export function fakePage(hash = "") {
+  const clock = fakeClock();
   const app = new Node("div");
   const doc = { getElementById: () => app, createElement: (tag) => new Node(tag) };
   const listeners = {};
@@ -41,11 +74,11 @@ export function fakePage(hash = "") {
     addEventListener: (name, listener) => { (listeners[name] ??= []).push(listener); },
     fetch: async () => { throw new Error("no network in this test"); },
     navigator: { credentials: {} },
-    performance: { now: () => 0 },
+    performance: clock.performance, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
   };
   /** Open a link in the same tab: the fragment changes and the page isn't reloaded. */
   const follow = (fragment) => { win.location.hash = fragment; for (const l of listeners.hashchange ?? []) l(); };
   const buttons = () => app.find((n) => n.tag === "button");
   const press = (label) => buttons().find((b) => b.textContent === label).click();
-  return { app, doc, win, follow, buttons, press };
+  return { app, doc, win, follow, buttons, press, clock };
 }

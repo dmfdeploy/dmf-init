@@ -53,8 +53,8 @@ const env = {
 const done = (value) => console.log(JSON.stringify(value));
 try {
   if (config.role === "new") {
-    done({ fingerprint: await runNewDevice(env, config.session, config.code ?? "", config.label ?? "iPad, Chrome"),
-      credentialId: toB64url(credentialId) });
+    const made = await runNewDevice(env, config.session, config.code ?? "", config.label ?? "iPad, Chrome");
+    done({ fingerprint: made.fingerprint, credentialId: toB64url(credentialId) });
   } else {
     await runEnrolled(env, config.session);
     done({ finished: true, ...(config.reportSecret ? { secret: secretSeen } : {}) });
