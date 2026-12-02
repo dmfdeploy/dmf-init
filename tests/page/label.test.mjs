@@ -18,9 +18,13 @@ import { ORIGIN, RP_ID, SESSION, newDeviceService } from "./support/service.mjs"
 const CREDENTIAL = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 const LINK = "AAECAwQFBgcICQoLDA0ODw";
 /** Wait until the flow the button started has ended: the status no longer says it is waiting. */
-async function settled(page) {
-  for (let turn = 0; turn < 200 && page.app.textContent.includes("Waiting for the passkey prompt."); turn += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+async function settled(page, limitMs = 10000) {
+  const deadline = Date.now() + limitMs;
+  while (page.app.textContent.includes("Waiting for the passkey prompt.")) {
+    if (Date.now() > deadline) {
+      throw new Error(`the page flow was still waiting for the passkey prompt after ${limitMs} ms`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1));
   }
 }
 // Three IDs of different lengths, not sorted, so a reordered or cut list is visible.
