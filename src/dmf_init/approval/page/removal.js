@@ -111,27 +111,44 @@ export class Removal {
     this.s.draw(this.s.el("p", removeLine(subject)), ...warning, this.s.button("Remove", () => this.remove()), this.s.status);
   }
 
-  /** The tap on "Remove": the message check, one prompt, then the commit. */
+  /**
+   * The tap on "Remove". Part one is the check, up to the prompt: an error there, of any type, shows
+   * W18 (nothing was asked or sent). Part two is the prompt and the commit: an error there goes to
+   * `failed`, because a credential call may already have happened.
+   */
   async remove() {
     if (this.phase !== "confirm" || this.busy) return;
     this.busy = true;
     this.s.show(TEXT.removing);
+    let ask;
     try {
-      const { env, session, win } = this.s;
-      const { message, challenge, options } = this.begun;
-      await deviceCheck(message, challenge, {
-        purpose: STEP, rpId: env.rpId, session, registryVersion: message.registry_version,
-        credentialId: fromB64url(this.chosen.id), recipient: "",
-      });
-      const taken = await assertion({
-        credentials: env.credentials, now: env.now, rpId: env.rpId, salt: await prfSalt(),
-        challenge: fromB64url(challenge), allowed: options.map(fromB64url),
-      });
+      ask = await this.check();
+    } catch {
+      if (this.replaced() || this.phase !== "confirm") return;
+      this.stop(TEXT.removeNotDone); // W18
+      return;
+    }
+    try {
+      const taken = await assertion(ask);
       this.response = taken.response;
       await this.finish();
     } catch (error) {
       this.failed(error, "confirm");
     }
+  }
+
+  /** Part one of `remove`: the message check, then the arguments of the one prompt. No credential call. */
+  async check() {
+    const { env, session } = this.s;
+    const { message, challenge, options } = this.begun;
+    await deviceCheck(message, challenge, {
+      purpose: STEP, rpId: env.rpId, session, registryVersion: message.registry_version,
+      credentialId: fromB64url(this.chosen.id), recipient: "",
+    });
+    return {
+      credentials: env.credentials, now: env.now, rpId: env.rpId, salt: await prfSalt(),
+      challenge: fromB64url(challenge), allowed: options.map(fromB64url),
+    };
   }
 
   /** "Try again" after `unknown`: one call with the kept response, and no second prompt. */
@@ -182,10 +199,8 @@ export class Removal {
     // W12. Before `finish`, nothing is committed, so in `loading` and `choosing` every error from a
     // current flow ends here, a refusal or not (a body that isn't JSON, for one).
     if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(TEXT.removeRefused); return; }
-    // W18: the page's own check failed (a plain `Error`, not a `PageError`). Nothing was asked or sent.
-    if (error?.constructor === Error) { this.stop(TEXT.removeNotDone); return; }
     this.busy = false;
-    // R2 stays, and "Remove" works again.
+    // R2 stays, and "Remove" works again. W18 is never shown here: `remove` shows it for its check alone.
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
     else this.s.show(key === "attachment" ? TEXT.attachment : "");

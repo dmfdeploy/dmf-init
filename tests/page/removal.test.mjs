@@ -466,6 +466,28 @@ test("a plain error before the prompt, from a credential ID that isn't base64url
   assert.deepEqual(texts(run.page), []);
 });
 
+test("a plain error while the page reads a result that the stand-in's prompt returned does not show W18: R2 stays and Remove works again", async () => {
+  const run = await onR2();
+  const real = run.page.win.navigator.credentials.get;
+  let unreadable = true;
+  run.page.win.navigator.credentials.get = async (options) => {
+    const result = await real(options);
+    if (!unreadable) return result;
+    unreadable = false;
+    return new Proxy(result, { get: (target, name) => (name === "getClientExtensionResults" ? () => { throw new Error("unreadable"); } : target[name]) });
+  };
+  run.page.press("Remove");
+  await until(() => run.ran.failed > 0, "the failure");
+  assert.equal(run.credentials.calls.get.length, 1);
+  assert.notEqual(run.page.app.textContent, W18);
+  assert.ok(texts(run.page).includes("Remove"));
+  assert.equal(finishes(run).length, 0);
+  run.page.press("Remove");
+  await until(() => run.page.app.textContent === REMOVED, "the result");
+  assert.equal(run.credentials.calls.get.length, 2);
+  assert.equal(finishes(run).length, 1);
+});
+
 // ---- R2's second-passkey warning (case 78) ----
 
 test("a list of two entries shows the warning once under R2's sentence, before Remove", async () => {
