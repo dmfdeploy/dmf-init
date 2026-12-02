@@ -26,6 +26,10 @@ async function checkRegisterOffer(offer, env, session) {
   encode(message);
 }
 
+/** True only for the service's whole `in-use` answer: the one key `label`, with the word `in-use`. */
+const isInUse = (answer) => answer !== null && typeof answer === "object"
+  && Object.keys(answer).length === 1 && answer.label === "in-use";
+
 /** The excluded list of a register answer as bytes, or undefined when the answer has none. */
 function excludedList(begun) {
   if (!("exclude" in begun)) return undefined;
@@ -51,14 +55,15 @@ async function prfOutputFor(env, registered, salt) {
 /**
  * Run the new device's steps. `env` holds `post`, `credentials`, `now` and `rpId`. `code` is the
  * installer's code for a first enrollment, or empty. `label` is the name for the new passkey: a
- * name outside the rule stops the flow before `begin`. Returns `{ fingerprint, credentialId }`: the
+ * name outside the rule stops the flow before `begin`, and a name in use stops it after `begin`. Returns `{ fingerprint, credentialId }`: the
  * fingerprint text, and the new passkey's credential ID (base64url) for the result call. The ID
  * stays in memory and is shown nowhere.
  */
 export async function runNewDevice(env, session, code, label) {
   const name = checkLabel(label);
   const salt = await prfSalt();
-  const begun = await env.post(ENROLL.begin, { session, step: "register", ...(code ? { code } : {}) });
+  const begun = await env.post(ENROLL.begin, { session, step: "register", label: name, ...(code ? { code } : {}) });
+  if (isInUse(begun)) throw new PageError("labelInUse"); // no passkey is made for a name in use (decision 147)
   await checkRegisterOffer(begun, env, session);
   const exclude = excludedList(begun);
   const registered = await register({

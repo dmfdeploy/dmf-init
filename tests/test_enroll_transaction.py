@@ -11,9 +11,10 @@ import os
 import threading
 
 import pytest
-from approval_service_support import CREDENTIAL, REFUSAL, ok
+from approval_service_support import REFUSAL, ok
 from approval_state_support import WHO, Crash
 from enroll_support import (
+    APPROVER,
     SECOND_ID,
     Enroller,
     RaisingOwner,
@@ -200,7 +201,7 @@ def test_two_simultaneous_enrollments_commit_one_and_refuse_the_other(tmp_path):
     h = Enroller(tmp_path)
     first, one = approving(h)
     second, two = approving(h, SECOND_ID)
-    existing = dict(CREDENTIAL)  # the fixture's whole record, copy included, before the race
+    existing = dict(APPROVER)  # the fixture's whole record, copy included, before the race
     assert h.registry()["credentials"] == [existing]
     results = together(lambda: h.post("/v1/enroll/finish", one),
                        lambda: h.post("/v1/enroll/finish", two))

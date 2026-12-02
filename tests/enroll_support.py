@@ -40,6 +40,11 @@ SECOND_ID = bytes(range(0x90, 0xA0))
 THIRD_ID = bytes(range(0xA0, 0xB0))
 # G3's copy vector: version byte, `enc`, ciphertext and tag. 74 bytes.
 LABEL = "Anna's iPad"
+# The enrolled approver and every other fixture entry carry a label and a date, as the service
+# writes them.
+APPROVER_LABEL, APPROVER_DATE = "Approver", "2020-01-01T00:00:00Z"
+APPROVER = CREDENTIAL | {"label": APPROVER_LABEL, "date": APPROVER_DATE}
+NAMED_BY_RAW_ID = object()  # `register` names a new passkey by its ID unless the test sends a label
 COPY = b64url(bytes.fromhex(
     "01675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f"
     "a91ae49d1fe676aba0a2cd6f981e29e1462c20cab01323ca5ddcf6790d75efb4"
@@ -64,7 +69,7 @@ def shown(raw_id: bytes, session: str, point: bytes = POINT) -> str:
 
 def credential_record(raw_id: bytes, copy: str = "copy-of-another") -> dict:
     return {"id": b64url(raw_id), "public_key": CREDENTIAL["public_key"], "counter": 0,
-            "copy": copy}
+            "copy": copy, "label": f"Passkey {raw_id[0]:x}", "date": APPROVER_DATE}
 
 
 class RaisingOwner(FakeOwner):
@@ -107,6 +112,7 @@ class Enroller(Harness):
 
     def __init__(self, tmp_path, *, owner: FakeOwner | None = None, **options) -> None:
         self._given_owner = owner
+        options.setdefault("credential", APPROVER)
         super().__init__(tmp_path, **options)
 
     def make_owner(self) -> FakeOwner:
@@ -146,9 +152,12 @@ class Enroller(Harness):
     # ---- the page's steps ----
 
     def offer(self, session: str, step: str, source: str = ADMIN, **extra) -> dict:
-        return ok(self.post(ENROLL_BEGIN, {"session": session, "step": step, **extra}, source))
+        return ok(self.offer_raw(session, step, source, **extra))
 
     def offer_raw(self, session: str, step: str, source: str = ADMIN, **extra) -> bytes:
+        """A `begin`. The register step carries `LABEL` unless the test sends another."""
+        if step == "register":
+            extra.setdefault("label", LABEL)
         return self.post(ENROLL_BEGIN, {"session": session, "step": step, **extra}, source)
 
     def finish_raw(self, session: str, step: str, response: dict, source: str = ADMIN,
@@ -156,9 +165,11 @@ class Enroller(Harness):
         body = {"session": session, "step": step, "response": response, **extra}
         return self.post(ENROLL_FINISH, body, source)
 
-    def register(self, session: str, raw_id: bytes = CRED_ID, label: object = LABEL,
+    def register(self, session: str, raw_id: bytes = CRED_ID, label: object = NAMED_BY_RAW_ID,
                  **extra) -> bytes:
-        begun = self.offer(session, "register", **extra)
+        if label is NAMED_BY_RAW_ID:  # two passkeys of one test never share a name
+            label = LABEL if raw_id == CRED_ID else f"Passkey {raw_id[0]:x}"
+        begun = self.offer(session, "register", label=label, **extra)
         return self.finish_raw(session, "register", registration_for(begun, raw_id),
                                label=label)
 

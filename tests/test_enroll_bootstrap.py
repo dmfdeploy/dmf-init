@@ -127,7 +127,7 @@ def test_ten_wrong_codes_burn_the_record(h, sources):  # case 29
 
 def test_a_code_that_cannot_be_encoded_still_counts_as_wrong(h):  # case 29
     session, code = started(h)
-    sent = json.dumps({"session": session, "step": "register"})[:-1]
+    sent = json.dumps({"session": session, "step": "register", "label": LABEL})[:-1]
     body = (sent + ', "code": "\\ud800"}').encode()  # a JSON escape for a lone surrogate
     assert h.call("POST", ENROLL_BEGIN, body) == REFUSAL
     assert h.table().record(session).wrong_codes == 1

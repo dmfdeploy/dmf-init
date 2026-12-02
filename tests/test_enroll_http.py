@@ -17,6 +17,7 @@ from enroll_support import (
     ENROLL_BEGIN,
     ENROLL_CREDENTIAL,
     ENROLL_FINISH,
+    LABEL,
     PK_TEXT,
     Enroller,
     RaisingOwner,
@@ -100,7 +101,7 @@ def test_an_expired_session_is_the_same_refusal(h):
 def test_a_body_over_16_kib_is_refused_before_any_parse_and_exactly_16_kib_is_not(h):
     session = h.later()
     before = h.counter().total
-    body = json.dumps({"session": session, "step": "register"}).encode()
+    body = json.dumps({"session": session, "step": "register", "label": LABEL}).encode()
     exact = body + b" " * (16 * 1024 - len(body))
     assert ok(h.call("POST", ENROLL_BEGIN, exact))["message"]["purpose"] == "register"
     over = exact + b" "

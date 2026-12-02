@@ -34,12 +34,14 @@ def test_every_proposed_label_passes_check_label():
     node = shutil.which("node")
     assert node, "Node 22.12 or later is required to run the page's tests"
     script = (f"import {{ proposeLabel }} from {json.dumps((PAGE / 'label.js').as_uri())};"
-              "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(proposeLabel)));")
+              "const now = new Date(2026, 8, 29, 23, 59);"  # the widest day and time
+              "const agents = JSON.parse(process.argv[1]);"
+              "console.log(JSON.stringify(agents.map((agent) => proposeLabel(agent, now))));")
     out = subprocess.run([node, "--input-type=module", "-e", script, json.dumps(AGENTS)],
                          capture_output=True, text=True, check=True).stdout
     proposals = json.loads(out)
     assert len(proposals) == len(AGENTS)
-    assert "This device" in proposals and len(set(proposals)) > 5
+    assert "This device, 29 Sep 23.59" in proposals and len(set(proposals)) > 5
     for label in proposals:
         assert check_label(label) == label
 

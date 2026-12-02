@@ -6,6 +6,8 @@
 // function that returns a promise of one of those (an answer held until a test lets it go).
 // Without it, the answer is "not-yet". `credential(call, posts)` answers each `credential` call the same
 // way: "refuse", an evidence object, or a function that returns a promise of one of those.
+// `register(body, answer)` returns the answer that a register `begin` gets, given its request body and
+// the ordinary offer (`{ label: "in-use" }` stands for the service's answer to a name in use).
 // `approve` is the answer of `begin` for `enroll-approve`.
 // A removal session: `list(call, posts)` answers the listing (an array of passkeys, "refuse", `{ raw }`
 // or a function that returns a promise of one), and a second listing is refused as the service does.
@@ -39,7 +41,7 @@ export const PASSKEYS = [
   { id: OTHER_ID, label: "Work laptop", date: "2026-11-20T18:05:00Z" },
 ];
 
-export function newDeviceService({ refuse, tamper, exclude, result, credential, approve, list, choice, removal } = {}) {
+export function newDeviceService({ refuse, tamper, exclude, register, result, credential, approve, list, choice, removal } = {}) {
   const posts = [];
   let credentialCalls = 0;
   let credentialId;
@@ -98,7 +100,8 @@ export function newDeviceService({ refuse, tamper, exclude, result, credential, 
     switch (key) {
       case "/v1/enroll/begin:register": {
         const answer = await offer("register", { digest: await registerDigest(), version: 3 });
-        return exclude === undefined ? answer : { ...answer, exclude }; // a later enrollment lists IDs
+        const offered = exclude === undefined ? answer : { ...answer, exclude }; // a later enrollment lists IDs
+        return register ? register(structuredClone(body), offered) : offered;
       }
       case "/v1/enroll/finish:register":
         credentialId = fromB64url(body.response.raw_id);

@@ -11,6 +11,8 @@ import pytest
 from approval_service_support import NOW, REFUSAL, ok
 from approval_state_support import WHO
 from enroll_support import (
+    APPROVER_DATE,
+    APPROVER_LABEL,
     COPY,
     LABEL,
     SECOND_ID,
@@ -81,7 +83,7 @@ def test_a_refused_label_stores_nothing_and_the_session_stays_open(h, bad):  # c
     assert ok(h.finish_raw(session, "register", sent, label="Kept")) == {"result": "registered"}
     h.bind(session)
     assert ok(h.post(FINISH, h.second_request(session)))["result"] == "done"
-    assert [c.get("label") for c in h.registry()["credentials"]] == [None, "Kept"]
+    assert [c["label"] for c in h.registry()["credentials"]] == [APPROVER_LABEL, "Kept"]
 
 
 def test_a_register_finish_without_a_label_is_refused(h):  # case 54
@@ -255,7 +257,7 @@ def test_the_removal_list_shows_the_label_and_date_in_the_registry(tmp_path):  #
     session, request = enrolled(h)
     assert ok(h.post(FINISH, request))["result"] == "done"
     listed = h.listed(h.later("remove"))["passkeys"]
-    assert listed == [{"id": A, "label": None, "date": None},
+    assert listed == [{"id": A, "label": APPROVER_LABEL, "date": APPROVER_DATE},
                       {"id": NEW, "label": LABEL, "date": BUILT}]
     h.close()
 

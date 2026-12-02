@@ -12,6 +12,7 @@ import pytest
 from approval_service_support import CREDENTIAL, REFUSAL, ok
 from approval_state_support import WHO
 from enroll_support import (
+    APPROVER,
     COPY,
     SECOND_ID,
     THIRD_ID,
@@ -113,7 +114,7 @@ def test_a_registry_change_between_the_requests_refuses_the_second(h):  # row 7 
 
 
 def test_an_approver_without_a_stored_copy_ends_the_session(tmp_path):  # row 15
-    h = Enroller(tmp_path, credential={**CREDENTIAL, "copy": ""})
+    h = Enroller(tmp_path, credential={**APPROVER, "copy": ""})
     try:
         session = h.later()
         h.bound(session)

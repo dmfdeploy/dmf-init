@@ -15,6 +15,8 @@ export const TEXT = {
     + "Try another device or browser.",
   label: "The name can have 1 to 40 characters: letters A to Z, digits, spaces and , ' . -, starting "
     + "with a letter or digit. Change the name and try again.",
+  labelInUse: "A passkey with this name is already enrolled. Capital letters and extra spaces don't make a name different. "
+    + "Choose another name and try again.",
   declined: "The enrollment was cancelled. Nothing was changed.",
   mismatch: "The values from the service don't match what this page expects. Nothing was signed and "
     + "no copy was made. Cancel this enrollment and start again from the console.",

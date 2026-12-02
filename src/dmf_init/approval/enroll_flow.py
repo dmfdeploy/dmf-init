@@ -53,6 +53,7 @@ from .enrollment import (
     check_label,
     check_secret,
     claimed_group,
+    label_in_use,
     only,
     parse_registration,
     passkey_list,
@@ -191,12 +192,18 @@ class EnrollFlow(FlowCore):
     # ---- the steps ----
 
     def _begin_register(self, session_id, enr, live, request) -> dict[str, Any]:
-        only(request, BASE, {"code"} if enr.kind == "bootstrap" else set())
+        only(request, BASE | {"label"}, {"code"} if enr.kind == "bootstrap" else set())
         if enr.stage != "new":  # the code admits one registration, and later calls are refused
             raise FlowRefused("state")
         if enr.kind == "bootstrap":
             self._check_code(session_id, enr, request.get("code"))
-        registry, _ = registry_view(self._state.registry())
+        label = check_label(request["label"])
+        stored = self._state.registry()
+        registry, _ = registry_view(stored)
+        if label_in_use(label, stored["credentials"]):
+            # Decision 147 item 2: the last check, before the message is built, so the session
+            # stays as it was. The answer counts as no failure. A counted one would go here.
+            return {"label": "in-use"}
         if enr.fields:  # every device that holds the code signs the one message
             answer = self._messages.again(enr)
         else:
@@ -214,8 +221,11 @@ class EnrollFlow(FlowCore):
         only(request, BASE | {"response", "label"})
         self._expect(enr, "new", "register")
         label = check_label(request["label"])
+        stored = self._state.registry()
+        if label_in_use(label, stored["credentials"]):
+            raise FlowRefused("label")
         response = parse_registration(request["response"])
-        registry, _ = registry_view(self._state.registry())
+        registry, _ = registry_view(stored)
         try:
             pending = verify_registration(self._messages.ceremony(enr, "open", registry), response)
         except Refusal as refusal:

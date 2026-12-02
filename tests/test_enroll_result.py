@@ -12,6 +12,7 @@ import pytest
 from approval_service_support import ADMIN, CREDENTIAL, NOW, REFUSAL, Harness, ok
 from approval_state_support import WHO, Clock
 from enroll_support import (
+    APPROVER,
     COPY,
     SECOND_ID,
     THIRD_ID,
@@ -309,7 +310,7 @@ def test_a_removal_that_has_committed_is_not_retained_and_its_result_call_gets_t
 def test_a_session_ended_by_a_valid_assertion_of_a_credential_with_no_copy_is_never_retained(
     tmp_path,
 ):  # case 68, C4 (case 7)
-    bare = {k: v for k, v in CREDENTIAL.items() if k != "copy"}
+    bare = {k: v for k, v in APPROVER.items() if k != "copy"}
     h = Enroller(tmp_path, credential=bare)
     try:
         session = h.later()
