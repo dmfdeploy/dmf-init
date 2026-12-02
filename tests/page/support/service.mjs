@@ -6,6 +6,7 @@
 // function that returns a promise of one of those (an answer held until a test lets it go).
 // Without it, the answer is "not-yet". `credential(call, posts)` answers each `credential` call the same
 // way: "refuse", an evidence object, or a function that returns a promise of one of those.
+// `approve` is the answer of `begin` for `enroll-approve`.
 
 import { Refused } from "../../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url } from "../../../src/dmf_init/approval/page/bytes.js";
@@ -28,7 +29,7 @@ export async function offer(purpose, details) {
   return { message: fields, challenge: toB64url(await challengeOf(fields)) };
 }
 
-export function newDeviceService({ refuse, tamper, exclude, result, credential } = {}) {
+export function newDeviceService({ refuse, tamper, exclude, result, credential, approve } = {}) {
   const posts = [];
   let credentialCalls = 0;
   let credentialId;
@@ -70,6 +71,7 @@ export function newDeviceService({ refuse, tamper, exclude, result, credential }
       case "/v1/enroll/finish:bind": return { result: "bound" };
       case "/v1/enroll/result:": return answerResult(body);
       case "/v1/enroll/credential:": return answerCredential();
+      case "/v1/enroll/begin:enroll-approve": return structuredClone(approve);
       default: throw new Error(`unexpected call ${key}`);
     }
   };

@@ -2,7 +2,7 @@
 // role, and shows each outcome. It keeps nothing in storage, a cookie or the address bar. The
 // link's fragment is `#<session ID>` or `#<session ID>.<name>`. The page puts no fragment in
 // any request, and removes it from the address bar as soon as it has read it. No call carries
-// the name. The code goes in one field and only in the body of one call.
+// the name. The code goes in one field and only in the body of the register `begin` request.
 //
 // Roles: set up the first passkey or add a passkey on this device (the installer's code or not),
 // and approve a new passkey from an enrolled device. A removal view isn't built: the service's

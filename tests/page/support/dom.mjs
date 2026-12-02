@@ -47,6 +47,8 @@ export function fakeClock() {
     setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
     get waiting() { return timers.size; },
+    /** The time left on each pending timer, in milliseconds. */
+    get delays() { return [...timers.values()].map((t) => t.at - now); },
     flush,
     async advance(ms) {
       await flush(); // answers that are already on their way arrive before time moves
