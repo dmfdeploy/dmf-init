@@ -56,8 +56,10 @@ export class Removal {
     if (entries.length === 1) { this.stop(TEXT.removeLast); return; } // W13: the page offers no entry
     this.phase = "list";
     this.s.status.textContent = "";
+    // The service's enrollment stores a label and a date for every passkey it adds, so an entry
+    // without them comes only from a registry written another way.
     const buttons = entries.map((entry) => this.s.button(
-      [entry.label, entry.date].filter(Boolean).join(", "), () => this.choose(entry)));
+      [entry.label || "No label", entry.date].filter(Boolean).join(", "), () => this.choose(entry)));
     this.s.draw(this.s.el("p", TEXT.removeList), ...buttons, this.s.status);
   }
 
@@ -93,7 +95,7 @@ export class Removal {
     this.s.win.clearTimeout(this.clock);
     this.phase = "confirm";
     const { label, date } = this.chosen;
-    const subject = [label || "this passkey", date && `added ${date}`].filter(Boolean).join(", ");
+    const subject = [label || "the passkey with no label", date && `added ${date}`].filter(Boolean).join(", ");
     this.s.status.textContent = "";
     this.s.draw(this.s.el("p", removeLine(subject)), this.s.button("Remove", () => this.remove()), this.s.status);
   }

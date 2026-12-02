@@ -74,7 +74,7 @@ export const compareLine = (characters, first) => `Check that the ${first ? "ins
 export const noPasskeyText = (host) => "No passkey was used. If you cancelled, try again. If this device has no "
   + `passkey for ${host}, use a device that has one, so that you don't enroll again by mistake.`;
 
-/** R2's sentence. `subject` names the chosen entry: its label and date, or "this passkey" when it has neither. */
+/** R2's sentence. `subject` names the chosen entry: its label and date, or "the passkey with no label" (and its date, if any) when it has no label. */
 export const removeLine = (subject) => `Remove ${subject}? If you remove it, it can no longer approve anything. `
   + "If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't "
   + "change them. The next prompt asks for your screen lock.";
