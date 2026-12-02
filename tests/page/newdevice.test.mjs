@@ -88,7 +88,7 @@ test("a result without platform, or with no attachment, is discarded and finish 
   }
 });
 
-test("an algorithm other than ES256 and a device without PRF get a clear refusal at enrollment", async () => {
+test("a result with an algorithm other than ES256 or with no PRF feature gets a plain message at enrollment", async () => {
   const wrong = await setup({ algorithm: -257 });
   await assert.rejects(wrong.run(), (error) => error.key === "algorithm");
   const noPrf = await setup({ registrationPrf: "none" });
@@ -96,7 +96,7 @@ test("an algorithm other than ES256 and a device without PRF get a clear refusal
   assert.deepEqual(kinds(noPrf.posts), ["begin:register"]);
 });
 
-test("a call that fails without a prompt shows one plain message, never a bare error name", async () => {
+test("a fast NotAllowedError shows W8's words, never a bare error name", async () => {
   const quick = Object.assign(new Error("x"), { name: "NotAllowedError" });
   assert.equal(describeFailure(quick, 20), "noPrompt");
   assert.equal(describeFailure(quick, 30000), "cancelled");
