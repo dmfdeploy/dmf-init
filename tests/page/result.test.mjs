@@ -154,7 +154,7 @@ test("a replaced session makes no call, reports nothing and leaves no timer to f
 });
 
 // A call in flight when the page's clock passes the session's end, and an answer that arrives before
-// the expiry timer runs. The clock moves with no timer firing, as a busy page or a slept tab would.
+// the expiry timer runs. The test moves the clock past the session's end before any timer runs.
 function lateAnswer(answerFor) {
   let now = 0;
   const clock = fakeClock();
