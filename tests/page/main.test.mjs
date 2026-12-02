@@ -13,6 +13,7 @@ import { mount, readLink } from "../../src/dmf_init/approval/page/main.js";
 import { RESULT_ASK, SESSION_MS, WAIT_HINT_MS } from "../../src/dmf_init/approval/page/result.js";
 import { Screens } from "../../src/dmf_init/approval/page/screens.js";
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
+import { fromHex, toB64url } from "../../src/dmf_init/approval/page/bytes.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, newDeviceService, serveFetch } from "./support/service.mjs";
@@ -776,7 +777,8 @@ test("a first enrollment whose create call fails once sends the code in both reg
 
 // ---- A1: the first credential call repeats until the details arrive ----
 
-const evidence = JSON.parse(readFileSync(process.env.DMF_SERVICE_FIXTURE)).evidence.ok;
+const fixture = JSON.parse(readFileSync(process.env.DMF_SERVICE_FIXTURE));
+const evidence = fixture.evidence.ok;
 const WAIT_DETAILS = "Waiting for the new passkey's details. They appear after the new device finishes its steps. "
   + "Keep this page open.";
 const STILL_WAITING = "Still waiting. The new device may not be finished, this link may be meant for a different step, "
@@ -786,13 +788,17 @@ const OTHER_ENDED = "This page's 10 minutes for this session have passed. A chan
   + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.";
 
 /** The approving page at `fragment`, with the real approving flow and a scripted service. */
-function approving(credential, fragment = `#${FIRST}.approve`) {
+function approving(credential, fragment = `#${FIRST}.approve`, { approve, refuse, credentials } = {}) {
   const page = fakePage(fragment);
-  const stand = newDeviceService({ credential });
+  const stand = newDeviceService({ credential, approve, refuse });
   page.win.fetch = serveFetch(stand);
+  // The fake credentials count every call, so a test can show that a replaced session makes none.
+  const used = credentials ?? fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id,
+    credentialId: CREDENTIAL_ID_BYTES, key: { privateKey: null }, assertionPrf: true });
+  page.win.navigator.credentials = used;
   mount(page.doc, page.win, { runEnrolled: realRunEnrolled });
   const asked = () => stand.posts.filter((p) => p.path === "/v1/enroll/credential");
-  return { page, stand, asked };
+  return { page, stand, asked, credentials: used };
 }
 const shown = (page) => page.app.textContent;
 
@@ -854,42 +860,67 @@ test("A1 has one credential call in flight at a time", async () => {
   assert.equal(asked().length, 2);
 });
 
-test("a later call of the approving flow keeps the merged behavior: a refusal shows the link text and is not repeated", async () => {
-  const page = fakePage(`#${FIRST}.approve`);
-  const stand = newDeviceService({ credential: () => "refuse" });
-  page.win.fetch = serveFetch(stand);
-  mount(page.doc, page.win, { runEnrolled: async (env, session) => {
-    await env.post("/v1/enroll/credential", { session }); // a call after the first goes through `post`
-    return { groups: [] };
-  } });
-  await until(() => shown(page).includes(TEXT.link), "the link text");
-  await page.clock.advance(SESSION_MS);
-  assert.equal(stand.posts.length, 1);
-  assert.equal(shown(page), TEXT.link);
-});
 
-test("a newer link while A1's call is held draws nothing and makes no further request", async () => {
+/** Wait until `condition()` holds, with a short limit: A1's states settle at once or not at all. */
+const soon = (condition, what) => until(condition, what, 2000);
+const APPROVER_ID = Uint8Array.from({ length: 16 }, (_, i) => 0x80 + i);
+
+test("a newer link during a held first call that then succeeds sends nothing more, makes no credential call and draws nothing", async () => {
   const wait = held();
-  const { page, stand, asked } = approving((n) => (n === 1 ? () => wait.promise : evidence));
-  await until(() => asked().length === 1, "the held call");
+  const { page, stand, asked, credentials } = approving((n) => (n === 1 ? () => wait.promise : evidence));
+  await soon(() => asked().length === 1 && shown(page) === WAIT_DETAILS, "A1 waiting on its held first call");
   page.follow(`#${SECOND}`);
   const screen = shown(page);
-  wait.resolve("refuse");
+  assert.ok(startScreen(page));
+  wait.resolve(evidence);
   await page.clock.advance(SESSION_MS * 2);
+  assert.equal(stand.posts.length, 1);
+  assert.equal(asked().length, 1);
+  assert.equal(credentials.calls.get.length + credentials.calls.create.length, 0);
   assert.equal(shown(page), screen);
   assert.ok(startScreen(page));
-  assert.equal(stand.posts.length, 1);
+  assert.equal(confirming(page), false);
 });
 
-test("a newer link while A1 waits between two calls leaves no request, no credential call and no screen", async () => {
-  const { page, stand, asked } = approving(() => "refuse");
-  await until(() => asked().length === 1, "the first call");
-  await page.clock.advance(1);
+test("a newer link between two calls of A1 makes no further credential call, no credential API call and no screen", async () => {
+  const { page, stand, asked, credentials } = approving(() => "refuse");
+  await soon(() => asked().length === 1 && page.clock.delays.includes(RESULT_ASK.everyMs),
+    "the first refusal settled and the retry scheduled");
+  assert.equal(shown(page), WAIT_DETAILS);
   page.follow(`#${SECOND}`);
   const screen = shown(page);
-  const calls = stand.posts.length;
+  assert.ok(startScreen(page));
+  await page.clock.advance(RESULT_ASK.everyMs * 5);
   await page.clock.advance(SESSION_MS * 2);
-  assert.equal(stand.posts.length, calls);
+  assert.equal(asked().length, 1);
+  assert.equal(stand.posts.length, 1);
+  assert.equal(credentials.calls.get.length + credentials.calls.create.length, 0);
   assert.equal(shown(page), screen);
   assert.ok(startScreen(page));
 });
+
+for (const refusedKey of ["/v1/enroll/begin:enroll-approve", "/v1/enroll/finish:enroll-approve"]) {
+  test(`a later call of the real approving flow keeps its refusal: ${refusedKey} shows the link text and is not repeated`, async () => {
+    const begun = {
+      message: fixture.messages["enroll-approve"].fields,
+      challenge: toB64url(fromHex(fixture.messages["enroll-approve"].challenge)),
+      options: [toB64url(APPROVER_ID)], groups: [],
+    };
+    const credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER_ID,
+      key: await makeKey(), assertionPrf: true });
+    const { page, stand, asked } = approving((n) => (n < 2 ? "refuse" : evidence), `#${FIRST}.approve`, {
+      approve: begun, refuse: (key) => key === refusedKey, credentials,
+    });
+    await soon(() => asked().length === 1 && shown(page) === WAIT_DETAILS, "A1 waiting after one refusal");
+    await page.clock.advance(RESULT_ASK.everyMs);
+    await soon(() => confirming(page), "the comparison");
+    page.press("They match");
+    await soon(() => shown(page).includes(TEXT.link), "the link text after the refused later call");
+    const calls = stand.posts.length;
+    await page.clock.advance(SESSION_MS * 2);
+    assert.equal(stand.posts.length, calls);
+    assert.equal(stand.posts.filter((p) => `${p.path}:${p.body.step ?? ""}` === refusedKey).length, 1);
+    assert.ok(shown(page).includes(TEXT.link));
+    assert.equal(shown(page).includes("Waiting for"), false);
+  });
+}
