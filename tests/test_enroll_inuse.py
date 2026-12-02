@@ -129,6 +129,30 @@ def test_a_register_finish_with_a_label_in_use_is_refused_and_stores_nothing(h, 
         "result": "registered"}
 
 
+def unlabeled(raw_id: bytes) -> dict:
+    """A registry entry that no path writes (decision 147): it has no `label`."""
+    return {k: v for k, v in credential_record(raw_id).items() if k != "label"}
+
+
+def test_a_registry_entry_without_a_label_gets_the_uniform_refusal_at_the_register_begin_and_finish(
+        tmp_path):
+    h = Enroller(tmp_path)
+    try:
+        # The finish: the session begins on a clean registry, then the entry appears.
+        session = h.later()
+        begun = h.offer(session, "register", label="Free name")
+        h.service.state.enroll(1, unlabeled(SECOND_ID), WHO)
+        before = json.dumps(h.registry())
+        response = registration_for(begun)
+        assert h.finish_raw(session, "register", response, label="Free name") == REFUSAL
+        assert json.dumps(h.registry()) == before
+        # The begin: a later session on the registry that now holds the entry.
+        assert h.offer_raw(h.later(), "register", label="Free name") == REFUSAL
+        assert json.dumps(h.registry()) == before
+    finally:
+        h.close()
+
+
 # ---- two writers ----
 
 def test_two_enrollments_from_one_version_with_one_label_commit_one(tmp_path):  # case 24, case 82
