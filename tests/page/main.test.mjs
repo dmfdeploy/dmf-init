@@ -145,3 +145,27 @@ test("a flow that no newer link replaced still runs to the end", async () => {
   assert.deepEqual(sent, ["/finish"]);
   assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
 });
+
+test("a click on They match after a newer link replaced the session rejects and sends nothing", async () => {
+  const page = fakePage(`#${FIRST}`);
+  const sent = withNetwork(page);
+  let outcome = "pending";
+  mount(page.doc, page.win, { runEnrolled: async (env) => {
+    try {
+      outcome = await env.confirm("P24O MYH5 FW4E RT4P");
+    } catch {
+      outcome = "rejected";
+      throw new Error("stopped");
+    }
+    await env.post("/finish", {});
+    return { groups: [] };
+  } });
+  page.press(APPROVE);
+  await settle();
+  const yes = page.buttons().find((b) => b.textContent === "They match");
+  page.follow(`#${SECOND}`);
+  yes.click();
+  await settle();
+  assert.equal(outcome, "rejected");
+  assert.deepEqual(sent, []);
+});

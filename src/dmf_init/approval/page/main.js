@@ -91,12 +91,15 @@ export function start(doc, win, session, flows = { runNewDevice, runEnrolled }, 
     finish(null, element(doc, "p", text, { id: "fingerprint" }));
   }));
   approve.addEventListener("click", () => run(async () => {
-    env.confirm = (text) => new Promise((resolve) => {
+    env.confirm = (text) => new Promise((resolve, reject) => {
+      live();
       const yes = element(doc, "button", "They match");
       const no = element(doc, "button", "They differ, cancel");
-      if (isCurrent()) root.append(element(doc, "p", text, { id: "fingerprint" }), yes, no);
-      yes.addEventListener("click", () => resolve(true));
-      no.addEventListener("click", () => resolve(false));
+      root.append(element(doc, "p", text, { id: "fingerprint" }), yes, no);
+      // A click on a button of a replaced session ends the flow instead of answering it.
+      const answer = (value) => () => (isCurrent() ? resolve(value) : reject(replaced()));
+      yes.addEventListener("click", answer(true));
+      no.addEventListener("click", answer(false));
     });
     const { groups } = await flows.runEnrolled(env, session);
     show(TEXT.enrolled);
