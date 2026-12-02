@@ -181,15 +181,19 @@ test("an assertion with no PRF output ends the flow (case 35 on the enrolled sid
   await refused(run(), "missingOutput");
 });
 
+const A3_WARNING = "Add a passkey that lives in another account. Keep at least two passkeys, so a lost device "
+  + "or account doesn't lock you out. The count of passkeys per account is reported by you and isn't verified.";
+
 test("the warning shows unless two explicitly claimed groups exist, with an icon and a word (case 42)", () => {
   for (const groups of [null, [], ["a"], ["a", "a"]]) {
     const warning = secondPasskeyWarning(groups);
     assert.equal(warning.word, "Recommended");
-    assert.ok(warning.icon.length > 0 && /second passkey/.test(warning.text));
+    assert.ok(warning.icon.length > 0);
+    assert.equal(warning.text, A3_WARNING);
   }
   assert.equal(secondPasskeyWarning(["a", "b"]), null);
   assert.equal(secondPasskeyWarning(["a", "b", "c"]), null);
-  assert.match(TEXT.warning, /isn't verified/);
+  assert.equal(TEXT.warning, A3_WARNING);
 });
 
 function fromHexOf(b64) {
