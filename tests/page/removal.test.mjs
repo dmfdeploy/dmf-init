@@ -10,7 +10,7 @@ import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, ORIGIN, OTHER_ID, PASSKEYS, RP_ID, SESSION, newDeviceService, serveFetch } from "./support/service.mjs";
-import { fromB64url } from "../../src/dmf_init/approval/page/bytes.js";
+import { fromB64url, toB64url } from "../../src/dmf_init/approval/page/bytes.js";
 import { until } from "./support/wait.mjs";
 
 const SECOND = "EBESExQVFhcYGRobHB0eHw";
@@ -20,6 +20,9 @@ const LIST_LINE = "These passkeys are enrolled. Choose the one to remove.";
 const R2_LINE = "Remove Anna's iPad, added 12 Nov 2026? If you remove it, it can no longer approve anything. "
   + "If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't change them. "
   + "The next prompt asks for your screen lock.";
+const KEEP_TWO = "Keep at least two passkeys, so a lost device or account doesn't lock you out.";
+const WARNING_LINE = `⚠ Recommended: ${KEEP_TWO}`;
+const W18 = "This page didn't remove the passkey.";
 const REMOVED = "The passkey was removed.";
 const LAST = "The last passkey can't be removed. Add a passkey first.";
 const PENDING = "This change hasn't finished yet, and it may still finish. No other passkey can be added or removed "
@@ -33,6 +36,7 @@ const BYTES = fromB64url(CREDENTIAL_ID);
 const texts = (page) => page.buttons().map((b) => b.textContent);
 // What a screen says, apart from its buttons.
 const prose = (page) => page.app.children.filter((c) => c.tag !== "button").map((c) => c.textContent).join("");
+const warnings = (page) => page.app.find((n) => n.attributes.class === "warning");
 const startScreen = (page) => /^What do you want to do\?/.test(page.app.textContent);
 const held = () => { const out = {}; out.promise = new Promise((resolve) => { out.resolve = resolve; }); return out; };
 const sent = (run, step) => run.stand.posts.filter((p) => p.body.step === step);
@@ -326,7 +330,7 @@ test("R1's clock runs from the time the page read the link, and also while the l
 test("a tap on an entry sends the session, the step and the credential ID, and shows R2 with Remove alone", async () => {
   const run = await onR2();
   assert.deepEqual(choices(run).map((p) => p.body), [{ session: SESSION, step: "remove-approve", credential: CREDENTIAL_ID }]);
-  assert.equal(prose(run.page), R2_LINE);
+  assert.equal(prose(run.page), R2_LINE + WARNING_LINE);
   assert.deepEqual(texts(run.page), ["Remove"]);
   assert.equal(run.credentials.calls.get.length, 0);
   assert.equal(run.page.clock.waiting, 0);
@@ -387,7 +391,7 @@ test("a refused choice shows W12 alone", async () => {
 test("R2 has no clock: after the 10 minutes a tap on Remove still sends the request", async () => {
   const run = await onR2();
   await run.page.clock.advance(SESSION_MS * 2);
-  assert.equal(prose(run.page), R2_LINE);
+  assert.equal(prose(run.page), R2_LINE + WARNING_LINE);
   run.page.press("Remove");
   await until(() => run.page.app.textContent === REMOVED, "the result");
   assert.equal(finishes(run).length, 1);
@@ -441,19 +445,69 @@ test("while Remove waits, the page says so", async () => {
   await until(() => run.page.app.textContent === REMOVED, "the result");
 });
 
-test("a message that fails the device check stops before any prompt: R2 stays, no cause, no finish, Remove works again", async () => {
+test("a message that fails the device check shows W18 alone: no prompt, no finish, no button", async () => {
   const fix = { edit: (answer) => ({ ...answer, message: { ...answer.message, recipient: "A".repeat(43) } }) };
   const run = await onR2({ choice: () => fix });
-  const waiting = () => run.page.app.textContent.includes(TEXT.removing);
   run.page.press("Remove");
-  await until(() => !waiting(), "the waiting line to go after the failed check");
+  await until(() => run.page.app.textContent === W18, "W18");
   assert.equal(run.credentials.calls.get.length, 0);
   assert.equal(finishes(run).length, 0);
-  assert.equal(prose(run.page), R2_LINE);
-  run.page.press("Remove"); // the button works again: it starts the check once more, and the check fails once more
-  await until(() => !waiting(), "the waiting line to go after the second failed check");
+  assert.deepEqual(texts(run.page), []);
+  assert.equal(warnings(run.page).length, 0);
+});
+
+test("a plain error before the prompt, from a credential ID that isn't base64url, shows W18 alone", async () => {
+  const run = await onR2();
+  run.removal.chosen = { ...run.removal.chosen, id: "not base64url!" };
+  run.page.press("Remove");
+  await until(() => run.page.app.textContent === W18, "W18");
   assert.equal(run.credentials.calls.get.length, 0);
+  assert.equal(finishes(run).length, 0);
+  assert.deepEqual(texts(run.page), []);
+});
+
+// ---- R2's second-passkey warning (case 78) ----
+
+test("a list of two entries shows the warning once under R2's sentence, before Remove", async () => {
+  const run = await onR2();
+  assert.equal(warnings(run.page).length, 1);
+  assert.equal(warnings(run.page)[0].textContent, WARNING_LINE);
+  assert.deepEqual(run.page.app.children.map((c) => c.textContent).filter(Boolean), [R2_LINE, WARNING_LINE, "Remove"]);
+});
+
+test("a list of three entries shows no warning at R2", async () => {
+  const three = [...PASSKEYS, { id: toB64url(new Uint8Array(16).fill(7)), label: "Desk key", date: "2026-11-25T08:00:00Z" }];
+  const run = await setup({ list: () => three });
+  await until(() => texts(run.page).includes(ANNA), "R1's entries");
+  run.page.press(ANNA);
+  await until(() => texts(run.page).includes("Remove"), "R2's button");
+  assert.equal(warnings(run.page).length, 0);
   assert.equal(prose(run.page), R2_LINE);
+});
+
+test("a list of one entry shows W13 and no R2 warning", async () => {
+  const run = await setup({ list: () => [PASSKEYS[0]] });
+  await until(() => run.page.app.textContent === LAST, "W13");
+  assert.equal(warnings(run.page).length, 0);
+});
+
+test("after a removal no warning shows", async () => {
+  const run = await onR2();
+  assert.equal(warnings(run.page).length, 1);
+  run.page.press("Remove");
+  await until(() => run.page.app.textContent === REMOVED, "the result");
+  assert.equal(warnings(run.page).length, 0);
+});
+
+test("the warning at R2 never blocks Remove: it stays through a failed prompt and the next tap removes", async () => {
+  let attempts = 0;
+  const cancelled = Object.assign(new Error("x"), { name: "NotAllowedError" });
+  const run = await onR2({}, { auth: { failWith: () => (++attempts === 1 ? cancelled : null) } });
+  run.page.press("Remove");
+  await until(() => run.page.app.textContent.includes(NO_PASSKEY), "W11");
+  assert.equal(warnings(run.page).length, 1);
+  run.page.press("Remove");
+  await until(() => run.page.app.textContent === REMOVED, "the result");
 });
 
 test("a failed prompt shows W11 with this page's host, keeps R2 and lets Remove work again", async () => {

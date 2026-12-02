@@ -441,7 +441,9 @@ test("the second-passkey warning says Recommended once, with its icon", async ()
   await until(() => page.app.find((n) => n.attributes.class === "warning").length === 1, "the warning");
   const [warning] = page.app.find((n) => n.attributes.class === "warning");
   assert.equal(warning.textContent.match(/Recommended/g).length, 1);
-  assert.match(warning.textContent, /^⚠ Recommended: Add a second passkey/);
+  assert.equal(warning.textContent, "⚠ Recommended: Add a passkey that lives in another account. Keep at least two "
+    + "passkeys, so a lost device or account doesn't lock you out. The count of passkeys per account is reported "
+    + "by you and isn't verified.");
 });
 
 test("after the new passkey was added the approver's page has no buttons and no fingerprint", async () => {

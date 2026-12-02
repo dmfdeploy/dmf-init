@@ -16,6 +16,7 @@ import { deviceCheck } from "./message.js";
 import { plain, readList } from "./passkeylist.js";
 import { SESSION_MS } from "./result.js";
 import { TEXT, noPasskeyText, removeLine } from "./text.js";
+import { removalWarning } from "./warning.js";
 import { PageError, assertion } from "./webauthn.js";
 
 const BEGIN = "/v1/enroll/begin";
@@ -32,6 +33,7 @@ export class Removal {
     this.clock = null;
     this.begun = null; // the answer of the choice call: message, challenge, options
     this.chosen = null;
+    this.count = 0; // how many entries the page's own list held
     this.response = null; // the assertion, kept in memory only for "Try again" after `unknown`
   }
 
@@ -55,6 +57,7 @@ export class Removal {
   list(entries) {
     if (entries.length === 1) { this.stop(TEXT.removeLast); return; } // W13: the page offers no entry
     this.phase = "list";
+    this.count = entries.length;
     this.s.status.textContent = "";
     // An entry is drawn as the label and date that it shows. Entries that show the same text are
     // plain text with no control, so that no tap can remove one of them. The others keep a button.
@@ -102,7 +105,10 @@ export class Removal {
     const { label, date } = this.chosen;
     const subject = [label || "the passkey with no label", date && `added ${date}`].filter(Boolean).join(", ");
     this.s.status.textContent = "";
-    this.s.draw(this.s.el("p", removeLine(subject)), this.s.button("Remove", () => this.remove()), this.s.status);
+    // Case 78: the warning shows only when the list held exactly two entries, because the removal leaves one.
+    const found = this.count === 2 ? removalWarning() : null;
+    const warning = found ? [this.s.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
+    this.s.draw(this.s.el("p", removeLine(subject)), ...warning, this.s.button("Remove", () => this.remove()), this.s.status);
   }
 
   /** The tap on "Remove": the message check, one prompt, then the commit. */
@@ -176,8 +182,10 @@ export class Removal {
     // W12. Before `finish`, nothing is committed, so in `loading` and `choosing` every error from a
     // current flow ends here, a refusal or not (a body that isn't JSON, for one).
     if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(TEXT.removeRefused); return; }
+    // W18: the page's own check failed (a plain `Error`, not a `PageError`). Nothing was asked or sent.
+    if (error?.constructor === Error) { this.stop(TEXT.removeNotDone); return; }
     this.busy = false;
-    // R2 stays, and "Remove" works again. A failed check shows no cause.
+    // R2 stays, and "Remove" works again.
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
     else this.s.show(key === "attachment" ? TEXT.attachment : "");

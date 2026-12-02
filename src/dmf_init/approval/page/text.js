@@ -1,5 +1,8 @@
 // Everything the page tells the person. Each message says what happened and what to try next.
 
+/** The one second-passkey sentence for any count (decision 145). A3 and R2 share it. */
+export const KEEP_TWO = "Keep at least two passkeys, so a lost device or account doesn't lock you out.";
+
 export const TEXT = {
   link: "This link can't be used. It may have expired, another device may have used it, or "
     + "the passkey list may have changed. Nothing was added. Start again from the console. If "
@@ -52,8 +55,9 @@ export const TEXT = {
   removePending: "This change hasn't finished yet, and it may still finish. No other passkey can be added or "
     + "removed until it does. Keep this screen open and tap 'Try again'. If it still hasn't finished, ask the "
     + "person who runs the installation before you start anything new.",
-  warning: "Add a second passkey that lives in another account. One passkey is a single "
-    + "point of loss. The count of passkeys per account is reported by you and isn't verified.",
+  removeNotDone: "This page didn't remove the passkey.",
+  warning: "Add a passkey that lives in another account. " + KEEP_TWO + " The count of passkeys per "
+    + "account is reported by you and isn't verified.",
 };
 
 export const WARNING_ICON = "⚠";
