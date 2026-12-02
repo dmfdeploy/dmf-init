@@ -8,13 +8,11 @@ export const TEXT = {
   noPrompt: "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.",
   cancelled: "If you cancelled the passkey prompt or it timed out, try again when you are ready.",
   failed: "The passkey step failed. Try again, or use another device.",
-  attachment: "This page needs a passkey that lives on this device. A security key or a phone over "
-    + "a QR code can't be used. Try again on the device that will hold the passkey.",
-  algorithm: "This device made a passkey of a type this page doesn't support (it needs ES256). "
-    + "Use another device. Remove the unused passkey from this device's settings.",
+  attachment: "Use a passkey on this device. Security keys and a phone nearby aren't accepted here.",
+  algorithm: "This device made a passkey of a type that isn't accepted. Try another device or browser.",
   noPrf: "This device can't use a passkey to protect the recovery keys. Try another device or browser.",
-  missingOutput: "The device did not return the key material this page needs. The new passkey was "
-    + "discarded. Remove it from this device's passkey settings, then start again from the console.",
+  missingOutput: "This passkey can't protect the recovery keys, so the page stopped before enrolling it. "
+    + "Try another device or browser.",
   label: "The name can have 1 to 40 characters: letters A to Z, digits, spaces and , ' . -, starting "
     + "with a letter or digit. Change the name and try again.",
   declined: "The enrollment was cancelled. Nothing was changed.",

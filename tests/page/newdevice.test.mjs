@@ -77,7 +77,7 @@ test("with no output at all the pending credential is discarded and no bind is b
   const { run, posts } = await setup({ registrationPrf: "enabled", assertionPrf: false });
   await assert.rejects(run(), (error) => error instanceof PageError && error.key === "missingOutput");
   assert.deepEqual(kinds(posts), ["begin:register", "finish:register"]);
-  assert.match(TEXT.missingOutput, /discarded/);
+  assert.match(TEXT.missingOutput, /stopped before enrolling it/);
 });
 
 test("a result without platform, or with no attachment, is discarded and finish isn't called (case 36)", async () => {
