@@ -10,7 +10,7 @@ import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, ORIGIN, OTHER_ID, PASSKEYS, RP_ID, SESSION, newDeviceService, serveFetch } from "./support/service.mjs";
-import { fromB64url, toB64url } from "../../src/dmf_init/approval/page/bytes.js";
+import { fromB64url, toB64url, utf8 } from "../../src/dmf_init/approval/page/bytes.js";
 import { until } from "./support/wait.mjs";
 
 const SECOND = "EBESExQVFhcYGRobHB0eHw";
@@ -38,7 +38,7 @@ const texts = (page) => page.buttons().map((b) => b.textContent);
 const prose = (page) => page.app.children.filter((c) => c.tag !== "button").map((c) => c.textContent).join("");
 const warnings = (page) => page.app.find((n) => n.attributes.class === "warning");
 const startScreen = (page) => /^What do you want to do\?/.test(page.app.textContent);
-const held = () => { const out = {}; out.promise = new Promise((resolve) => { out.resolve = resolve; }); return out; };
+const held = () => { const out = {}; out.promise = new Promise((resolve, reject) => { out.resolve = resolve; out.reject = reject; }); return out; };
 const sent = (run, step) => run.stand.posts.filter((p) => p.body.step === step);
 const steps = (run) => run.stand.posts.filter((p) => p.body.step === "remove-approve");
 const choices = (run) => steps(run).filter((p) => p.path.endsWith("begin") && p.body.credential !== undefined);
@@ -820,6 +820,69 @@ test("a newer link while W16 shows drops the kept response at once, with no clic
   again.click(); // the old button does nothing
   assert.equal(run.ran.retry, 0);
   assert.equal(finishes(run).length, 1);
+});
+
+/**
+ * Hold the check at its last awaited step, the digest of the PRF salt, until the test lets it go or
+ * fails it. Returns the gate, a way to know the check reached the hold, and a restore.
+ */
+function holdCheck(run) {
+  const subtle = globalThis.crypto.subtle;
+  const real = subtle.digest.bind(subtle);
+  const salt = utf8("dmf-copy-prf-v1");
+  const out = { gate: held(), reached: false, restore: () => { delete subtle.digest; } };
+  subtle.digest = async (name, data) => {
+    const bytes = new Uint8Array(data);
+    if (bytes.length === salt.length && bytes.every((b, i) => b === salt[i])) {
+      out.reached = true;
+      await out.gate.promise;
+    }
+    return real(name, data);
+  };
+  // The promise of the tap's `remove` call, so a test waits for the flow to end.
+  const original = run.removal.remove.bind(run.removal);
+  out.ended = null;
+  run.removal.remove = (...args) => { out.ended = original(...args); return out.ended; };
+  return out;
+}
+
+const replacedDuringCheck = async (settle) => {
+  const run = await onR2();
+  const hold = holdCheck(run);
+  try {
+    run.page.press("Remove");
+    await until(() => hold.reached, "the check to reach its hold");
+    run.page.follow(`#${SECOND}`);
+    empty(run);
+    const kept = state(run.removal);
+    const posts = run.stand.posts.length;
+    // The page's own entry to the credential API. The guard in `env` refuses a call from a replaced flow,
+    // but the flow must not try one.
+    const { credentials } = run.removal.s.env;
+    const attempt = credentials.get;
+    let attempts = 0;
+    credentials.get = (...args) => { attempts += 1; return attempt(...args); };
+    settle(hold.gate);
+    await hold.ended;
+    assert.equal(attempts, 0);
+    assert.ok(startScreen(run.page));
+    assert.ok(!run.page.app.textContent.includes(W18));
+    assert.equal(run.credentials.calls.get.length, 0);
+    assert.equal(finishes(run).length, 0);
+    assert.equal(run.stand.posts.length, posts);
+    assert.equal(run.removal.response, null);
+    assert.equal(state(run.removal), kept);
+  } finally {
+    hold.restore();
+  }
+};
+
+test("a check that finishes after a newer link makes no credential call, sends no finish, draws nothing and keeps nothing", async () => {
+  await replacedDuringCheck((gate) => gate.resolve());
+});
+
+test("a check that fails after a newer link shows no W18, makes no credential call, sends no finish and keeps nothing", async () => {
+  await replacedDuringCheck((gate) => gate.reject(new Error("digest failed")));
 });
 
 test("a retry answer that arrives after a newer link draws nothing, keeps no response and changes nothing, whatever it says", async () => {
