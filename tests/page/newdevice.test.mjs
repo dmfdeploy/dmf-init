@@ -31,7 +31,7 @@ async function setup(options = {}, service = {}) {
     registrationPrf: "output", ...options });
   const stand = newDeviceService(service);
   const env = { post: stand.post, credentials, now: () => 0, rpId: RP_ID, origin: ORIGIN };
-  return { env, credentials, posts: stand.posts, run: (code = "") => runNewDevice(env, SESSION, code) };
+  return { env, credentials, posts: stand.posts, run: (code = "", label = "iPad, Chrome") => runNewDevice(env, SESSION, code, label) };
 }
 
 /** An assertion's fields as the page encodes them for a request. */

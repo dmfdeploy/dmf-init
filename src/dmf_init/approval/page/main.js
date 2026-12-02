@@ -9,8 +9,9 @@
 
 import { Refused, createApi } from "./api.js";
 import { runEnrolled } from "./enrolled.js";
+import { proposeLabel } from "./label.js";
 import { runNewDevice } from "./newdevice.js";
-import { TEXT } from "./text.js";
+import { TEXT, nameLine, secondPasskeyText } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
 import { PageError } from "./webauthn.js";
 
@@ -20,10 +21,13 @@ export function readLink(fragment) {
   return /^[A-Za-z0-9_-]{22}$/.test(id) ? id : null;
 }
 
-/** The message for any error. A refusal from the service is one message for every cause. */
-export function messageFor(error) {
+/**
+ * The message for any error. A refusal from the service is one message for every cause. `host`
+ * is the page's own host name, which W17 names.
+ */
+export function messageFor(error, host = "") {
   if (error instanceof Refused) return TEXT.link;
-  if (error instanceof PageError) return TEXT[error.key];
+  if (error instanceof PageError) return error.key === "secondPasskey" ? secondPasskeyText(host) : TEXT[error.key];
   return TEXT.mismatch; // a check on the service's values failed: no WebAuthn call was involved
 }
 
@@ -56,17 +60,21 @@ export function start(doc, win, session, flows = { runNewDevice, runEnrolled }, 
     try {
       await task();
     } catch (error) {
-      show(messageFor(error));
+      show(messageFor(error, win.location.hostname));
+      // W17's screen has no button: the person starts again from the console.
+      if (error instanceof PageError && error.key === "secondPasskey" && isCurrent()) root.replaceChildren(status);
     }
   };
   const code = element(doc, "input", "", { id: "code", autocomplete: "off", maxlength: "8" });
+  const label = element(doc, "input", "", { id: "label", autocomplete: "off", maxlength: "40" });
+  label.value = proposeLabel(win.navigator.userAgent);
   const add = element(doc, "button", "Add a passkey on this device");
   const approve = element(doc, "button", "Approve a new passkey from this device");
   add.addEventListener("click", () => run(async () => {
     const sent = code.value.trim().toUpperCase();
     code.value = "";
     show("Waiting for the passkey prompt.");
-    const text = await flows.runNewDevice(env, session, sent);
+    const text = await flows.runNewDevice(env, session, sent, label.value);
     show("Compare this fingerprint with the one on the other screen. If they differ, cancel.");
     finish(null, element(doc, "p", text, { id: "fingerprint" }));
   }));
@@ -83,7 +91,8 @@ export function start(doc, win, session, flows = { runNewDevice, runEnrolled }, 
     finish(groups);
   }));
   root.replaceChildren(element(doc, "label", "Code from the installer (first passkey only)", { for: "code" }),
-    code, add, approve, status);
+    code, element(doc, "label", "Name for this passkey", { for: "label" }), label,
+    element(doc, "p", nameLine(win.location.hostname)), add, approve, status);
 }
 
 /**

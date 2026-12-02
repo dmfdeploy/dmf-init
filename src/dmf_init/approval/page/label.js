@@ -1,0 +1,37 @@
+// The name of a new passkey (decisions 114, 142 and 143; cases 53 and 77).
+//
+// The page proposes a name from `navigator.userAgent` and the person may change it. The rule is
+// the service's own (`check_label` in the service's enrollment module): 1 to 40 characters from
+// the plain set below, the first an ASCII letter or digit. The service's refusal is the check
+// that counts; the page checks first so a wrong name stops before any call.
+
+import { PageError } from "./webauthn.js";
+
+const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ,'.-]{0,39}$/;
+
+// The first match wins, so a more specific word comes before the one its text also contains.
+const DEVICES = [
+  ["iPad", /iPad/], ["iPhone", /iPhone/], ["Android", /Android/],
+  ["Windows", /Windows/], ["Mac", /Macintosh|Mac OS X/], ["Linux", /Linux/],
+];
+const BROWSERS = [
+  ["Edge", /Edg\/|EdgA\/|EdgiOS\//], ["Samsung Internet", /SamsungBrowser\//],
+  ["Firefox", /Firefox\/|FxiOS\//], ["Chrome", /Chrome\/|CriOS\//], ["Safari", /Safari\//],
+];
+
+const wordFor = (table, agent) => table.find(([, pattern]) => pattern.test(agent))?.[0];
+
+/** "<device>, <browser>" from a user agent, or "This device" when either can't be read. */
+export function proposeLabel(userAgent) {
+  const agent = typeof userAgent === "string" ? userAgent : "";
+  const device = wordFor(DEVICES, agent);
+  const browser = wordFor(BROWSERS, agent);
+  return device && browser ? `${device}, ${browser}` : "This device";
+}
+
+/** The label with its surrounding spaces trimmed, or a `PageError` when it breaks the rule. */
+export function checkLabel(value) {
+  const label = typeof value === "string" ? value.trim() : "";
+  if (!PLAIN.test(label)) throw new PageError("label");
+  return label;
+}

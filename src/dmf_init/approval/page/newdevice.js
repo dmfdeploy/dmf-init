@@ -12,6 +12,7 @@
 import { fromB64url, toB64url } from "./bytes.js";
 import { fingerprint } from "./fingerprint.js";
 import { deviceCheck, encode, challengeOf } from "./message.js";
+import { checkLabel } from "./label.js";
 import { PageError, assertion, register } from "./webauthn.js";
 import { deriveKeyPair, keyDigest, prfSalt } from "./hpke.js";
 
@@ -23,6 +24,17 @@ async function checkRegisterOffer(offer, env, session) {
     && toB64url(await challengeOf(message)) === challenge;
   if (!fits) throw new PageError("mismatch");
   encode(message);
+}
+
+/** The excluded list of a register answer as bytes, or undefined when the answer has none. */
+function excludedList(begun) {
+  if (!("exclude" in begun)) return undefined;
+  if (!Array.isArray(begun.exclude)) throw new PageError("mismatch");
+  try {
+    return begun.exclude.map(fromB64url);
+  } catch {
+    throw new PageError("mismatch");
+  }
 }
 
 async function prfOutputFor(env, registered, salt) {
@@ -38,17 +50,20 @@ async function prfOutputFor(env, registered, salt) {
 
 /**
  * Run the new device's steps. `env` holds `post`, `credentials`, `now` and `rpId`. `code` is the
- * installer's code for a first enrollment, or empty. Returns the fingerprint text.
+ * installer's code for a first enrollment, or empty. `label` is the name for the new passkey: a
+ * name outside the rule stops the flow before `begin`. Returns the fingerprint text.
  */
-export async function runNewDevice(env, session, code) {
+export async function runNewDevice(env, session, code, label) {
+  const name = checkLabel(label);
   const salt = await prfSalt();
   const begun = await env.post(ENROLL.begin, { session, step: "register", ...(code ? { code } : {}) });
   await checkRegisterOffer(begun, env, session);
+  const exclude = excludedList(begun);
   const registered = await register({
-    credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
+    credentials: env.credentials, now: env.now, rpId: env.rpId, salt, label: name, exclude,
     challenge: fromB64url(begun.challenge),
   });
-  await env.post(ENROLL.finish, { session, step: "register", response: registered.response });
+  await env.post(ENROLL.finish, { session, step: "register", label: name, response: registered.response });
   const pair = await deriveKeyPair(await prfOutputFor(env, registered, salt));
   const offer = await env.post(ENROLL.begin, { session, step: "bind", pk: toB64url(pair.pk) });
   await deviceCheck(offer.message, offer.challenge, {
