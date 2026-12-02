@@ -49,9 +49,17 @@ async function setup(service = {}, { fragment = `#${SESSION}.remove`, auth = {} 
   const stand = newDeviceService(service);
   const seen = [];
   page.win.fetch = serveFetch(stand, seen);
-  mount(page.doc, page.win, {});
-  return { page, stand, seen, credentials };
+  const removal = mount(page.doc, page.win, {})().removal;
+  // How often each continuation of the page ran. A test waits on these instead of on event-loop turns.
+  const ran = { choose: 0, remove: 0, retry: 0, settle: 0, failed: 0, replaced: 0 };
+  for (const name of Object.keys(ran)) {
+    const real = removal[name].bind(removal);
+    removal[name] = (...args) => { const out = real(...args); ran[name] += 1; return out; };
+  }
+  return { page, stand, seen, credentials, removal, ran };
 }
+/** Wait until the page's `name` step ran again after `before`. */
+const landed = (run, name, before) => until(() => run.ran[name] > before, `the page to take a late ${name}`);
 
 const onList = async (service, options) => {
   const run = await setup(service, options);
@@ -95,14 +103,28 @@ test("a second tap on S's choice asks for the list no second time", async () => 
   assert.equal(listings(run).length, 1);
 });
 
-test("no request carries a screen name in its body, URL or headers", async () => {
+/** Every key and every string value of `value`, at any depth. */
+const strings = (value) => {
+  if (typeof value === "string") return [value];
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, inner]) => (Array.isArray(value) ? [] : [key]).concat(strings(inner)));
+};
+
+test("no request carries a screen name in its URL, any body key or value, or any header", async () => {
   const run = await onR2();
   run.page.press("Remove");
   await until(() => run.page.app.textContent.includes(REMOVED), "the result");
-  const text = JSON.stringify(run.seen);
-  for (const name of ["first", "new", "approve", "remove"]) {
-    assert.ok(!text.includes(`"${name}"`), name);
-    assert.ok(!text.includes(`.${name}`), name);
+  assert.equal(run.seen.length, 3); // the listing, the choice and the commit
+  for (const { url, headers, body } of run.seen) {
+    const { step, ...rest } = JSON.parse(body);
+    assert.equal(step, "remove-approve"); // the one place that the step's name may appear
+    const target = new URL(url, ORIGIN);
+    for (const text of [target.pathname, target.search, target.hash, ...strings(rest), ...strings(headers)]) {
+      for (const name of ["first", "new", "approve", "remove"]) {
+        // A whole word, so that base64url bytes can't match by chance.
+        assert.ok(!new RegExp(`(^|[^a-z0-9])${name}([^a-z0-9]|$)`, "i").test(text), `${name} in ${text.slice(0, 40)}`);
+      }
+    }
   }
 });
 
@@ -127,22 +149,51 @@ test("an entry shows only the fields it has and invents no text", async () => {
   assert.deepEqual(texts(run.page), ["Only a label", "3 Feb 2026", "Odd date"]);
 });
 
-test("the credential IDs and the labels reach no attribute, no text outside their entries and no console", async () => {
+// Everything a person's passkeys could tell: IDs, labels, and each date as the service writes it and as the page draws it.
+const SECRETS = [CREDENTIAL_ID, OTHER_ID, "Anna's iPad", "Work laptop", "2026-11-12T09:30:00Z", "12 Nov 2026",
+  "2026-11-20T18:05:00Z", "20 Nov 2026"];
+const ENTRIES = [["Anna's iPad", "12 Nov 2026"], ["Work laptop", "20 Nov 2026"]];
+
+/** Each place that a secret shows: in any attribute (name or value), or in text that `allow(node)` doesn't list. */
+const leaks = (page, allow = () => []) => page.app.find(() => true).flatMap((node) => {
+  const attributes = JSON.stringify(node.attributes);
+  const text = [node.own, ...node.children.filter((c) => typeof c === "string")].join("");
+  return SECRETS.filter((secret) => attributes.includes(secret) || (text.includes(secret) && !allow(node).includes(secret)))
+    .map((secret) => `${node.tag} shows ${secret}`);
+});
+// R1: a button may show its own entry's label and date. R2: its sentence may show the chosen entry's.
+const ownEntry = (node) => (node.tag === "button" ? ENTRIES.find(([label]) => node.own.startsWith(label)) ?? [] : []);
+const chosenEntry = (node) => (node.tag === "p" && node.own.startsWith("Remove ") ? ENTRIES[0] : []);
+
+test("the IDs, labels and dates reach no attribute, no text outside their allowed place and no console, on R1, R2 and each later screen", async () => {
   const logged = [];
   const real = {};
   for (const name of ["log", "info", "warn", "error", "debug"]) { real[name] = console[name]; console[name] = (...a) => logged.push(a); }
   try {
-    const run = await onR2();
-    const everything = () => run.page.app.find(() => true);
-    const attributes = JSON.stringify(everything().map((n) => n.attributes));
-    assert.ok(!attributes.includes(CREDENTIAL_ID) && !attributes.includes(OTHER_ID));
-    assert.ok(!attributes.includes("Anna") && !attributes.includes("2026"));
-    assert.ok(!run.page.app.textContent.includes(CREDENTIAL_ID) && !run.page.app.textContent.includes(OTHER_ID));
-    assert.ok(!run.page.app.textContent.includes("Work laptop"));
+    const run = await onList();
+    assert.deepEqual(leaks(run.page, ownEntry), []);
+    assert.equal(run.page.buttons().length, 2); // each entry's own text is drawn, so the scan has something to allow
+    run.page.press(ANNA);
+    await until(() => texts(run.page).includes("Remove"), "R2's button");
+    assert.deepEqual(leaks(run.page, chosenEntry), []);
     run.page.press("Remove");
-    await until(() => run.page.app.textContent.includes(REMOVED), "the result");
-    assert.ok(!run.page.app.textContent.includes("Anna"));
-    assert.ok(!JSON.stringify(everything().map((n) => n.attributes)).includes(CREDENTIAL_ID));
+    await until(() => run.page.app.textContent === REMOVED, "the result");
+    assert.deepEqual(leaks(run.page), []);
+
+    const later = [["W12", { removal: () => "refuse" }, TEXT.removeRefused], ["W16", { removal: () => "unknown" }, null]];
+    for (const [name, service, text] of later) {
+      const second = await onR2(service);
+      second.page.press("Remove");
+      await until(() => (text ? second.page.app.textContent === text : prose(second.page) === PENDING), name);
+      assert.deepEqual(leaks(second.page), [], name);
+    }
+    const last = await setup({ list: () => [PASSKEYS[0]] });
+    await until(() => last.page.app.textContent === LAST, "W13");
+    assert.deepEqual(leaks(last.page), [], "W13");
+    const ended = await onList();
+    await ended.page.clock.advance(SESSION_MS);
+    assert.equal(ended.page.app.textContent, TEXT.otherEnded);
+    assert.deepEqual(leaks(ended.page), [], "W2");
   } finally {
     Object.assign(console, real);
   }
@@ -195,7 +246,7 @@ test("R1's clock runs from the time the page read the link, and also while the l
   await run.page.clock.advance(SESSION_MS);
   assert.equal(run.page.app.textContent, TEXT.otherEnded);
   gate.resolve(PASSKEYS);
-  await run.page.clock.flush();
+  await landed(run, "replaced", 0);
   assert.equal(run.page.app.textContent, TEXT.otherEnded);
   assert.deepEqual(texts(run.page), []);
 });
@@ -346,8 +397,7 @@ test("an answer that is neither done nor unknown leaves R2, shows no cause and n
   for (const raw of [{ result: "maybe" }, "done", null, {}]) {
     const run = await onR2({ removal: () => ({ raw }) });
     run.page.press("Remove");
-    await until(() => finishes(run).length === 1, "the finish call");
-    await run.page.clock.advance(1);
+    await until(() => run.ran.settle === 1, "the page to take the answer");
     assert.equal(prose(run.page), R2_LINE);
     assert.ok(texts(run.page).includes("Remove"));
   }
@@ -361,8 +411,7 @@ test("unknown shows W16 with Try again, which resends the kept response with no 
   await until(() => prose(run.page) === PENDING, "W16");
   assert.deepEqual(texts(run.page), ["Try again"]);
   run.page.press("Try again");
-  await until(() => finishes(run).length === 2, "the second finish");
-  await run.page.clock.advance(1);
+  await until(() => run.ran.settle === 2, "the page to take the second answer");
   assert.equal(prose(run.page), PENDING);
   run.page.press("Try again");
   await until(() => run.page.app.textContent === REMOVED, "the result");
@@ -409,28 +458,40 @@ test("a refusal at the retry shows W12 alone and keeps no response to resend", a
 
 // ---- a flow that a newer link replaced ----
 
-test("a list that arrives after a newer link draws nothing and sends nothing", async () => {
+// What a flow holds. A replaced flow holds no answer, and a late call that returns changes none of it.
+const state = (r) => JSON.stringify([r.phase, r.busy, r.begun, r.chosen, r.response]);
+const empty = (run) => assert.deepEqual([run.removal.begun, run.removal.chosen, run.removal.response], [null, null, null]);
+const NON_WORD = { raw: { result: "maybe" } };
+
+test("a list that arrives after a newer link draws nothing, sends nothing and moves nothing", async () => {
   const gate = held();
   const run = await setup({ list: () => () => gate.promise });
   await until(() => listings(run).length === 1, "the listing call");
+  const before = run.ran.replaced;
   run.page.follow(`#${SECOND}`);
+  const kept = state(run.removal);
   gate.resolve(PASSKEYS);
-  await run.page.clock.advance(1);
+  await landed(run, "replaced", before);
   assert.ok(startScreen(run.page));
   assert.equal(run.stand.posts.length, 1);
+  assert.equal(state(run.removal), kept);
+  assert.equal(run.removal.phase, "loading");
 });
 
-test("a choice that arrives after a newer link draws nothing, sends nothing and makes no credential call", async () => {
+test("a choice that arrives after a newer link draws nothing, keeps nothing and makes no credential call", async () => {
   const gate = held();
   const run = await onList({ choice: () => () => gate.promise });
   run.page.press(ANNA);
   await until(() => choices(run).length === 1, "the choice call");
+  const before = run.ran.replaced;
   run.page.follow(`#${SECOND}`);
   gate.resolve("ok");
-  await run.page.clock.advance(1);
+  await landed(run, "replaced", before);
   assert.ok(startScreen(run.page));
   assert.equal(run.stand.posts.length, 2);
   assert.equal(run.credentials.calls.get.length, 0);
+  empty(run);
+  assert.equal(run.removal.phase, "choosing");
 });
 
 /** R2 with the prompt held until the test lets it go. */
@@ -439,68 +500,97 @@ async function onPrompt(service) {
   const run = await onR2(service);
   const real = run.page.win.navigator.credentials.get;
   let asking = false;
-  let returned = false;
   run.page.win.navigator.credentials.get = async (options) => {
     asking = true;
     await gate.promise;
-    const result = await real(options);
-    returned = true;
-    return result;
+    return real(options);
   };
-  return { ...run, gate, asking: () => asking, returned: () => returned };
+  return { ...run, gate, asking: () => asking };
 }
 
-test("a prompt that returns after a newer link sends no finish and draws nothing", async () => {
+test("a prompt that returns after a newer link sends no finish, draws nothing and keeps nothing", async () => {
   const run = await onPrompt();
   run.page.press("Remove");
   await until(run.asking, "the prompt");
+  const before = run.ran.failed;
   run.page.follow(`#${SECOND}`);
+  const kept = state(run.removal);
   run.gate.resolve();
-  await until(run.returned, "the prompt's result");
-  await run.page.clock.flush();
+  await landed(run, "failed", before);
   assert.ok(startScreen(run.page));
   assert.equal(finishes(run).length, 0);
+  empty(run);
+  assert.equal(state(run.removal), kept);
 });
 
-test("a finish answer that arrives after a newer link draws nothing, done included", async () => {
-  const gate = held();
-  const run = await onR2({ removal: () => () => gate.promise });
-  run.page.press("Remove");
-  await until(() => finishes(run).length === 1, "the finish call");
-  run.page.follow(`#${SECOND}`);
-  gate.resolve("done");
-  await run.page.clock.advance(1);
-  assert.ok(startScreen(run.page));
-  assert.ok(!run.page.app.textContent.includes(REMOVED));
+test("a finish answer that arrives after a newer link draws nothing, keeps no response and changes nothing, whatever it says", async () => {
+  for (const late of ["done", "unknown", NON_WORD]) {
+    const gate = held();
+    const run = await onR2({ removal: () => () => gate.promise });
+    run.page.press("Remove");
+    await until(() => finishes(run).length === 1, "the finish call");
+    assert.notEqual(run.removal.response, null); // the call is open, so the response is kept
+    const before = run.ran.settle;
+    run.page.follow(`#${SECOND}`);
+    empty(run);
+    const kept = state(run.removal);
+    gate.resolve(late);
+    await landed(run, "settle", before);
+    assert.ok(startScreen(run.page));
+    assert.ok(!run.page.app.textContent.includes(REMOVED));
+    assert.equal(state(run.removal), kept, JSON.stringify(late));
+    assert.equal(finishes(run).length, 1);
+  }
 });
 
-test("a retry answer that arrives after a newer link draws nothing", async () => {
-  const gate = held();
-  const run = await onR2({ removal: (n) => (n === 1 ? "unknown" : () => gate.promise) });
+test("a newer link while W16 shows drops the kept response at once, with no click", async () => {
+  const run = await onR2({ removal: () => "unknown" });
   run.page.press("Remove");
   await until(() => prose(run.page) === PENDING, "W16");
-  run.page.press("Try again");
-  await until(() => finishes(run).length === 2, "the retry");
+  assert.notEqual(run.removal.response, null);
+  const again = run.page.buttons()[0];
   run.page.follow(`#${SECOND}`);
-  gate.resolve("done");
-  await run.page.clock.advance(1);
-  assert.ok(startScreen(run.page));
+  empty(run);
+  again.click(); // the old button does nothing
+  assert.equal(run.ran.retry, 0);
+  assert.equal(finishes(run).length, 1);
 });
 
-test("a click on an entry, on Remove and on Try again after a newer link does nothing", async () => {
+test("a retry answer that arrives after a newer link draws nothing, keeps no response and changes nothing, whatever it says", async () => {
+  for (const late of ["done", "unknown", NON_WORD]) {
+    const gate = held();
+    const run = await onR2({ removal: (n) => (n === 1 ? "unknown" : () => gate.promise) });
+    run.page.press("Remove");
+    await until(() => prose(run.page) === PENDING, "W16");
+    run.page.press("Try again");
+    await until(() => finishes(run).length === 2, "the retry");
+    assert.notEqual(run.removal.response, null);
+    const before = run.ran.settle;
+    run.page.follow(`#${SECOND}`);
+    empty(run);
+    const kept = state(run.removal);
+    gate.resolve(late);
+    await landed(run, "settle", before);
+    assert.ok(startScreen(run.page));
+    assert.equal(state(run.removal), kept, JSON.stringify(late));
+    assert.equal(finishes(run).length, 2);
+  }
+});
+
+test("a click on an entry, on Remove and on Try again after a newer link starts nothing", async () => {
   const run = await onList({ removal: () => "unknown" });
   const entries = run.page.buttons();
   run.page.follow(`#${SECOND}`);
   const before = run.stand.posts.length;
   for (const entry of entries) entry.click();
-  await run.page.clock.advance(1);
+  assert.equal(run.ran.choose, 0);
   assert.equal(run.stand.posts.length, before);
 
   const second = await onR2({ removal: () => "unknown" });
   const remove = second.page.buttons()[0];
   second.page.follow(`#${SECOND}`);
   remove.click();
-  await second.page.clock.advance(1);
+  assert.equal(second.ran.remove, 0);
   assert.equal(finishes(second).length, 0);
   assert.equal(second.credentials.calls.get.length, 0);
 
@@ -510,7 +600,7 @@ test("a click on an entry, on Remove and on Try again after a newer link does no
   const again = third.page.buttons()[0];
   third.page.follow(`#${SECOND}`);
   again.click();
-  await third.page.clock.advance(1);
+  assert.equal(third.ran.retry, 0);
   assert.equal(finishes(third).length, 1);
   assert.ok(startScreen(third.page));
 });
