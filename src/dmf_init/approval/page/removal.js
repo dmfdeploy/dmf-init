@@ -122,7 +122,18 @@ export class Removal {
         challenge: fromB64url(challenge), allowed: options.map(fromB64url),
       });
       this.response = taken.response;
-      this.settle(await env.post(FINISH, { session, step: STEP, response: this.response }));
+      let answer;
+      try {
+        answer = await env.post(FINISH, { session, step: STEP, response: this.response });
+      } catch (error) {
+        if (error instanceof Refused) throw error;
+        // `finish` was sent and its answer can't be read, so the change may have happened.
+        if (this.replaced() || this.phase !== "confirm") return;
+        this.busy = false;
+        this.pending();
+        return;
+      }
+      this.settle(answer);
     } catch (error) {
       this.failed(error, "confirm");
     }
