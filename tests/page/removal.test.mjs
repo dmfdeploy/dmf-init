@@ -202,9 +202,20 @@ const leaks = (page, allow = () => []) => page.app.find(() => true).flatMap((nod
   return SECRETS.filter((secret) => attributes.includes(secret) || (text.includes(secret) && !allow(node).includes(secret)))
     .map((secret) => `${node.tag} shows ${secret}`);
 });
-// R1: a button, or the plain text of an entry that reads like another, may show its own entry's label and date. R2: its sentence may show the chosen entry's.
-const ownEntry = (node) => (["button", "p"].includes(node.tag) ? ENTRIES.find(([label]) => node.own.startsWith(label)) ?? [] : []);
+// R1: a button, or the plain text of an entry that reads like another, may show its own entry's label and date, and only when its own text equals the entry's shown string exactly. R2: its sentence may show the chosen entry's.
+const ownEntry = (node) => (["button", "p"].includes(node.tag) ? ENTRIES.find(([label, date]) => node.own === `${label}, ${date}`) ?? [] : []);
 const chosenEntry = (node) => (node.tag === "p" && node.own.startsWith("Remove ") ? ENTRIES[0] : []);
+
+test("the entry allowance covers only a node whose own text equals an entry's shown string", () => {
+  const node = (tag, own) => ({ tag, own, attributes: {}, children: [] });
+  const page = (...nodes) => ({ app: { find: () => nodes } });
+  const row = "Anna's iPad, 12 Nov 2026";
+  assert.deepEqual(leaks(page(node("p", row)), ownEntry), []);
+  assert.deepEqual(leaks(page(node("p", `${row} (extra)`)), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
+  assert.deepEqual(leaks(page(node("p", "Anna's iPad again, on 12 Nov 2026")), ownEntry), ["p shows Anna's iPad", "p shows 12 Nov 2026"]);
+  assert.deepEqual(leaks(page(node("button", `${row} (extra)`)), ownEntry), ["button shows Anna's iPad", "button shows 12 Nov 2026"]);
+  // A second node with the exact row text can't be told from the real row: the helper only sees a node's text.
+});
 
 test("the IDs, labels and dates reach no attribute, no text outside their allowed place and no console, on R1, R2 and each later screen", async () => {
   const logged = [];
@@ -327,7 +338,7 @@ test("R2 for an entry with no label and a date adds the date to the passkey with
 test("a button with no label still matches its own entry, and no ID or position shows on R1 or R2", async () => {
   const entry = { id: CREDENTIAL_ID, label: null, date: "2026-11-12T09:30:00Z" };
   // R1: each button may show its own entry's text, and the "No label" button its own date.
-  const own = (node) => (node.tag === "button" ? (node.own.startsWith("No label") ? ["12 Nov 2026"] : ownEntry(node)) : []);
+  const own = (node) => (node.tag === "button" ? (node.own === "No label, 12 Nov 2026" ? ["12 Nov 2026"] : ownEntry(node)) : []);
   const list = await setup({ list: () => [entry, PASSKEYS[1]] });
   await until(() => texts(list.page).length === 2, "R1's entries");
   assert.equal(texts(list.page)[0], "No label, 12 Nov 2026"); // no ID and no position
