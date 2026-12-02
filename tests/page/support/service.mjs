@@ -1,6 +1,7 @@
 // A scripted stand-in for the approval service's enrollment calls, for the page's tests. It builds
 // the messages the way D7 does (twelve fields, G11's digests) and records every request.
-// `refuse(key, posts)` makes a call fail as the service's uniform refusal does.
+// `refuse(key, posts)` makes a call fail as the service's uniform refusal does. `exclude` is the
+// excluded list that a later enrollment's register `begin` answers with.
 
 import { Refused } from "../../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url } from "../../../src/dmf_init/approval/page/bytes.js";
@@ -21,7 +22,7 @@ export async function offer(purpose, details) {
   return { message: fields, challenge: toB64url(await challengeOf(fields)) };
 }
 
-export function newDeviceService({ refuse, tamper } = {}) {
+export function newDeviceService({ refuse, tamper, exclude } = {}) {
   const posts = [];
   let credentialId;
   const post = async (path, body) => {
@@ -29,7 +30,10 @@ export function newDeviceService({ refuse, tamper } = {}) {
     const key = `${path}:${body.step ?? ""}`;
     if (refuse?.(key, posts)) throw new Refused("refused");
     switch (key) {
-      case "/v1/enroll/begin:register": return offer("register", { digest: await registerDigest(), version: 3 });
+      case "/v1/enroll/begin:register": {
+        const answer = await offer("register", { digest: await registerDigest(), version: 3 });
+        return exclude === undefined ? answer : { ...answer, exclude }; // a later enrollment lists IDs
+      }
       case "/v1/enroll/finish:register":
         credentialId = fromB64url(body.response.raw_id);
         return { result: "registered" };

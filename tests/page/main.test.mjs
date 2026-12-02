@@ -74,3 +74,13 @@ test("the new device's finished screen offers no start controls and keeps its fi
   assert.equal(page.app.find((n) => n.tag === "input").length, 0);
   assert.equal(page.app.find((n) => n.attributes.id === "fingerprint")[0].textContent, "P24O MYH5 FW4E RT4P");
 });
+
+test("the new device's finished screen shows the warning's label once (case 42)", async () => {
+  const page = fakePage(`#${FIRST}`);
+  mount(page.doc, page.win, { runNewDevice: async () => "P24O MYH5 FW4E RT4P" });
+  page.press(ADD);
+  await settle();
+  const [warning] = page.app.find((n) => n.attributes.class === "warning");
+  assert.equal(warning.textContent.match(/Recommended/g).length, 1);
+  assert.equal(page.app.textContent.match(/Recommended/g).length, 1);
+});

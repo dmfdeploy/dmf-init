@@ -16,6 +16,8 @@ export const TEXT = {
     + "is missing). Use a supported browser: Safari, Chrome or Samsung Internet on a current device.",
   missingOutput: "The device did not return the key material this page needs. The new passkey was "
     + "discarded. Remove it from this device's passkey settings, then start again from the console.",
+  label: "The name can have 1 to 40 characters: letters A to Z, digits, spaces and , ' . -, starting "
+    + "with a letter or digit. Change the name and try again.",
   declined: "The enrollment was cancelled. Nothing was changed.",
   mismatch: "The values from the service don't match what this page expects. Nothing was signed and "
     + "no copy was made. Cancel this enrollment and start again from the console.",
@@ -29,3 +31,12 @@ export const TEXT = {
 };
 
 export const WARNING_ICON = "⚠";
+
+/** W17: shown when a later enrollment's create call rejects with the excluded list's error. */
+export const secondPasskeyText = (host) => `The browser didn't make a second passkey for ${host}. `
+  + "It does this when the password manager that the prompt used already holds an enrolled passkey "
+  + "for this address. Don't try again with the same password manager.";
+
+/** N1's line under the name field. */
+export const nameLine = (host) => `If you already have a passkey for ${host} in the password manager `
+  + "that the prompt offers, you can cancel the prompt.";

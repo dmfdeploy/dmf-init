@@ -10,28 +10,37 @@ import { toB64url } from "./bytes.js";
 import { pointFromSpki } from "./fingerprint.js";
 
 export class PageError extends Error {
-  constructor(key) {
+  constructor(key, errorName = null) {
     super(key);
     this.key = key; // a key of TEXT
+    // The name of the browser's error, kept so the page and its tests can tell one error from
+    // another. Nothing shows it, logs it, stores it or sends it.
+    this.errorName = errorName;
   }
 }
 
 const NO_PROMPT_MS = 1000; // a `NotAllowedError` this fast means the browser showed no prompt
 const TIMEOUT_MS = 120000;
 
-/** The message key for a failed call. `elapsed` is the milliseconds the call took. */
-export function describeFailure(error, elapsed) {
+/**
+ * The message key for a failed call. `elapsed` is the milliseconds the call took. `listed` is
+ * true when the call sent an excluded list. Only then is `InvalidStateError` the list's error
+ * (W17, case 74); with no list it is any other failure.
+ */
+export function describeFailure(error, elapsed, listed = false) {
   if (error instanceof PageError) return error.key;
+  if (listed && error?.name === "InvalidStateError") return "secondPasskey";
   if (error?.name === "NotAllowedError") return elapsed < NO_PROMPT_MS ? "noPrompt" : "cancelled";
   return "failed";
 }
 
-async function guarded(now, call) {
+async function guarded(now, call, listed = false) {
   const start = now();
   try {
     return await call();
   } catch (error) {
-    throw new PageError(describeFailure(error, now() - start));
+    const name = typeof error?.name === "string" ? error.name : null;
+    throw new PageError(describeFailure(error, now() - start, listed), name);
   }
 }
 
@@ -49,16 +58,21 @@ function requirePlatform(result) {
 
 const steer = { hints: ["client-device"], timeout: TIMEOUT_MS };
 
-/** Make a passkey on this device. Returns the values the service and the fingerprint need. */
-export async function register({ credentials, now, rpId, challenge, salt }) {
+/**
+ * Make a passkey on this device. Returns the values the service and the fingerprint need.
+ * `label` is the name to show for the passkey. `exclude`, when given, is a list of credential
+ * IDs (bytes) that the page passes to the create call unchanged, in order (decision 134).
+ */
+export async function register({ credentials, now, rpId, challenge, salt, label, exclude }) {
   const publicKey = {
     ...steer, rp: { id: rpId, name: "DMF approval" }, challenge,
-    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "dmf-administrator", displayName: "DMF administrator" },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: label, displayName: label },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }],
     authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "required", userVerification: "required" },
     attestation: "none", extensions: { prf: { eval: { first: salt } } },
+    ...(exclude ? { excludeCredentials: exclude.map((id) => ({ type: "public-key", id })) } : {}),
   };
-  const result = await guarded(now, () => credentials.create({ publicKey }));
+  const result = await guarded(now, () => credentials.create({ publicKey }), Boolean(exclude));
   requirePlatform(result);
   const prf = result.getClientExtensionResults().prf;
   if (!prf?.enabled && !prf?.results) throw new PageError("noPrf");
