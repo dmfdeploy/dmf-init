@@ -1,7 +1,10 @@
 // A scripted stand-in for the approval service's enrollment calls, for the page's tests. It builds
 // the messages the way D7 does (twelve fields, G11's digests) and records every request.
 // `refuse(key, posts)` makes a call fail as the service's uniform refusal does. `exclude` is the
-// excluded list that a later enrollment's register `begin` answers with.
+// excluded list that a later enrollment's register `begin` answers with. `result(call, posts)`
+// answers each result call: "done", "not-yet", "refuse", `{ raw }` for any other body, or a
+// function that returns a promise of one of those (an answer held until a test lets it go).
+// Without it, the answer is "not-yet".
 
 import { Refused } from "../../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url } from "../../../src/dmf_init/approval/page/bytes.js";
@@ -11,6 +14,8 @@ import { challengeOf, credentialDigest } from "../../../src/dmf_init/approval/pa
 export const RP_ID = "approve.dmf.example.com";
 export const ORIGIN = `https://${RP_ID}`;
 export const SESSION = "AAECAwQFBgcICQoLDA0ODw";
+// A stand-in credential ID, built from 16 fixed bytes.
+export const CREDENTIAL_ID = toB64url(Uint8Array.from({ length: 16 }, (_, i) => 64 + i));
 const ZERO = "0".repeat(64);
 
 export async function offer(purpose, details) {
@@ -22,9 +27,18 @@ export async function offer(purpose, details) {
   return { message: fields, challenge: toB64url(await challengeOf(fields)) };
 }
 
-export function newDeviceService({ refuse, tamper, exclude } = {}) {
+export function newDeviceService({ refuse, tamper, exclude, result } = {}) {
   const posts = [];
   let credentialId;
+  let resultCalls = 0;
+  const answerResult = async (body) => {
+    resultCalls += 1;
+    let answer = await (result ?? (() => "not-yet"))(resultCalls, posts);
+    if (typeof answer === "function") answer = await answer();
+    if (answer === "refuse") throw new Refused("refused");
+    if (answer !== null && typeof answer === "object" && "raw" in answer) return answer.raw;
+    return { result: answer };
+  };
   const post = async (path, body) => {
     posts.push({ path, body: structuredClone(body) });
     const key = `${path}:${body.step ?? ""}`;
@@ -45,6 +59,7 @@ export function newDeviceService({ refuse, tamper, exclude } = {}) {
         return tamper ? tamper(answer) : answer;
       }
       case "/v1/enroll/finish:bind": return { result: "bound" };
+      case "/v1/enroll/result:": return answerResult(body);
       default: throw new Error(`unexpected call ${key}`);
     }
   };
@@ -53,3 +68,20 @@ export function newDeviceService({ refuse, tamper, exclude } = {}) {
 
 // G11's request digest of `register`, a literal of the plan.
 const registerDigest = async () => "4f2140ee499ca9b03d7d7914cb59524d57682bd09c8dc568780b68b4cdd87f3a";
+
+/**
+ * A `fetch` that plays a service's `post`, and records each request's URL, header names and
+ * body in `seen`. A `Refused` error becomes the service's uniform `404`.
+ */
+export function serveFetch(service, seen = []) {
+  return async (url, init) => {
+    seen.push({ url, headers: init.headers, body: init.body });
+    try {
+      const answer = await service.post(url, JSON.parse(init.body));
+      return { status: 200, json: async () => answer };
+    } catch (error) {
+      if (error instanceof Refused) return { status: 404, json: async () => ({}) };
+      throw error;
+    }
+  };
+}

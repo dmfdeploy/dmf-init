@@ -1,0 +1,154 @@
+// The screens of the approval page and the moves between them (the plan's "The link names the
+// screen"). One `Screens` object serves one session. A newer link replaces it: `isCurrent` turns
+// false, and from then on no click, timer or late answer draws a screen, sends a request or makes
+// a credential call.
+
+import { createApi } from "./api.js";
+import { messageFor } from "./errortext.js";
+import { proposeLabel } from "./label.js";
+import { watchResult } from "./result.js";
+import { TEXT, compareLine, nameLine } from "./text.js";
+import { secondPasskeyWarning } from "./warning.js";
+import { PageError } from "./webauthn.js";
+
+export function element(doc, tag, text, attributes = {}) {
+  const node = doc.createElement(tag);
+  node.textContent = text;
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+export class Screens {
+  /** `link` is `{ session, name }`. `flows` holds the two roles, so a test can stand in for them. */
+  constructor(doc, win, link, flows, isCurrent) {
+    Object.assign(this, { doc, win, flows, isCurrent, session: link.session, name: link.name });
+    this.root = doc.getElementById("app");
+    this.status = element(doc, "p", "", { role: "status" });
+    this.startedAt = win.performance.now(); // the page's own clock starts when it reads the link
+    this.code = ""; // the installer's code: in memory only, sent in one request's body
+    this.env = this.makeEnv();
+  }
+
+  makeEnv() {
+    const { win, isCurrent } = this;
+    const replaced = () => new Error("this session was replaced by a newer link");
+    const live = () => { if (!isCurrent()) throw replaced(); };
+    const post = createApi(win.fetch.bind(win));
+    const guard = (name) => async (...args) => {
+      live();
+      const result = await win.navigator.credentials[name](...args);
+      live();
+      return result;
+    };
+    this.replaced = replaced;
+    return {
+      post: async (path, body) => { live(); return post(path, body); },
+      credentials: { create: guard("create"), get: guard("get") },
+      now: () => win.performance.now(), rpId: win.location.hostname, origin: win.location.origin,
+    };
+  }
+
+  el(tag, text, attributes) { return element(this.doc, tag, text, attributes); }
+
+  button(text, onClick) {
+    const node = this.el("button", text);
+    node.addEventListener("click", () => { if (this.isCurrent()) onClick(); });
+    return node;
+  }
+
+  show(text) { if (this.isCurrent()) this.status.textContent = text; }
+
+  draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }
+
+  async run(task) {
+    try {
+      await task();
+    } catch (error) {
+      this.show(messageFor(error, this.win.location.hostname));
+      // W17's screen has no button: the person starts again from the console.
+      if (error instanceof PageError && error.key === "secondPasskey") this.draw(this.status);
+    }
+  }
+
+  /** Open the screen that a link's name gives. `remove` has no view yet, so it opens S. */
+  open() {
+    const screens = { first: () => this.codeScreen(), new: () => this.makeScreen(false), approve: () => this.approveScreen() };
+    (screens[this.name] ?? (() => this.choose()))();
+  }
+
+  choose() {
+    this.draw(this.el("p", "What do you want to do?"),
+      this.button("Set up the first passkey", () => this.codeScreen()),
+      this.button("Add a passkey on this device", () => this.makeScreen(false)),
+      this.button("Approve a new device", () => this.approveScreen()));
+  }
+
+  codeScreen() {
+    const field = this.el("input", "", { id: "code", autocomplete: "off", maxlength: "8" });
+    const next = this.button("Continue", () => {
+      this.code = field.value.trim().toUpperCase();
+      field.value = "";
+      this.makeScreen(this.code !== "");
+    });
+    this.draw(this.el("label", "Enter the code that the installer shows.", { for: "code" }), field, next);
+  }
+
+  makeScreen(first) {
+    const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
+    label.value = proposeLabel(this.win.navigator.userAgent);
+    this.status.textContent = "";
+    const make = this.button("Make passkey", () => this.run(async () => {
+      const sent = this.code;
+      this.code = "";
+      this.show("Waiting for the passkey prompt.");
+      const made = await this.flows.runNewDevice(this.env, this.session, sent, label.value);
+      this.waitForResult(made, first);
+    }));
+    this.draw(this.el("label", "Name for this passkey", { for: "label" }), label,
+      this.el("p", nameLine(this.win.location.hostname)), make, this.status);
+  }
+
+  /** N3: the 16 characters stay on screen while the page asks for the result. */
+  waitForResult({ fingerprint, credentialId }, first) {
+    const sentence = this.el("p", compareLine(fingerprint, first), { id: "fingerprint" });
+    const watch = watchResult({
+      env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
+      isCurrent: this.isCurrent,
+      onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
+      onEnded: () => { this.status.textContent = TEXT.ended; this.draw(sentence, this.status); },
+      onFailed: (error) => this.show(messageFor(error, this.win.location.hostname)),
+    });
+    const cancel = this.button("Cancel", () => {
+      watch.stop();
+      this.status.textContent = TEXT.differ;
+      this.draw(sentence, this.status);
+    });
+    this.status.textContent = TEXT.waiting;
+    this.draw(sentence, this.status, cancel);
+  }
+
+  approveScreen() {
+    this.draw(this.status);
+    this.run(async () => {
+      this.env.confirm = (text) => this.confirmation(text);
+      const { groups } = await this.flows.runEnrolled(this.env, this.session);
+      this.show(TEXT.enrolled);
+      const found = secondPasskeyWarning(groups);
+      const warning = found ? [this.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
+      this.draw(this.status, ...warning); // A3
+    });
+  }
+
+  confirmation(text) {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent()) throw this.replaced();
+      const yes = this.el("button", "They match");
+      const no = this.el("button", "They differ, cancel");
+      this.root.append(this.el("p", text, { id: "fingerprint" }), yes, no);
+      // A click on a button of a replaced session ends the flow instead of answering it.
+      const answer = (value) => () => (this.isCurrent() ? resolve(value) : reject(this.replaced()));
+      yes.addEventListener("click", answer(true));
+      no.addEventListener("click", answer(false));
+    });
+  }
+}

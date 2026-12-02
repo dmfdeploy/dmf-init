@@ -45,7 +45,9 @@ const kinds = (posts) => posts.map(({ path, body }) => `${path.split("/").pop()}
 
 test("G9's fingerprint comes out of a full run, from this device's own result (case 28)", async () => {
   const { run, credentials } = await setup();
-  assert.equal(await run(), "P24O MYH5 FW4E RT4P");
+  const made = await run();
+  assert.equal(made.fingerprint, "P24O MYH5 FW4E RT4P");
+  assert.equal(made.credentialId, toB64url(CREDENTIAL)); // the ID the result call names
   assert.equal(credentials.calls.get.length, 1); // the bind assertion only: the output came with the registration
 });
 

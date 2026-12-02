@@ -69,12 +69,12 @@ test("a list that isn't an array of base64url strings is a mismatch and no creat
 
 test("InvalidStateError on a later enrollment is W17, with the page's host and no way to retry (case 74)", async () => {
   const { run } = await setup({ service: { exclude: listed }, failWith: failing("InvalidStateError") });
-  const page = fakePage(`#${LINK}`);
+  const page = fakePage(`#${LINK}.new`);
   mount(page.doc, page.win, { runNewDevice: () => run().catch((error) => {
     assert.equal(error.errorName, "InvalidStateError"); // the page's state keeps the name
     throw error;
   }) });
-  page.press("Add a passkey on this device");
+  page.press("Make passkey");
   await settled(page);
   const text = page.app.textContent;
   assert.equal(text, secondPasskeyText(page.win.location.hostname));
@@ -107,9 +107,9 @@ test("no error name appears in any text of the page or in any request body", asy
   const names = ["InvalidStateError", "NotAllowedError", "AbortError", "UnknownError"];
   for (const name of names) {
     const { run, posts } = await setup({ service: { exclude: listed }, failWith: failing(name) });
-    const page = fakePage(`#${LINK}`);
+    const page = fakePage(`#${LINK}.new`);
     mount(page.doc, page.win, { runNewDevice: () => run() });
-    page.press("Add a passkey on this device");
+    page.press("Make passkey");
     await settled(page);
     assert.ok(posts.length > 0 && page.app.textContent.length > 0 && !page.app.textContent.includes("Waiting"), name);
     assert.ok(!page.app.textContent.includes(name), name);
@@ -121,16 +121,16 @@ test("no error name appears in any text of the page or in any request body", asy
 
 test("the excluded IDs appear in no text of the page (decision 134)", async () => {
   const { run } = await setup({ service: { exclude: listed } });
-  const page = fakePage(`#${LINK}`);
-  mount(page.doc, page.win, { runNewDevice: async () => { await run(); return "P24O MYH5 FW4E RT4P"; } });
-  page.press("Add a passkey on this device");
+  const page = fakePage(`#${LINK}.new`);
+  mount(page.doc, page.win, { runNewDevice: async () => { await run(); return { fingerprint: "P24O MYH5 FW4E RT4P", credentialId: "AAAA" }; } });
+  page.press("Make passkey");
   await settled(page);
   assert.equal(page.app.find((n) => n.attributes.id === "fingerprint").length, 1); // the flow did finish
   for (const id of listed) assert.ok(!page.app.textContent.includes(id));
-  const failedPage = fakePage(`#${LINK}`);
+  const failedPage = fakePage(`#${LINK}.new`);
   const { run: failRun } = await setup({ service: { exclude: listed }, failWith: failing("InvalidStateError") });
   mount(failedPage.doc, failedPage.win, { runNewDevice: async () => failRun() });
-  failedPage.press("Add a passkey on this device");
+  failedPage.press("Make passkey");
   await settled(failedPage);
   assert.equal(failedPage.app.textContent, secondPasskeyText(RP_ID.replace(RP_ID, failedPage.win.location.hostname)));
   for (const id of listed) assert.ok(!failedPage.app.textContent.includes(id));
@@ -172,7 +172,7 @@ test("a label outside the rule stops the flow before begin (case 53)", async () 
 });
 
 test("the page refuses a wrong name before any call, shows the name message and keeps the field", async () => {
-  const page = fakePage(`#${LINK}`);
+  const page = fakePage(`#${LINK}.new`);
   const seen = [];
   mount(page.doc, page.win, { runNewDevice: async (env, session, code, label) => {
     seen.push(label);
@@ -180,7 +180,7 @@ test("the page refuses a wrong name before any call, shows the name message and 
   } });
   const [field] = page.app.find((n) => n.attributes.id === "label");
   field.value = "-bad";
-  page.press("Add a passkey on this device");
+  page.press("Make passkey");
   await settled(page);
   assert.deepEqual(seen, ["-bad"]);
   assert.match(page.app.textContent, new RegExp(TEXT.label.slice(0, 40)));
@@ -188,7 +188,7 @@ test("the page refuses a wrong name before any call, shows the name message and 
 });
 
 test("N1 has one text input with a visible label element, a proposal, maxlength 40 and its line", () => {
-  const page = fakePage(`#${LINK}`);
+  const page = fakePage(`#${LINK}.new`);
   page.win.navigator.userAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/130.0 Mobile/15E148 Safari/604.1";
   mount(page.doc, page.win, {});
   const [field] = page.app.find((n) => n.attributes.id === "label");
