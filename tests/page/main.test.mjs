@@ -84,3 +84,64 @@ test("the new device's finished screen shows the warning's label once (case 42)"
   assert.equal(warning.textContent.match(/Recommended/g).length, 1);
   assert.equal(page.app.textContent.match(/Recommended/g).length, 1);
 });
+
+// A flow that a newer link replaced sends nothing more. The stand-in flows below use the env the
+// page gives them, the way the real flows do.
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+const withNetwork = (page) => {
+  const sent = [];
+  page.win.fetch = async (path) => { sent.push(path); return { status: 200, json: async () => ({}) }; };
+  return sent;
+};
+
+test("an approver whose assertion returns after a newer link sends no release and no commit", async () => {
+  const page = fakePage(`#${FIRST}`);
+  const sent = withNetwork(page);
+  const prompt = deferred();
+  page.win.navigator.credentials = { get: () => prompt.promise };
+  mount(page.doc, page.win, { runEnrolled: async (env) => {
+    await env.credentials.get({});
+    await env.post("/finish", {});
+    return { groups: [] };
+  } });
+  page.press(APPROVE);
+  await settle();
+  page.follow(`#${SECOND}`);
+  prompt.resolve({});
+  await settle();
+  assert.deepEqual(sent, []);
+});
+
+test("a new device replaced during its create call sends no finish request", async () => {
+  const page = fakePage(`#${FIRST}`);
+  const sent = withNetwork(page);
+  const prompt = deferred();
+  page.win.navigator.credentials = { create: () => prompt.promise };
+  mount(page.doc, page.win, { runNewDevice: async (env) => {
+    await env.post("/begin", {});
+    await env.credentials.create({});
+    await env.post("/finish", {});
+    return "X";
+  } });
+  page.press(ADD);
+  await settle();
+  page.follow(`#${SECOND}`);
+  prompt.resolve({});
+  await settle();
+  assert.deepEqual(sent, ["/begin"]);
+});
+
+test("a flow that no newer link replaced still runs to the end", async () => {
+  const page = fakePage(`#${FIRST}`);
+  const sent = withNetwork(page);
+  page.win.navigator.credentials = { get: async () => ({}) };
+  mount(page.doc, page.win, { runEnrolled: async (env) => {
+    await env.credentials.get({});
+    await env.post("/finish", {});
+    return { groups: [] };
+  } });
+  page.press(APPROVE);
+  await settle();
+  assert.deepEqual(sent, ["/finish"]);
+  assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
+});
