@@ -173,9 +173,10 @@ export class Removal {
   failed(error, phase) {
     if (this.replaced()) return;
     if (this.phase !== phase) return;
-    if (error instanceof Refused) { this.stop(TEXT.removeRefused); return; } // W12
+    // W12. Before `finish`, nothing is committed, so in `loading` and `choosing` every error from a
+    // current flow ends here, a refusal or not (a body that isn't JSON, for one).
+    if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(TEXT.removeRefused); return; }
     this.busy = false;
-    if (phase === "loading" || phase === "choosing") { this.phase = "ended"; return; } // a replaced flow: nothing shows
     // R2 stays, and "Remove" works again. A failed check shows no cause.
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
