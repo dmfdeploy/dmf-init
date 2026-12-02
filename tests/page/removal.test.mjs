@@ -485,13 +485,17 @@ test("a refused finish shows W12 alone", async () => {
   assert.ok(!run.page.app.textContent.includes(REMOVED));
 });
 
-test("an answer that is neither done nor unknown leaves R2, shows no cause and never says removed", async () => {
-  for (const raw of [{ result: "maybe" }, "done", null, {}]) {
-    const run = await onR2({ removal: () => ({ raw }) });
+test("a 200 finish answer with no recognized result shows W16 with Try again alone, and Try again with done says removed after one prompt", async () => {
+  for (const raw of [{}, { result: "maybe" }, "done", null]) {
+    const run = await onR2({ removal: (n) => (n === 1 ? { raw } : "done") });
     run.page.press("Remove");
-    await until(() => run.ran.settle === 1, "the page to take the answer");
-    assert.equal(prose(run.page), R2_LINE);
-    assert.ok(texts(run.page).includes("Remove"));
+    await until(() => prose(run.page) === PENDING, "W16");
+    assert.deepEqual(texts(run.page), ["Try again"]);
+    run.page.press("Try again");
+    await until(() => run.page.app.textContent === REMOVED, "the result");
+    assert.equal(run.credentials.calls.get.length, 1, JSON.stringify(raw));
+    assert.equal(finishes(run).length, 2);
+    assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
   }
 });
 
@@ -511,6 +515,22 @@ test("unknown shows W16 with Try again, which resends the kept response with no 
   assert.equal(finishes(run).length, 3);
   assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
   assert.deepEqual(finishes(run)[2].body, finishes(run)[0].body);
+});
+
+test("a 200 answer with no recognized result on Try again leaves W16 with a Try again that works", async () => {
+  for (const raw of [{}, { result: "maybe" }, null]) {
+    const run = await onR2({ removal: (n) => (n === 1 ? "unknown" : n === 2 ? { raw } : "done") });
+    run.page.press("Remove");
+    await until(() => prose(run.page) === PENDING, "W16");
+    run.page.press("Try again");
+    await until(() => run.ran.settle === 2, "the page to take the retry answer");
+    assert.equal(prose(run.page), PENDING, JSON.stringify(raw));
+    assert.deepEqual(texts(run.page), ["Try again"]);
+    run.page.press("Try again");
+    await until(() => run.page.app.textContent === REMOVED, "the result");
+    assert.equal(run.credentials.calls.get.length, 1);
+    assert.equal(finishes(run).length, 3);
+  }
 });
 
 test("a 200 finish answer with a body that can't be parsed shows W16, and Try again resends the kept response", async () => {
@@ -547,7 +567,7 @@ test("a network failure on finish shows W16, and Try again resends the kept resp
   await until(() => prose(run.page) === PENDING, "W16");
   assert.deepEqual(texts(run.page), ["Try again"]);
   run.page.press("Try again");
-  await until(() => run.ran.failed > 0 && run.removal.busy === false, "the second failure");
+  await until(() => run.ran.settle === 2, "the second failure");
   assert.equal(prose(run.page), PENDING);
   assert.deepEqual(texts(run.page), ["Try again"]);
   run.page.press("Try again");
