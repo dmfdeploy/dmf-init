@@ -46,8 +46,20 @@ export function start(doc, win, session, flows = { runNewDevice, runEnrolled }, 
   const root = doc.getElementById("app");
   const status = element(doc, "p", "", { role: "status" });
   const show = (text) => { if (isCurrent()) status.textContent = text; };
+  // The old session's flow sends nothing more: once a newer link replaced this session, each
+  // request and each browser call throws before it starts, and again when a browser call returns.
+  const replaced = () => new Error("this session was replaced by a newer link");
+  const live = () => { if (!isCurrent()) throw replaced(); };
+  const post = createApi(win.fetch.bind(win));
+  const guard = (name) => async (...args) => {
+    live();
+    const result = await win.navigator.credentials[name](...args);
+    live();
+    return result;
+  };
   const env = {
-    post: createApi(win.fetch.bind(win)), credentials: win.navigator.credentials,
+    post: async (path, body) => { live(); return post(path, body); },
+    credentials: { create: guard("create"), get: guard("get") },
     now: () => win.performance.now(), rpId: win.location.hostname, origin: win.location.origin,
   };
   const warning = (groups) => {
