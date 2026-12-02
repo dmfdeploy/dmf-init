@@ -605,6 +605,22 @@ test("a click on an entry, on Remove and on Try again after a newer link starts 
   assert.ok(startScreen(third.page));
 });
 
+test("a newer link leaves no timer of the old flow, while R1 shows and while the list is in flight", async () => {
+  const shown = await onList();
+  assert.equal(shown.page.clock.waiting, 1);
+  shown.page.follow(`#${SECOND}`);
+  assert.equal(shown.page.clock.waiting, 0);
+  const gate = held();
+  const loading = await setup({ list: () => () => gate.promise });
+  await until(() => listings(loading).length === 1, "the listing call");
+  assert.equal(loading.page.clock.waiting, 1);
+  loading.page.follow(`#${SECOND}`);
+  assert.equal(loading.page.clock.waiting, 0);
+  gate.resolve(PASSKEYS);
+  await until(() => loading.ran.replaced > 0, "the page to take the late list");
+  assert.equal(loading.page.clock.waiting, 0);
+});
+
 test("W2 never shows for a replaced session while R1's clock runs", async () => {
   const run = await onList();
   run.page.follow(`#${SECOND}`);
