@@ -11,7 +11,9 @@ import { runEnrolled as realRunEnrolled } from "../../src/dmf_init/approval/page
 import { runNewDevice as realNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
 import { mount, readLink } from "../../src/dmf_init/approval/page/main.js";
 import { RESULT_ASK, SESSION_MS, WAIT_HINT_MS } from "../../src/dmf_init/approval/page/result.js";
+import { Screens } from "../../src/dmf_init/approval/page/screens.js";
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
+import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, newDeviceService, serveFetch } from "./support/service.mjs";
 import { until } from "./support/wait.mjs";
@@ -21,6 +23,7 @@ const SECOND = "EBESExQVFhcYGRobHB0eHw";
 const CHARACTERS = "P24O MYH5 FW4E RT4P";
 const CREDENTIAL = CREDENTIAL_ID;
 const MAKE = "Make passkey";
+const CREDENTIAL_ID_BYTES = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 
 // W2's text for the new device, and W9's, as the plan words them.
 const ENDED = "This session has ended, and this page can't tell whether the passkey was added. Look at the "
@@ -741,6 +744,34 @@ test("a first enrollment with a wrong name keeps the code, and the right name se
   await until(() => stand.posts.length >= 1, "register begin");
   assert.deepEqual(codes, ["ABCD2345"]);
   assert.deepEqual(stand.posts[0].body, { session: FIRST, step: "register", code: "ABCD2345" });
+});
+
+test("a first enrollment whose create call fails once sends the code in both register begin requests, and N3 clears it", async () => {
+  const page = fakePage(`#${FIRST}.first`);
+  const stand = newDeviceService();
+  page.win.fetch = serveFetch(stand);
+  const key = await makeKey({
+    kty: "EC", crv: "P-256", d: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
+    x: "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY", y: "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU" });
+  page.win.navigator.credentials = fakeCredentials({
+    origin: page.win.location.origin, rpId: page.win.location.hostname, credentialId: CREDENTIAL_ID_BYTES, key,
+    registrationPrf: "output",
+    failWith: (kind, n) => (kind === "create" && n === 1 ? new Error("the prompt was cancelled") : null),
+  });
+  const screens = new Screens(page.doc, page.win, { session: FIRST, name: "first" },
+    { runNewDevice: realNewDevice, runEnrolled: realRunEnrolled }, () => true);
+  screens.open();
+  fields(page)[0].value = "abcd2345";
+  page.press("Continue");
+  page.press(MAKE);
+  await until(() => stand.posts.length >= 1 && !screens.making, "the first attempt to fail");
+  assert.equal(screens.code, "ABCD2345"); // a failed flow keeps the code for the retry
+  page.press(MAKE);
+  await until(() => onN3(page), "N3 after the retry");
+  const begins = stand.posts.filter((p) => p.body.step === "register" && "code" in p.body && p.path.endsWith("/begin"));
+  assert.equal(begins.length, 2);
+  for (const begin of begins) assert.equal(begin.body.code, "ABCD2345");
+  assert.equal(screens.code, ""); // N3 reached: no later path can send it
 });
 
 // ---- A1: the first credential call repeats until the details arrive ----
