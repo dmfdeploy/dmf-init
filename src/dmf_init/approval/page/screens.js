@@ -1,12 +1,12 @@
 // The screens of the approval page and the moves between them (the plan's "The link names the
-// screen"). One `Screens` object serves one session. A newer link replaces it: `isCurrent` turns
-// false, and from then on no click, timer or late answer draws a screen, sends a request or makes
-// a credential call.
+// screen"). One `Screens` object serves one session. Once a newer link replaces it, no click,
+// timer or late answer draws a screen, sends a request or makes a credential call.
 
 import { createApi } from "./api.js";
 import { waitForDetails } from "./details.js";
 import { messageFor } from "./errortext.js";
 import { checkLabel, proposeLabel } from "./label.js";
+import { Removal } from "./removal.js";
 import { watchResult } from "./result.js";
 import { TEXT, compareLine, nameLine } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
@@ -20,7 +20,7 @@ export function element(doc, tag, text, attributes = {}) {
 }
 
 export class Screens {
-  /** `link` is `{ session, name }`. `flows` holds the two roles, so a test can stand in for them. */
+  /** `link` is `{ session, name }`. `flows` holds the two roles, so a test can stand in. */
   constructor(doc, win, link, flows, isCurrent) {
     Object.assign(this, { doc, win, flows, isCurrent, session: link.session, name: link.name });
     this.root = doc.getElementById("app");
@@ -28,8 +28,9 @@ export class Screens {
     this.startedAt = win.performance.now(); // the page's own clock starts when it reads the link
     this.code = ""; // the installer's code: in memory only, sent in one request's body
     this.making = false; // one new-device flow per session at a time
-    this.budget = { calls: 0 }; // the result calls of this session, counted in one place
+    this.budget = { calls: 0 }; // the result calls of this session
     this.env = this.makeEnv();
+    this.removal = new Removal(this);
   }
 
   makeEnv() {
@@ -73,9 +74,12 @@ export class Screens {
     }
   }
 
-  /** Open the screen that a link's name gives. `remove` has no view yet, so it opens S. */
+  /** Open the screen that a link's name gives. A link with no readable name opens S. */
   open() {
-    const screens = { first: () => this.codeScreen(), new: () => this.makeScreen(false), approve: () => this.approveScreen() };
+    const screens = {
+      first: () => this.codeScreen(), new: () => this.makeScreen(false), approve: () => this.approveScreen(),
+      remove: () => this.removal.open(),
+    };
     (screens[this.name] ?? (() => this.choose()))();
   }
 
@@ -83,7 +87,8 @@ export class Screens {
     this.draw(this.el("p", "What do you want to do?"),
       this.button("Set up the first passkey", () => this.codeScreen()),
       this.button("Add a passkey on this device", () => this.makeScreen(false)),
-      this.button("Approve a new device", () => this.approveScreen()));
+      this.button("Approve a new device", () => this.approveScreen()),
+      this.button("Remove a passkey", () => this.removal.open()));
   }
 
   codeScreen() {

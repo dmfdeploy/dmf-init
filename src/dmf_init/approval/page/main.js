@@ -5,8 +5,8 @@
 // the name. The code goes in one field and only in the body of the register `begin` request.
 //
 // Roles: set up the first passkey or add a passkey on this device (the installer's code or not),
-// and approve a new passkey from an enrolled device. A removal view isn't built: the service's
-// `begin remove-approve` needs the credential ID, and no route lists the credentials.
+// approve a new passkey from an enrolled device, and remove a passkey. The removal's first
+// `begin remove-approve` lists the enrolled passkeys, and its second names the one to remove.
 
 import { runEnrolled } from "./enrolled.js";
 import { messageFor } from "./errortext.js";
