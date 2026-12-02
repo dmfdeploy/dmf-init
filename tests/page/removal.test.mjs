@@ -42,13 +42,13 @@ const finishes = (run) => steps(run).filter((p) => p.path.endsWith("finish"));
 const listings = (run) => steps(run).filter((p) => p.path.endsWith("begin") && p.body.credential === undefined);
 
 /** A page at `fragment` whose requests go to a scripted service and whose prompts go to a fake authenticator. */
-async function setup(service = {}, { fragment = `#${SESSION}.remove`, auth = {} } = {}) {
+async function setup(service = {}, { fragment = `#${SESSION}.remove`, auth = {}, wrap = (fetch) => fetch } = {}) {
   const page = fakePage(fragment);
   const credentials = fakeCredentials({ origin: ORIGIN, rpId: RP_ID, credentialId: BYTES, key: await makeKey(), ...auth });
   page.win.navigator.credentials = credentials;
   const stand = newDeviceService(service);
   const seen = [];
-  page.win.fetch = serveFetch(stand, seen);
+  page.win.fetch = wrap(serveFetch(stand, seen));
   const removal = mount(page.doc, page.win, {})().removal;
   // How often each continuation of the page ran. A test waits on these instead of on event-loop turns.
   const ran = { choose: 0, remove: 0, retry: 0, settle: 0, failed: 0, replaced: 0 };
@@ -511,6 +511,26 @@ test("unknown shows W16 with Try again, which resends the kept response with no 
   assert.equal(finishes(run).length, 3);
   assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
   assert.deepEqual(finishes(run)[2].body, finishes(run)[0].body);
+});
+
+test("a 200 finish answer with a body that can't be parsed shows W16, and Try again resends the kept response", async () => {
+  // The real `createApi` runs on a fake fetch whose first `finish` answer is a 200 with a broken body.
+  let broken = true;
+  const wrap = (fetch) => async (url, init) => {
+    const response = await fetch(url, init);
+    if (!url.endsWith("/finish") || !broken) return response;
+    broken = false;
+    return { status: 200, json: async () => JSON.parse("{\"result\": ") };
+  };
+  const run = await onR2({ removal: () => "done" }, { wrap });
+  run.page.press("Remove");
+  await until(() => prose(run.page) === PENDING, "W16");
+  assert.deepEqual(texts(run.page), ["Try again"]);
+  run.page.press("Try again");
+  await until(() => run.page.app.textContent === REMOVED, "the result");
+  assert.equal(run.credentials.calls.get.length, 1);
+  assert.equal(finishes(run).length, 2);
+  assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
 });
 
 test("the page repeats W16's call on its own never", async () => {
