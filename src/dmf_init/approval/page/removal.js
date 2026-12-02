@@ -6,8 +6,8 @@
 // session holds one removal: a tap while a call or a prompt is open starts nothing. A flow that a
 // newer link replaced sends no request and makes no credential call, because `env` checks it
 // before and after each one, and draws nothing, because `Screens.draw` and `show` check it. It
-// keeps no answer either: `drop` clears them when the link is replaced, and each call that returns
-// late finds the flow replaced and ends there.
+// keeps no answer and no timer either: `drop` clears them when the link is replaced, and each call
+// that returns late finds the flow replaced and ends there.
 
 import { Refused } from "./api.js";
 import { fromB64url } from "./bytes.js";
@@ -164,8 +164,9 @@ export class Removal {
     else this.s.show(key === "attachment" ? TEXT.attachment : "");
   }
 
-  /** Forget every kept answer. The page calls this when a newer link replaces the flow. */
+  /** Forget every kept answer and stop R1's timer. The page calls this when a newer link replaces the flow. */
   drop() {
+    this.s.win.clearTimeout(this.clock);
     this.begun = null;
     this.chosen = null;
     this.response = null;
