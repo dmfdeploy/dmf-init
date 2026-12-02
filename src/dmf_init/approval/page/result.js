@@ -29,13 +29,13 @@ export async function askResult(env, session, credentialId) {
 /**
  * Ask on a timer until `onDone`, `stop()`, the session's end or a newer link. `startedAt` is the
  * page's clock (`win.performance.now()`) when it read the link. `onEnded` runs once when the 10
- * minutes pass. A refusal, and an answer that is neither `done` nor "not yet", change nothing:
+ * minutes pass. `budget` counts the calls and may be shared, so a session's calls stay within the
+ * bound whatever starts. A refusal, and an answer that is neither `done` nor "not yet", change nothing:
  * after the bind the page holds no answer from the server that nothing was changed, so it shows
  * no text for them and asks again within the bound. Returns `{ stop }`.
  */
-export function watchResult({ env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded }) {
+export function watchResult({ env, win, session, credentialId, isCurrent, startedAt, onDone, onEnded, budget = { calls: 0 } }) {
   let stopped = false;
-  let calls = 0;
   let pending = null;
   let ender = null;
   const left = () => SESSION_MS - (win.performance.now() - startedAt);
@@ -55,8 +55,8 @@ export function watchResult({ env, win, session, credentialId, isCurrent, starte
   function ask() {
     if (!alive()) return;
     if (left() <= 0) { end(); return; }
-    if (calls >= RESULT_ASK.maxCalls) return; // the 10 minutes' timer ends the wait
-    calls += 1;
+    if (budget.calls >= RESULT_ASK.maxCalls) return; // the 10 minutes' timer ends the wait
+    budget.calls += 1;
     askResult(env, session, credentialId).then(answered, later);
   }
 

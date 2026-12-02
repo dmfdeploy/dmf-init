@@ -609,3 +609,107 @@ test("a click on N1's Make passkey after a newer link starts no flow", async () 
   await until(() => startScreen(page), "the replacing session's screen");
   assert.equal(started, 0);
 });
+
+// ---- the page's clock at N3, and a second click on Make passkey ----
+
+/** A page on N1 whose new-device flow waits until the test lets it go, and counts its starts. */
+function gated(service = {}) {
+  const gate = held();
+  const count = { started: 0 };
+  const flows = { runNewDevice: async () => { count.started += 1; await gate.promise; return { fingerprint: CHARACTERS, credentialId: CREDENTIAL }; } };
+  const run = serve(`#${FIRST}.new`, service, flows);
+  return { ...run, gate, count, make: run.page.buttons()[0] };
+}
+
+test("when the clock is past the 10 minutes before Make passkey resolves, W2 is the last screen: no Cancel, no result call", async () => {
+  const { page, asked, gate, make } = gated();
+  make.click();
+  await page.clock.advance(SESSION_MS + 1000);
+  gate.resolve();
+  await until(() => page.app.textContent.endsWith(ENDED), "W2's text shown");
+  assert.equal(page.buttons().length, 0);
+  assert.ok(!texts(page).includes("Cancel"));
+  await page.clock.advance(SESSION_MS);
+  assert.equal(asked().length, 0);
+  assert.ok(page.app.textContent.endsWith(ENDED));
+});
+
+test("when the clock is exactly at the 10 minutes before Make passkey resolves, W2 is the last screen", async () => {
+  const { page, asked, gate, make } = gated();
+  make.click();
+  await page.clock.advance(SESSION_MS);
+  gate.resolve();
+  await until(() => page.app.textContent.endsWith(ENDED), "W2's text shown");
+  assert.equal(page.buttons().length, 0);
+  assert.equal(asked().length, 0);
+});
+
+test("a second click on Make passkey while a flow runs starts nothing: one flow, one result call at a time", async () => {
+  const wait = held();
+  const { page, asked, gate, count, make, seen } = gated({ result: () => () => wait.promise });
+  make.click();
+  make.click();
+  await page.clock.advance(1);
+  assert.equal(count.started, 1);
+  gate.resolve();
+  await until(() => onN3(page) && asked().length >= 1, "N3 shown and the first result call made");
+  make.click(); // the flow has finished its first step: still the session's one flow
+  await page.clock.advance(RESULT_ASK.everyMs * 3);
+  assert.equal(count.started, 1);
+  assert.equal(asked().length, 1); // the held call blocks the next
+  assert.equal(seen.filter((r) => r.url === "/v1/enroll/result").length, 1);
+});
+
+test("Cancel after a double click stops every asking", async () => {
+  const { page, asked, gate, make } = gated();
+  make.click();
+  make.click();
+  gate.resolve();
+  await until(() => onN3(page) && asked().length >= 1, "N3 shown and the first result call made");
+  page.press("Cancel");
+  const before = asked().length;
+  await page.clock.advance(SESSION_MS * 2);
+  assert.equal(asked().length, before);
+  assert.equal(before, 1);
+});
+
+test("the result calls of a session stay within the bound whatever clicks happen", async () => {
+  const kept = RESULT_ASK.maxCalls;
+  RESULT_ASK.maxCalls = 3;
+  try {
+    const { page, asked, gate, make } = gated();
+    make.click();
+    make.click();
+    gate.resolve();
+    await until(() => onN3(page) && asked().length >= 1, "N3 shown and the first result call made");
+    make.click();
+    await page.clock.advance(RESULT_ASK.everyMs * 20);
+    assert.equal(asked().length, 3);
+  } finally {
+    RESULT_ASK.maxCalls = kept;
+  }
+});
+
+test("after a failed flow Make passkey works again, and a click during the retry starts nothing", async () => {
+  const page = fakePage(`#${FIRST}.new`);
+  const stand = newDeviceService();
+  page.win.fetch = serveFetch(stand);
+  const retry = held();
+  let started = 0;
+  mount(page.doc, page.win, { runNewDevice: async () => {
+    started += 1;
+    if (started === 1) throw new Error("the prompt was cancelled");
+    await retry.promise;
+    return { fingerprint: CHARACTERS, credentialId: CREDENTIAL };
+  } });
+  const make = page.buttons()[0];
+  make.click();
+  await until(() => started === 1 && !/Waiting for the passkey prompt/.test(page.app.textContent), "the failure shown");
+  assert.ok(!onN3(page));
+  make.click();
+  make.click();
+  await page.clock.advance(1);
+  assert.equal(started, 2);
+  retry.resolve();
+  await until(() => onN3(page), "N3 after the retry");
+});
