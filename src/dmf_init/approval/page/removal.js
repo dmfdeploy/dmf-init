@@ -128,6 +128,7 @@ export class Removal {
       this.stop(TEXT.removeNotDone); // W18
       return;
     }
+    if (this.replaced()) return; // the check ended after a newer link: no prompt, and nothing kept
     try {
       const taken = await assertion(ask);
       this.response = taken.response;
