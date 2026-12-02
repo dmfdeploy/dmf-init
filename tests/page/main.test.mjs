@@ -95,7 +95,7 @@ test("a link opened in a tab that shows the page replaces the missing-link messa
   assert.equal(page.app.textContent, TEXT.noLink);
   page.follow(`#${FIRST}`);
   assert.notEqual(page.app.textContent, TEXT.noLink);
-  assert.equal(page.buttons().length, 3);
+  assert.equal(page.buttons().length, 4);
 });
 
 test("a link with a name but no session ID shows the missing-link message", () => {
@@ -135,21 +135,27 @@ test("approve opens A1 and starts the approving flow at once, with no button to 
   assert.deepEqual(texts(page), ["They match", "They differ, cancel"]);
 });
 
-test("remove opens the start screen, and so do no name and an unreadable name", () => {
-  for (const tail of [".remove", "", ".other", "."]) {
+test("remove opens R1 and asks for the list at once, and no name and an unreadable name open the start screen", async () => {
+  const run = serve(`#${FIRST}.remove`);
+  await until(() => run.stand.posts.length === 1, "the listing call");
+  assert.deepEqual(run.stand.posts[0], { path: "/v1/enroll/begin", body: { session: FIRST, step: "remove-approve" } });
+  assert.ok(!startScreen(run.page));
+  for (const tail of ["", ".other", "."]) {
     const page = fakePage(`#${FIRST}${tail}`);
     mount(page.doc, page.win, {});
     assert.match(page.app.textContent, /^What do you want to do\?/, tail);
-    assert.deepEqual(texts(page), ["Set up the first passkey", "Add a passkey on this device", "Approve a new device"], tail);
+    assert.deepEqual(texts(page), ["Set up the first passkey", "Add a passkey on this device", "Approve a new device",
+      "Remove a passkey"], tail);
   }
 });
 
 // ---- the start screen ----
 
-test("S offers three choices and no removal, and a choice shows its screen alone", async () => {
+test("S offers four choices, and a choice shows its screen alone", async () => {
   const page = fakePage(`#${FIRST}`);
+  page.win.fetch = serveFetch(newDeviceService());
   mount(page.doc, page.win, approver([]));
-  assert.ok(!page.app.textContent.includes("Remove"));
+  assert.ok(texts(page).includes("Remove a passkey"));
   page.press("Set up the first passkey");
   assert.deepEqual(texts(page), ["Continue"]);
   assert.ok(!page.app.textContent.includes("What do you want to do?"));
@@ -160,6 +166,10 @@ test("S offers three choices and no removal, and a choice shows its screen alone
   page.press("Approve a new device");
   await until(() => confirming(page), "A1's confirmation buttons");
   assert.deepEqual(texts(page), ["They match", "They differ, cancel"]);
+  page.follow(`#${FIRST}`);
+  page.press("Remove a passkey");
+  await until(() => texts(page).length === 2, "R1's entries");
+  assert.ok(!page.app.textContent.includes("What do you want to do?"));
 });
 
 test("the button that adds a passkey on this device is named Make passkey on N1", () => {

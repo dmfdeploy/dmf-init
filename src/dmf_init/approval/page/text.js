@@ -37,6 +37,20 @@ export const TEXT = {
   otherEnded: "This page's 10 minutes for this session have passed. A change sent from another screen or device "
     + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
     + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.",
+  removeList: "These passkeys are enrolled. Choose the one to remove.",
+  removeLoading: "Loading the passkeys.",
+  removing: "Removing the passkey. Keep this page open.",
+  removed: "The passkey was removed.",
+  removeLast: "The last passkey can't be removed. Add a passkey first.",
+  removeRefused: "This step was refused, and the service doesn't say why: the session may have ended, this link "
+    + "may be meant for a different step, the passkeys may have changed while you worked, or the record of this "
+    + "change was refused. If an earlier try of this step got no answer, the change may already have been made, "
+    + "and this page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this "
+    + "repeats, ask the person who runs the installation. A passkey can't remove itself, so if you chose this "
+    + "device's own passkey, use another device.",
+  removePending: "This change hasn't finished yet, and it may still finish. No other passkey can be added or "
+    + "removed until it does. Keep this screen open and tap 'Try again'. If it still hasn't finished, ask the "
+    + "person who runs the installation before you start anything new.",
   warning: "Add a second passkey that lives in another account. One passkey is a single "
     + "point of loss. The count of passkeys per account is reported by you and isn't verified.",
 };
@@ -55,3 +69,12 @@ export const nameLine = (host) => `If you already have a passkey for ${host} in 
 /** N3's sentence. `first` is true at a first enrollment, where the installer shows the characters. */
 export const compareLine = (characters, first) => `Check that the ${first ? "installer" : "approving device"} `
   + `shows these 16 characters: ${characters}.`;
+
+/** W11 in a removal: the prompt gave no passkey. */
+export const noPasskeyText = (host) => "No passkey was used. If you cancelled, try again. If this device has no "
+  + `passkey for ${host}, use a device that has one, so that you don't enroll again by mistake.`;
+
+/** R2's sentence. `subject` names the chosen entry: its label and date, or "this passkey" when it has neither. */
+export const removeLine = (subject) => `Remove ${subject}? If you remove it, it can no longer approve anything. `
+  + "If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't "
+  + "change them. The next prompt asks for your screen lock.";
