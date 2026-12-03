@@ -244,8 +244,9 @@ export class Screens {
   }
 
   /**
-   * Race `call` against the end of A2's session, for the requests from the second send on. The first call
-   * starts the page's own clock, and the race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
+   * Race `call` against the end of A2's session, for the requests from the second send on. The page's
+   * clock starts when it reads the link. The first call starts a timer for the time left of the 10
+   * minutes. The race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
    */
   within(call) {
     if (!this.a2End) {

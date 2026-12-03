@@ -13,10 +13,11 @@
 // the new copy. It keeps the secret and the second request's body in memory only, until `done`, a
 // refused second send, the session's 10 minutes by its own clock or a newer link ends the flow.
 //
-// Before the second send the page checks at each step (`env.over`): after the release answer, after
-// the seal and before each second send. If the 10 minutes have passed or a newer link replaced the
-// session, it wipes what it holds and sends nothing. From the second send on, `env.within` races each
-// request against that end, so a call in flight ends the flow at once, and a late answer changes nothing.
+// The page checks at each step (`env.over`): after the release answer, after the seal, before each
+// second send and before each result call. If the 10 minutes have passed or a newer link replaced
+// the session, it wipes what it holds and sends nothing. From the second send on, `env.within` also
+// races each request against that end, so a call in flight ends the flow at once, and a late answer
+// changes nothing.
 //
 // A lost answer or "not finished" waits for a tap (`env.tryAgain`). The tap asks the result call
 // first, and sends the same body again only after "not yet". A refused second send spends the
@@ -95,7 +96,10 @@ async function tap(env, held, check) {
 
 /** Send the second request, then wait for a tap after each lost answer or "not finished" until the result is known. */
 async function finishCopy(env, session, kept, held) {
-  const check = () => within(env, askResult(env, session, toB64url(kept.credentialId)));
+  const check = async () => {
+    over(env); // no result request once the 10 minutes have passed or a newer link replaced the session
+    return within(env, askResult(env, session, toB64url(kept.credentialId)));
+  };
   let failure = await sendKept(env, held, check);
   while (failure) {
     if (!env.tryAgain || !open(failure)) throw failure;
