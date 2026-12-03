@@ -51,8 +51,8 @@ def _message_bytes(message: dict, credential_id: bytes, pk: bytes) -> bytes:
     return data
 
 
-def _check_assertion(bind: dict, data: bytes, cose_key: bytes) -> None:
-    """Check 3: the challenge, the user-verified flag (G6) and the signature."""
+def _check_assertion(bind: dict, data: bytes, cose_key: bytes, public_key: bytes) -> None:
+    """Check 3: the challenge, the user-verified flag (G6), the COSE key and the signature."""
     authenticator_data = _unb64url(bind["authenticator_data"])
     client_data = _unb64url(bind["client_data_json"])
     challenge = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
@@ -65,11 +65,12 @@ def _check_assertion(bind: dict, data: bytes, cose_key: bytes) -> None:
         _refuse(3, "the challenge or the user-verified flag is wrong")
     if len(cose_key) != COSE_BYTES or not cose_key.startswith(COSE_PREFIX):
         _refuse(3, "the key isn't an ES256 COSE key")
-    x = cose_key[len(COSE_PREFIX):][:32]
-    y = cose_key[-32:]
+    point = b"\x04" + cose_key[len(COSE_PREFIX):][:32] + cose_key[-32:]
+    if point != public_key:
+        _refuse(3, "the COSE key isn't the public key")
     response = AssertionResponse(b"", client_data, authenticator_data, _unb64url(bind["signature"]))
     try:
-        _check_signature(b"\x04" + x + y, response)
+        _check_signature(point, response)
     except Refusal:
         _refuse(3, "the signature doesn't verify")
 
@@ -84,7 +85,8 @@ def check_first_credential(evidence: dict[str, Any], registry_version: int) -> t
     message, bind = evidence["bind"]["message"], evidence["bind"]
     pk, credential_id = _unb64url(evidence["pk"]), _unb64url(evidence["credential_id"])
     data = _message_bytes(message, credential_id, pk)
-    _check_assertion(bind, data, _unb64url(evidence["cose_key"]))
+    _check_assertion(bind, data, _unb64url(evidence["cose_key"]),
+                     _unb64url(evidence["public_key"]))
     if {message["registry_version"], evidence["registry_version"]} != {registry_version}:
         _refuse(4, "the registry version isn't the one that confirm will send")
     return pk, credential_id
