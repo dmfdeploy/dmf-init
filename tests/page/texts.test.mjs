@@ -75,7 +75,7 @@ test("a filled value that holds braces is shown as it is and filled once", () =>
   assert.equal(fill("{label}, {date}", { label: "{date}", date: "x" }), "{date}, x");
 });
 
-test("every key named as `TEXT.x` or `PageError("x")` in the page's source (comments included) exists, and the keys named nowhere there are the listed ones", () => {
+test("every key named as `TEXT.x` or `PageError(\"x\")` in the page's source (comments included) exists, and the keys named nowhere there are the listed ones", () => {
   const code = readdirSync(PAGE).filter((name) => name.endsWith(".js"))
     .map((name) => source(name).split("\n").filter((line) => !/^ {2}\w+: "/.test(line)).join("\n")).join("\n");
   // `TEXT.x` and `PageError("x")` wherever they appear in the files, comments included, and the keys that `describeFailure` gives a failed prompt.
