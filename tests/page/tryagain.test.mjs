@@ -33,9 +33,9 @@ const status = (page) => statusLine(page);
 /**
  * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
  * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
- * answers in order, and the last one repeats. `hold` is a promise that each result call waits for.
+ * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, and `holdSecond` one that each second request waits for.
  */
-async function approving({ second = ["done"], result = ["not-yet"], hold } = {}) {
+async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond } = {}) {
   const page = fakePage(`#${SESSION}.approve`);
   const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
   const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
@@ -59,6 +59,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold } = {})
     if (url.endsWith("/finish") && body.step === "enroll-approve") {
       if (!("copy" in body)) return { status: 200, json: async () => ({ result: "released", copy, secret: SECRET }) };
       seconds.push(init.body);
+      await holdSecond;
       const word = pick(second, seconds.length - 1);
       return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
     }
@@ -222,17 +223,50 @@ test("a newer link ends the flow and sends nothing, and the old button does noth
   assert.ok(screenText(run.page).startsWith("What do you want to do?"));
 });
 
-test("the 10 minutes pass while a check runs: a \"not yet\" sends no second request and shows otherEnded's text with no button", async () => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const run = await approving({ second: ["lost", "done"], result: ["not-yet"], hold: gate });
+const held = () => { const out = {}; out.promise = new Promise((resolve) => { out.resolve = resolve; }); return out; };
+
+test("the 10 minutes pass while the first second request has no answer: otherEnded's text with no button, and a late done changes nothing", async () => {
+  const gate = held();
+  const run = await approving({ second: ["done"], holdSecond: gate.promise });
+  await until(() => run.seconds.length === 1, "the second request to be sent");
+  await run.page.clock.advance(SESSION_MS);
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.ended.length, 1);
+  gate.resolve();
+  await run.page.clock.advance(SESSION_MS);
+  assert.equal(status(run.page), TEXT.otherEnded);
+  assert.deepEqual(buttons(run.page), []);
+});
+
+test("the 10 minutes pass while a check has no answer: otherEnded's text with no button, no second request, and a late answer changes nothing", async () => {
+  const gate = held();
+  const run = await approving({ second: ["lost", "done"], result: ["not-yet"], hold: gate.promise });
   await lostScreen(run);
   tap(run);
   await until(() => status(run.page) === TEXT.a2Wait && run.checks.length === 1, "the check to be sent");
   await run.page.clock.advance(SESSION_MS);
-  release();
   await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
   assert.deepEqual(buttons(run.page), []);
+  gate.resolve();
+  await run.page.clock.advance(SESSION_MS);
+  assert.equal(status(run.page), TEXT.otherEnded);
   assert.equal(run.seconds.length, 1);
-  assert.equal(run.checks.length, 1);
+});
+
+test("a newer link while a check has no answer ends the old flow, and a late answer changes nothing", async () => {
+  const gate = held();
+  const run = await approving({ second: ["lost", "done"], result: ["done"], hold: gate.promise });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.a2Wait && run.checks.length === 1, "the check to be sent");
+  run.page.follow(`#${NEWER}`);
+  await until(() => run.ended.length === 1, "the old flow to end before the check answers");
+  const screen = screenText(run.page);
+  gate.resolve();
+  await run.page.clock.advance(SESSION_MS);
+  assert.equal(screenText(run.page), screen);
+  assert.ok(screen.startsWith("What do you want to do?"));
+  assert.equal(run.seconds.length, 1);
+  assert.equal(run.page.clock.waiting, 0);
 });
