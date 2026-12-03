@@ -30,7 +30,7 @@ async function approverCopy() {
 }
 
 /** `second(body)` answers the second request. `released` changes the first request's answer. */
-async function setup({ evidence = fixture.evidence.ok, again, confirm = true, prf = true,
+async function setup({ evidence = fixture.evidence.ok, again, confirm = true, prf = true, failWith,
   second = () => ({ result: "done" }), released = (answer) => answer } = {}) {
   const posts = [];
   const bodies = [];
@@ -49,10 +49,12 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
   };
   const shown = [];
   const credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER,
-    key: await makeKey(), assertionPrf: prf });
+    key: await makeKey(), assertionPrf: prf, failWith });
+  const taps = []; // each call of `approve`: the failure it was given, or null at the first tap
   const env = { post, credentials, now: () => 0, rpId: fixture.rp_id, origin: fixture.origin,
-    confirm: async (text) => { shown.push(text); return confirm; } };
-  return { env, posts, bodies, shown, credentials, run: () => runEnrolled(env, SESSION) };
+    confirm: async (text) => { shown.push(text); return confirm; },
+    approve: async (failure = null) => { taps.push({ failure, posts: posts.length }); } };
+  return { env, posts, bodies, shown, credentials, taps, run: () => runEnrolled(env, SESSION) };
 }
 
 // The plan's texts, word for word: W12 (without the removal's sentence), W10, W9 and W11 with its later-enrollment sentence.
@@ -69,6 +71,10 @@ const W9 = "If the 16 characters differ, cancel here and on the other device, an
 const w11 = (host) => `No passkey was used. If you cancelled, try again. If this device has no passkey for ${host}, `
   + "use a device that has one, so that you don't enroll again by mistake. On the console, 'Use another device to "
   + "approve' shows a code for such a device.";
+
+/** A stand-in for A2 that ends the flow with the failure it is given, so a test reads the failure's text. */
+const stopAtFailure = async (failure = null) => { if (failure) throw failure; };
+const denied = (kind, call) => (kind === "get" && call === 1 ? Object.assign(new Error("x"), { name: "NotAllowedError" }) : null);
 
 const refused = (promise, key) => assert.rejects(promise, (error) => error instanceof PageError ? error.key === key : key === "mismatch");
 
@@ -276,6 +282,7 @@ for (const [name, now] of [["within a second", () => 0], ["after a second", (() 
     env.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER,
       key: await makeKey(), assertionPrf: true,
       failWith: () => Object.assign(new Error("x"), { name: "NotAllowedError" }) });
+    env.approve = stopAtFailure; // the page's A2 shows the failure's text and waits for a tap
     await shows(run(), w11(fixture.rp_id));
   });
 }
@@ -284,5 +291,44 @@ test("a failed assertion on the approving device keeps its own text", async () =
   const { env, run } = await setup();
   env.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER,
     key: await makeKey(), assertionPrf: true, failWith: () => new Error("boom") });
+  env.approve = stopAtFailure;
   await shows(run(), TEXT.failed);
+});
+
+// ---- A2: the tap on "Approve" comes before the prompt (decision 126, case 69) ----
+
+test("A2 waits for a tap after the match: only the read is sent and no prompt is asked before it", async () => {
+  const { run, taps, credentials } = await setup();
+  await run();
+  assert.equal(taps.length, 1);
+  assert.equal(taps[0].failure, null);
+  assert.equal(taps[0].posts, 1); // the credential read alone
+  assert.equal(credentials.calls.get.length, 1); // the prompt came after the tap, once
+});
+
+test("a failed approving prompt shows its text, and the next tap asks again with the same challenge and no second begin", async () => {
+  for (const [name, failWith, key] of [
+    ["no passkey", denied, "approveNoPasskey"],
+    ["a failed call", (kind, call) => (kind === "get" && call === 1 ? new Error("boom") : null), "failed"],
+  ]) {
+    const { run, taps, posts, credentials } = await setup({ failWith });
+    await run();
+    assert.deepEqual(taps.map((tap) => tap.failure?.key ?? null), [null, key], name);
+    assert.equal(posts.filter((post) => post === "begin:enroll-approve").length, 1, name);
+    assert.equal(taps[1].posts, 2, name); // the read and the one begin: nothing more was sent before the second tap
+    const [first, again] = credentials.calls.get;
+    assert.deepEqual(new Uint8Array(again.challenge), new Uint8Array(first.challenge), name);
+    assert.equal(posts.at(-1), "finish:enroll-approve", name);
+  }
+});
+
+test("a failure that isn't a failed prompt ends the flow at A2: no second tap is asked for", async () => {
+  const refusedBegin = await setup();
+  failAt(refusedBegin.env, "begin:enroll-approve", 1, () => new Refused("refused"));
+  await shows(refusedBegin.run(), W12);
+  assert.equal(refusedBegin.taps.length, 1);
+  const noOutput = await setup({ prf: false });
+  await refused(noOutput.run(), "missingOutput");
+  assert.equal(noOutput.taps.length, 1);
+  assert.equal(noOutput.credentials.calls.get.length, 1);
 });

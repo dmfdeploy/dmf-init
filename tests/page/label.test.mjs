@@ -14,6 +14,7 @@ import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { ORIGIN, RP_ID, SESSION, newDeviceService } from "./support/service.mjs";
+import { finish, makeAndConfirm, stages } from "./support/stages.mjs";
 
 const CREDENTIAL = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 const LINK = "AAECAwQFBgcICQoLDA0ODw";
@@ -37,7 +38,7 @@ async function setup({ service = {}, failWith } = {}) {
     registrationPrf: "output", failWith });
   const stand = newDeviceService(service);
   const env = { post: stand.post, credentials, now: () => 0, rpId: RP_ID, origin: ORIGIN };
-  return { credentials, posts: stand.posts, env, run: (label = "iPad, Chrome") => runNewDevice(env, SESSION, "", label) };
+  return { credentials, posts: stand.posts, env, run: async (label = "iPad, Chrome") => finish(await runNewDevice(env, SESSION, "", label)) };
 }
 
 const failing = (name) => (kind) => (kind === "create" ? Object.assign(new Error("x"), { name }) : null);
@@ -122,8 +123,8 @@ test("no error name appears in any text of the page or in any request body", asy
 test("the excluded IDs appear in no text of the page (decision 134)", async () => {
   const { run } = await setup({ service: { exclude: listed } });
   const page = fakePage(`#${LINK}.new`);
-  mount(page.doc, page.win, { runNewDevice: async () => { await run(); return { fingerprint: "P24O MYH5 FW4E RT4P", credentialId: "AAAA" }; } });
-  page.press("Make passkey");
+  mount(page.doc, page.win, { runNewDevice: async () => { await run(); return stages({ fingerprint: "P24O MYH5 FW4E RT4P", credentialId: "AAAA" }); } });
+  await makeAndConfirm(page);
   await settled(page);
   assert.equal(page.app.find((n) => n.attributes.id === "fingerprint").length, 1); // the flow did finish
   for (const id of listed) assert.ok(!page.app.textContent.includes(id));
@@ -159,7 +160,7 @@ test("the register begin carries the label, with the code at a first enrollment 
   const { run, env, posts } = await setup();
   await run("Mac, Safari");
   assert.deepEqual(posts[0].body, { session: SESSION, step: "register", label: "Mac, Safari" });
-  await runNewDevice(env, SESSION, "ABCD2345", "Mac, Safari");
+  await finish(await runNewDevice(env, SESSION, "ABCD2345", "Mac, Safari"));
   const begin = posts.filter(({ body }) => body.step === "register" && !("response" in body))[1];
   assert.deepEqual(Object.keys(begin.body).sort(), ["code", "label", "session", "step"]);
 });
@@ -218,7 +219,7 @@ test("the page refuses a wrong name before any call, shows the name message and 
   const seen = [];
   mount(page.doc, page.win, { runNewDevice: async (env, session, code, label) => {
     seen.push(label);
-    return runNewDevice({ ...env, post: async () => { throw new Error("a call was made"); } }, session, code, label);
+    return finish(await runNewDevice({ ...env, post: async () => { throw new Error("a call was made"); } }, session, code, label));
   } });
   const [field] = page.app.find((n) => n.attributes.id === "label");
   field.value = "-bad";

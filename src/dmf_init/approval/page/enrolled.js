@@ -18,7 +18,7 @@ import { checkBinding, readEvidence, sameCredential } from "./bindcheck.js";
 import { fingerprint } from "./fingerprint.js";
 import { deviceCheck } from "./message.js";
 import { deriveKeyPair, openCopy, prfSalt, sealCopy } from "./hpke.js";
-import { asBinding, isRefusal, postRefusing } from "./errortext.js";
+import { asBinding, isPromptFailure, isRefusal, postRefusing } from "./errortext.js";
 import { PageError, assertion } from "./webauthn.js";
 
 const ENROLL = {
@@ -76,7 +76,8 @@ async function approvingAssertion(env, begun) {
 
 /**
  * `env` holds `post`, `credentials`, `now`, `rpId`, `origin` and `confirm`, which shows the
- * fingerprint and resolves true when the administrator says it matches, and optionally `group`
+ * fingerprint and resolves true when the administrator says it matches, `approve`, which resolves
+ * when the administrator taps "Approve" (its argument is the error of a failed prompt to show), and optionally `group`
  * (`"new"` or an existing group the service listed), and `waitForCredential`, which makes the first
  * `credential` call. Returns `{ groups }`.
  */
@@ -93,12 +94,22 @@ export async function runEnrolled(env, session) {
   // The kept values are checked before anything is begun, against the registry version they
   // were bound at. `begin` must then offer that same version, which the device check pins.
   await asBinding(() => checkBinding(kept, { rpId: env.rpId, origin: env.origin, session, currentVersion: kept.version }));
+  await env.approve(); // A2: no `begin` and no prompt before the tap
   const begun = await send(env, ENROLL.begin, { session, step: "enroll-approve" });
   await asBinding(() => deviceCheck(begun.message, begun.challenge, {
     purpose: "enroll-approve", rpId: env.rpId, session, registryVersion: kept.version,
     credentialId: kept.credentialId, recipient: kept.message.recipient,
   }));
-  const taken = await approvingAssertion(env, begun);
+  // A failed prompt shows its text and waits for a tap. The checked offer stays: the service refuses a second `begin`.
+  let taken = null;
+  while (!taken) {
+    try {
+      taken = await approvingAssertion(env, begun);
+    } catch (error) {
+      if (!isPromptFailure(error)) throw error;
+      await env.approve(error);
+    }
+  }
   if (!taken.prf) throw new PageError("missingOutput");
   const again = await send(env, ENROLL.credential, { session });
   await asBinding(() => sameCredential(kept, readEvidence(again)));

@@ -14,6 +14,7 @@ import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { PageError, describeFailure } from "../../src/dmf_init/approval/page/webauthn.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { ORIGIN, RP_ID, SESSION, newDeviceService } from "./support/service.mjs";
+import { finish } from "./support/stages.mjs";
 
 const CREDENTIAL = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 const hex = (text) => Uint8Array.from(text.match(/../g), (pair) => parseInt(pair, 16));
@@ -43,7 +44,8 @@ async function setup(options = {}, service = {}) {
     registrationPrf: "output", ...options });
   const stand = newDeviceService(service);
   const env = { post: stand.post, credentials, now: () => 0, rpId: RP_ID, origin: ORIGIN };
-  return { env, credentials, posts: stand.posts, run: (code = "", label = "iPad, Chrome") => runNewDevice(env, SESSION, code, label) };
+  return { env, credentials, posts: stand.posts, start: (code = "", label = "iPad, Chrome") => runNewDevice(env, SESSION, code, label),
+    run: async (code = "", label = "iPad, Chrome") => finish(await runNewDevice(env, SESSION, code, label)) };
 }
 
 /** An assertion's fields as the page encodes them for a request. */

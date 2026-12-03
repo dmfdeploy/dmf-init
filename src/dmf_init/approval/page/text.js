@@ -74,6 +74,23 @@ export const TEXT = {
     + "account is reported by you and isn't verified.",
 };
 
+/** The screens that wait for a tap before a screen-lock prompt: N1b, N2 and A2. */
+export const PROMPT = {
+  n1b: {
+    sentence: "This browser didn't return what the page needs when it made the passkey, so one more prompt asks "
+      + "for your screen lock.",
+    button: "Confirm", wait: "Confirm with your screen lock when asked.",
+  },
+  n2: {
+    sentence: "The next prompt asks for your screen lock to confirm the new passkey for this session.",
+    button: "Confirm", wait: "Confirming. Confirm with your screen lock when asked.",
+  },
+  a2: {
+    sentence: "The next prompt asks for your screen lock to approve the new passkey.",
+    button: "Approve", wait: "Adding the new passkey. Keep this page open.",
+  },
+};
+
 export const WARNING_ICON = "⚠";
 
 /** W17: shown when a later enrollment's create call rejects with the excluded list's error. */
