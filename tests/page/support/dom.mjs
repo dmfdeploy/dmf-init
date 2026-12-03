@@ -11,6 +11,7 @@ class Node {
     this.own = "";
     this.parent = null;
     this.focused = 0; // how many times `focus()` ran
+    this.removed = 0; // how many times a parent took this node out, as a browser does
   }
 
   get textContent() { return this.own + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
@@ -21,7 +22,19 @@ class Node {
 
   append(...nodes) { this.adopt(nodes); this.children.push(...nodes); }
 
-  replaceChildren(...nodes) { this.own = ""; this.adopt(nodes); this.children = nodes; }
+  replaceChildren(...nodes) {
+    for (const old of this.children) if (typeof old !== "string") old.removed += 1;
+    this.own = "";
+    this.adopt(nodes);
+    this.children = nodes;
+  }
+
+  remove() {
+    if (!this.parent) return;
+    this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = null;
+    this.removed += 1;
+  }
 
   adopt(nodes) { for (const node of nodes) if (typeof node !== "string") node.parent = this; }
 
