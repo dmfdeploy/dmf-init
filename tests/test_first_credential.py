@@ -1,0 +1,165 @@
+"""The encrypting side's four checks (G3), the first enrollment's link and the whole run (row D11,
+part 1b). Expected values come from the build plan's vectors in the test harness and from
+`hashlib` applied by hand."""
+
+import base64
+import copy
+import hashlib
+import json
+import logging
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+from approval_service_support import ok
+from enroll_support import COPY, Enroller, shown
+from webauthn_support import CRED_ID, PK, b64url
+
+from dmf_init.approval import bootstrap_client
+from dmf_init.approval.bootstrap_client import BootstrapClient
+from dmf_init.approval.copy_checks import CopyCheckRefused, check_first_credential
+from dmf_init.approval.first_link import first_link
+
+PAGE_NAME = "approve.dmf.example.com"
+SOURCE = Path(__file__).parent.parent / "src" / "dmf_init"
+MODULES = ("copy_checks", "bootstrap_client", "first_link")
+
+
+@pytest.fixture
+def h(tmp_path):
+    harness = Enroller(tmp_path, credential=None)
+    yield harness
+    harness.close()
+
+
+@pytest.fixture
+def client(h, tmp_path):
+    token = tmp_path / "installer-token"
+    token.write_text("installer\n")
+    return BootstrapClient(f"http://127.0.0.1:{h.internal_port}", token)
+
+
+@pytest.fixture
+def evidence(h):
+    session = h.bootstrap()
+    h.bound(session["session"], code=session["code"])
+    return ok(h.credential_route(session["session"]))
+
+
+def decoded(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def refused(evidence: dict, number: int, version: int = 0) -> None:
+    with pytest.raises(CopyCheckRefused, match=f"check {number} "):
+        check_first_credential(evidence, version)
+
+
+def test_a_first_enrollment_through_the_client_and_the_checks(h, client, tmp_path, monkeypatch):
+    paths = []
+    real = bootstrap_client.urllib.request.urlopen
+
+    def recording(request, **options):
+        paths.append(urlparse(request.full_url).path)
+        return real(request, **options)
+
+    monkeypatch.setattr(bootstrap_client.urllib.request, "urlopen", recording)
+    record = client.start()
+    h.bound(record.session, code=record.code)
+    answer = client.credential(record.session)
+    assert check_first_credential(answer, 0) == (PK, CRED_ID)
+    outcome = client.confirm(record.session, shown(CRED_ID, record.session), 0, COPY)
+    assert (outcome.result, outcome.registry_version) == ("done", 1)
+    assert h.registry()["credentials"][0]["copy"] == COPY
+    assert paths == ["/v1/bootstrap", "/v1/bootstrap/credential", "/v1/bootstrap/confirm"]
+
+
+def test_the_code_stays_out_of_records_output_and_texts(h, client, capfd, caplog):
+    caplog.set_level(logging.DEBUG)
+    record = client.start()
+    h.bound(record.session, code=record.code)
+    texts = [repr(record), str(record), repr(client.credential(record.session))]
+    outcome = client.confirm(record.session, shown(CRED_ID, record.session), 0, COPY)
+    texts.append(repr(outcome))
+    for call in (lambda: client.confirm(record.session, "x", 0, COPY),
+                 lambda: client.credential("A" * 22)):
+        with pytest.raises(bootstrap_client.BootstrapError) as error:
+            call()
+        texts += [str(error.value), repr(error.value)]
+    out, err = capfd.readouterr()
+    assert record.code not in "".join(texts) + caplog.text + out + err
+    assert "code=" not in repr(record)
+
+
+def test_a_key_changed_by_one_byte_or_cut_short_is_refused(evidence):  # check 1
+    changed = copy.deepcopy(evidence)
+    changed["pk"] = b64url(bytes([PK[0] ^ 1]) + PK[1:])
+    refused(changed, 1)
+    short = copy.deepcopy(evidence)
+    short["pk"] = b64url(PK[:31])
+    refused(short, 1)
+
+
+def test_a_message_for_another_purpose_is_refused(evidence):  # check 2
+    other = copy.deepcopy(evidence)
+    other["bind"]["message"]["purpose"] = "register"
+    refused(other, 2)
+
+
+def test_a_digest_over_another_credential_id_is_refused(evidence):  # check 2
+    other = copy.deepcopy(evidence)
+    other["credential_id"] = b64url(bytes([CRED_ID[0] ^ 1]) + CRED_ID[1:])
+    refused(other, 2)
+
+
+def test_another_challenge_is_refused(evidence):  # check 3
+    other = copy.deepcopy(evidence)
+    data = json.loads(decoded(other["bind"]["client_data_json"]))
+    data["challenge"] = b64url(hashlib.sha256(b"another").digest())
+    other["bind"]["client_data_json"] = b64url(json.dumps(data).encode())
+    refused(other, 3)
+
+
+def test_a_cleared_user_verified_flag_is_refused(evidence):  # check 3, G6
+    other = copy.deepcopy(evidence)
+    data = bytearray(decoded(other["bind"]["authenticator_data"]))
+    data[32] &= ~0x04
+    other["bind"]["authenticator_data"] = b64url(bytes(data))
+    refused(other, 3)
+
+
+def test_a_signature_changed_by_one_byte_is_refused(evidence):  # check 3
+    other = copy.deepcopy(evidence)
+    signature = bytearray(decoded(other["bind"]["signature"]))
+    signature[-1] ^= 1
+    other["bind"]["signature"] = b64url(bytes(signature))
+    refused(other, 3)
+
+
+def test_a_version_other_than_the_one_for_confirm_is_refused(evidence):  # check 4
+    refused(evidence, 4, version=1)
+    other = copy.deepcopy(evidence)
+    other["registry_version"] += 1
+    refused(other, 4)
+
+
+def test_the_link_is_the_page_name_the_session_and_first(h):
+    record = h.bootstrap()
+    link = first_link(PAGE_NAME, record["session"])
+    assert link == f"https://{PAGE_NAME}/#{record['session']}.first"
+    assert record["code"] not in link
+
+
+@pytest.mark.parametrize("session", ["A" * 21, "A" * 23, "A" * 21 + "!", "A" * 21 + "="])
+def test_a_session_id_of_another_form_is_refused_with_fixed_text(session):
+    with pytest.raises(ValueError, match=re.escape("isn't 22 base64url characters")) as error:
+        first_link(PAGE_NAME, session)
+    assert session not in str(error.value)
+
+
+def test_only_tests_import_the_new_modules():
+    for name in MODULES:
+        assert (SOURCE / "approval" / f"{name}.py").exists()
+    others = [p for p in SOURCE.rglob("*.py") if p.stem not in MODULES]
+    assert [p for p in others if any(name in p.read_text() for name in MODULES)] == []
