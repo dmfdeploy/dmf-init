@@ -68,6 +68,9 @@ export const secondPasskeyText = (host) => `The browser didn't make a second pas
   + "It does this when the password manager that the prompt used already holds an enrolled passkey "
   + "for this address. Don't try again with the same password manager.";
 
+/** N1's first sentence. */
+export const makeLine = (host) => `The next prompt asks for your screen lock to make a passkey for ${host}.`;
+
 /** N1's line under the name field. */
 export const nameLine = (host) => `If you already have a passkey for ${host} in the password manager `
   + "that the prompt offers, you can cancel the prompt.";
