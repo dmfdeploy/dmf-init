@@ -53,6 +53,19 @@ test("the status paragraph holds only the short line, with no details element in
   assert.equal(details.parent.children[0], statusNode(page)); // the detail follows the status paragraph
 });
 
+test("a second message leaves the status paragraph in the page and changes only its text", async () => {
+  const page = makePage([new PageError("attachment"), new PageError("failed")]);
+  page.press("Make passkey");
+  await until(() => infoNodes(page).length === 1, "the info symbol");
+  const status = statusNode(page);
+  page.press("Make passkey");
+  await until(() => statusLine(page) === TEXT.failed, "the second message");
+  assert.equal(statusNode(page), status);
+  assert.equal(status.removed, 0); // a browser tells a screen reader of a change only if the paragraph stays
+  assert.equal(status.textContent, TEXT.failed);
+  assert.equal(infoNodes(page).length, 0);
+});
+
 test("a tap on the symbol opens the detail and a second tap closes it", async () => {
   const page = makePage([new PageError("attachment")]);
   page.press("Make passkey");

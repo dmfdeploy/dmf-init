@@ -37,17 +37,21 @@ export function messageNodes(doc, { line, detail }) {
 
 /**
  * The place where the page shows a message. `node` holds the status paragraph (`role="status"`,
- * the short line only) and, after it, the detail. `set` replaces both and `set()` clears them.
+ * the short line only) and, after it, the detail. `set` changes the text of the status paragraph, which
+ * stays in place, and replaces the detail after it. `set()` clears both.
  */
 export function statusSlot(doc) {
   const line = element(doc, "p", "", { role: "status" });
   const node = element(doc, "div", "");
   node.append(line);
+  let detail = null;
   return {
     node,
     set(message = NONE) {
       line.textContent = message.line;
-      node.replaceChildren(line, ...detailNodes(doc, message.detail));
+      detail?.remove();
+      [detail = null] = detailNodes(doc, message.detail);
+      if (detail) node.append(detail);
     },
   };
 }
