@@ -238,7 +238,7 @@ export class Screens {
         resolve();
       });
       this.show(messageFor(failure, this.win.location.hostname));
-      this.draw(this.approving, tap, this.status);
+      this.draw(this.approving, this.status, tap);
     });
   }
 
