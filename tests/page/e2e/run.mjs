@@ -48,12 +48,14 @@ const post = async (path, body) => {
 };
 const env = {
   post, credentials, now: () => performance.now(), rpId: config.rpId,
-  origin: config.origin, group: config.group, confirm: async (text) => { env.shown = text; return true; },
+  origin: config.origin, group: config.group, confirm: async (text) => { env.shown = text; return true; }, approve: async () => {},
 };
 const done = (value) => console.log(JSON.stringify(value));
 try {
   if (config.role === "new") {
-    const made = await runNewDevice(env, config.session, config.code ?? "", config.label ?? "iPad, Chrome");
+    const stages = await runNewDevice(env, config.session, config.code ?? "", config.label ?? "iPad, Chrome");
+    if (!stages.hasOutput) await stages.takeOutput(); // the page asks for each of these after a tap
+    const made = await stages.bind();
     done({ fingerprint: made.fingerprint, credentialId: toB64url(credentialId) });
   } else {
     await runEnrolled(env, config.session);

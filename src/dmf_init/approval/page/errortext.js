@@ -28,6 +28,10 @@ export async function asBinding(check) {
   }
 }
 
+/** True for an error of the credential call itself: the prompt can be shown again. */
+export const isPromptFailure = (error) => error instanceof PageError
+  && ["noPrompt", "cancelled", "failed", "approveNoPasskey"].includes(error.key);
+
 /**
  * `host` is the page's own host name, which W17 and W11 name. `first` is true at a first
  * enrollment, where W3 names the installer.

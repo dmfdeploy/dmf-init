@@ -1,8 +1,8 @@
 // The new device's side of an enrollment: `register`, the PRF output, `bind`, the fingerprint.
 //
 // One flow serves a first enrollment (with the installer's code) and a later one. The PRF output
-// comes from the registration when it is there. Otherwise the page asks for exactly one
-// assertion after `register` has passed and before `bind`, and takes the output from it. That
+// comes from the registration when it is there. Otherwise the page asks for one assertion after
+// `register` has passed and before `bind`, on its own screen, and takes the output from it. That
 // assertion is never sent to the service. With no 32-byte output, the pending passkey is
 // discarded, the page says so and makes no `bind` call (case 35). Before it calls WebAuthn for
 // `bind`, the page runs G3's device check on the message and challenge the service sent. The
@@ -45,9 +45,8 @@ function excludedList(begun) {
   }
 }
 
-async function prfOutputFor(env, registered, salt) {
-  if (registered.prf) return registered.prf;
-  // Registration gave no output: one assertion, whose result stays here and is never sent.
+/** The one assertion that gives the output when the registration gave none. Nothing is sent. */
+async function assertedOutput(env, registered, salt) {
   const taken = await assertion({
     credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
     challenge: crypto.getRandomValues(new Uint8Array(32)), allowed: [registered.credentialId],
@@ -57,11 +56,16 @@ async function prfOutputFor(env, registered, salt) {
 }
 
 /**
- * Run the new device's steps. `env` holds `post`, `credentials`, `now` and `rpId`. `code` is the
- * installer's code for a first enrollment, or empty. `label` is the name for the new passkey: a
- * name outside the rule stops the flow before `begin`, and a name in use stops it after `begin`. Returns `{ fingerprint, credentialId }`: the
- * fingerprint text, and the new passkey's credential ID (base64url) for the result call. The ID
- * stays in memory and is shown nowhere.
+ * Run the new device's steps up to the end of `register`. `env` holds `post`, `credentials`, `now`
+ * and `rpId`. `code` is the installer's code for a first enrollment, or empty. `label` is the name
+ * for the new passkey: a name outside the rule stops the flow before `begin`, and a name in use
+ * stops it after `begin`. Each screen-lock prompt after that waits for its own call (decision 126).
+ * Returns `{ hasOutput, takeOutput, bind }`. `hasOutput` is true when the registration gave the
+ * output. `takeOutput` is N1b's stage: one assertion for it, sent nowhere. `bind` is N2's stage and
+ * returns `{ fingerprint, credentialId }`: the fingerprint text, and the new passkey's credential
+ * ID (base64url) for the result call. The ID stays in memory and is shown nowhere. A call of
+ * `takeOutput` or `bind` that fails at its prompt can be made again: `bind` keeps the offer that
+ * passed its device check, because the service refuses a second `begin` for this step.
  */
 export async function runNewDevice(env, session, code, label) {
   const name = checkLabel(label);
@@ -75,19 +79,30 @@ export async function runNewDevice(env, session, code, label) {
     challenge: fromB64url(begun.challenge),
   });
   await registerPost(env, ENROLL.finish, { session, step: "register", label: name, response: registered.response });
-  const pair = await deriveKeyPair(await prfOutputFor(env, registered, salt));
-  const offer = await env.post(ENROLL.begin, { session, step: "bind", pk: toB64url(pair.pk) });
-  await asBinding(async () => deviceCheck(offer.message, offer.challenge, {
-    purpose: "bind", rpId: env.rpId, session, registryVersion: begun.message.registry_version,
-    credentialId: registered.credentialId, recipient: await keyDigest(pair.pk),
-  }));
-  const signed = await assertion({
-    credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
-    challenge: fromB64url(offer.challenge), allowed: [registered.credentialId],
-  });
-  await env.post(ENROLL.finish, { session, step: "bind", response: signed.response });
+  let output = registered.prf;
+  let checked = null; // the bind offer, once it has passed the device check
   return {
-    fingerprint: await fingerprint(registered.credentialId, registered.point, session),
-    credentialId: toB64url(registered.credentialId),
+    hasOutput: Boolean(output),
+    takeOutput: async () => { output = await assertedOutput(env, registered, salt); },
+    bind: async () => {
+      if (!checked) {
+        const pair = await deriveKeyPair(output);
+        const offer = await env.post(ENROLL.begin, { session, step: "bind", pk: toB64url(pair.pk) });
+        await asBinding(async () => deviceCheck(offer.message, offer.challenge, {
+          purpose: "bind", rpId: env.rpId, session, registryVersion: begun.message.registry_version,
+          credentialId: registered.credentialId, recipient: await keyDigest(pair.pk),
+        }));
+        checked = offer;
+      }
+      const signed = await assertion({
+        credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
+        challenge: fromB64url(checked.challenge), allowed: [registered.credentialId],
+      });
+      await env.post(ENROLL.finish, { session, step: "bind", response: signed.response });
+      return {
+        fingerprint: await fingerprint(registered.credentialId, registered.point, session),
+        credentialId: toB64url(registered.credentialId),
+      };
+    },
   };
 }

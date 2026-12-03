@@ -4,11 +4,11 @@
 
 import { createApi } from "./api.js";
 import { waitForDetails } from "./details.js";
-import { messageFor } from "./errortext.js";
+import { isPromptFailure, messageFor } from "./errortext.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
 import { watchResult } from "./result.js";
-import { TEXT, approveLine, compareLine, makeLine, nameLine } from "./text.js";
+import { PROMPT, TEXT, approveLine, compareLine, makeLine, nameLine } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
 import { PageError } from "./webauthn.js";
 
@@ -121,8 +121,11 @@ export class Screens {
           this.show(TEXT.making);
           // The code stays in memory until the flow reaches N3, so a retry sends it in register begin again.
           const made = await this.flows.runNewDevice(this.env, this.session, this.code, label.value);
-          this.code = "";
-          this.waitForResult(made, first); // a success keeps `making` set: the session has its one flow
+          this.code = ""; // the register step was the only one that sent it
+          // A success keeps `making` set: the session has its one flow.
+          const bind = () => this.promptScreen(PROMPT.n2, made.bind, (done) => this.waitForResult(done, first), first);
+          if (made.hasOutput) bind();
+          else this.promptScreen(PROMPT.n1b, made.takeOutput, bind, first);
         } catch (error) {
           this.making = false; // a failed flow leaves the button working
           throw error;
@@ -132,6 +135,34 @@ export class Screens {
     this.draw(this.el("p", makeLine(this.win.location.hostname)),
       this.el("label", "Name for this passkey", { for: "label" }), label,
       this.el("p", nameLine(this.win.location.hostname)), make, this.status);
+  }
+
+  /**
+   * N1b or N2: the sentence and its button. The tap shows the wait text and runs `stage`, and
+   * `next` gets what it returns. A failed prompt keeps the button for another tap. Any other
+   * failure keeps the sentence and the text and drops the button.
+   */
+  promptScreen({ sentence, button, wait }, stage, next, first) {
+    const line = this.el("p", sentence);
+    let running = false;
+    const tap = this.button(button, () => {
+      if (running) return; // a tap while the stage runs starts nothing
+      running = true;
+      this.show(wait);
+      this.run(async () => {
+        let result;
+        try {
+          result = await stage();
+        } catch (error) {
+          if (isPromptFailure(error)) running = false;
+          else this.draw(line, this.status);
+          throw error;
+        }
+        next(result);
+      }, first);
+    });
+    this.status.textContent = "";
+    this.draw(line, tap, this.status);
   }
 
   /** N3: the 16 characters stay on screen while the page asks for the result. */
@@ -159,12 +190,30 @@ export class Screens {
     this.draw(this.status);
     this.run(async () => {
       this.env.confirm = (text) => this.confirmation(text);
+      this.env.approve = (failure) => this.approval(failure);
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
-      const { groups } = await this.flows.runEnrolled(this.env, this.session);
+      let groups;
+      try {
+        ({ groups } = await this.flows.runEnrolled(this.env, this.session));
+      } catch (error) {
+        if (this.approving) this.draw(this.approving, this.status); // A2 keeps its sentence, not its button
+        throw error;
+      }
       this.show(TEXT.enrolled);
       const found = secondPasskeyWarning(groups);
       const warning = found ? [this.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
       this.draw(this.status, ...warning); // A3
+    });
+  }
+
+  /** A2: resolves at the tap on "Approve". `failure` is the error of a failed prompt, shown under the button. */
+  approval(failure) {
+    return new Promise((resolve) => {
+      if (!this.isCurrent()) throw this.replaced();
+      this.approving = this.el("p", PROMPT.a2.sentence);
+      const tap = this.button(PROMPT.a2.button, () => { this.show(PROMPT.a2.wait); resolve(); });
+      this.status.textContent = failure ? messageFor(failure, this.win.location.hostname) : "";
+      this.draw(this.approving, tap, this.status);
     });
   }
 
