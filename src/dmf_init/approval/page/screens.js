@@ -200,8 +200,7 @@ export class Screens {
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
       this.env.tryAgain = (failure) => this.tryAgain(failure);
       this.env.within = (call) => this.within(call);
-      this.env.over = () => (!this.isCurrent() ? this.replaced()
-        : this.win.performance.now() - this.startedAt >= SESSION_MS ? new PageError("otherEnded") : null);
+      this.env.over = () => this.end();
       let groups;
       try {
         ({ groups } = await this.flows.runEnrolled(this.env, this.session));
@@ -243,10 +242,18 @@ export class Screens {
     });
   }
 
+  /** The error that ends A2 now, or null: a newer link replaced this session, or the page's clock is at the 10 minutes. */
+  end() {
+    if (!this.isCurrent()) return this.replaced();
+    return this.win.performance.now() - this.startedAt >= SESSION_MS ? new PageError("otherEnded") : null;
+  }
+
   /**
    * Race `call` against the end of A2's session, for the requests from the second send on. The page's
    * clock starts when it reads the link. The first call starts a timer for the time left of the 10
    * minutes. The race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
+   * When `call` settles, with an answer or a failure, the page checks the end first: an end that
+   * the check finds replaces the answer or the failure.
    */
   within(call) {
     if (!this.a2End) {
@@ -257,7 +264,11 @@ export class Screens {
       });
       this.a2End.catch(() => {}); // a loss that no call is waiting on is no unhandled rejection
     }
-    return Promise.race([call, this.a2End]);
+    const settled = Promise.resolve(call).then(
+      (answer) => { const end = this.end(); if (end) throw end; return answer; },
+      (error) => { throw this.end() ?? error; },
+    );
+    return Promise.race([settled, this.a2End]);
   }
 
   /** Stop A2's clock and forget its ending. The `finally` of the A2 flow calls it however the flow ends. */
