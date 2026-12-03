@@ -23,7 +23,7 @@ function makePage(errors) {
 }
 const summaryOf = (details) => details.find((n) => n.tag === "summary")[0];
 
-test("a message with a detail shows its short line, one closed info symbol, and the detail text",async () => {
+test("a message with a detail shows its short line, one closed info symbol, and the detail text", async () => {
   const page = makePage([new PageError("attachment")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the info symbol");
@@ -43,7 +43,7 @@ test("the summary holds the hidden name 'More about this message' and nothing el
   assert.equal(summary.children[0].attributes.class, "sr-only");
 });
 
-test("the status paragraph holds only the short line, with no details element inside, and is the first child of the element that holds the details",async () => {
+test("the status paragraph holds only the short line, with no details element inside, and is the first child of the element that holds the details", async () => {
   const page = makePage([new PageError("attachment")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the info symbol");
@@ -87,7 +87,7 @@ test("Escape on a closed detail leaves it closed and does not move focus", async
   assert.equal(summary.focused, 0);
 });
 
-test("a key other than Escape leaves a closed detail closed and an open detail open, and does not move focus",async () => {
+test("a key other than Escape leaves a closed detail closed and an open detail open, and does not move focus", async () => {
   const page = makePage([new PageError("attachment")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the info symbol");
@@ -101,7 +101,7 @@ test("a key other than Escape leaves a closed detail closed and an open detail o
   assert.equal(summary.focused, 0);
 });
 
-test("a message with no detail removes the open detail of the message before it, and a later message with a detail draws a new closed one with its own detail text",async () => {
+test("a message with no detail removes the open detail of the message before it, and a later message with a detail draws a new closed one with its own detail text", async () => {
   const page = makePage([new PageError("attachment"), new PageError("algorithm"), new PageError("missingOutput")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the first detail");
@@ -126,7 +126,7 @@ test("a message with no detail draws no details element", async () => {
   assert.equal(infoNodes(page).length, 0);
 });
 
-test("a page address with no readable link shows the short line, and the detail in one closed info symbol",() => {
+test("a page address with no readable link shows the short line, and the detail in one closed info symbol", () => {
   const page = fakePage("");
   mount(page.doc, page.win, {});
   assert.equal(statusLine(page), TEXT.noLink);
@@ -134,7 +134,7 @@ test("a page address with no readable link shows the short line, and the detail 
   assert.ok(!infoNodes(page)[0].open);
 });
 
-test("the second-passkey warning box holds a paragraph and then a details element with the warning detail, and the page has one info symbol",async () => {
+test("the second-passkey warning box holds a paragraph and then a details element with the warning detail, and the page has one info symbol", async () => {
   const page = fakePage(`#${SESSION}.approve`);
   mount(page.doc, page.win, { runEnrolled: async (env) => { await env.confirm("P24O MYH5 FW4E RT4P"); return { groups: [] }; } });
   await until(() => page.buttons().some((b) => b.textContent === "They match"), "the comparison");

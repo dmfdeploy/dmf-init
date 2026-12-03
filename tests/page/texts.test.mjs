@@ -28,14 +28,14 @@ const FILLED = {
 const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((found) => found[1]);
 const source = (name) => readFileSync(new URL(name, PAGE), "utf8");
 
-test("every key of the table holds a string that is not blank",() => {
+test("every key of the table holds a string that is not blank", () => {
   for (const [key, text] of Object.entries(TEXT)) {
     assert.equal(typeof text, "string", key);
     assert.notEqual(text.trim(), "", key);
   }
 });
 
-test("every line of the table is blank, a comment, or one key with one quoted string and no joining, and the table has more than 60 lines",() => {
+test("every line of the table is blank, a comment, or one key with one quoted string and no joining, and the table has more than 60 lines", () => {
   const lines = source("text.js").split("\n");
   const body = lines.slice(lines.indexOf("export const TEXT = {") + 1, lines.indexOf("};"));
   assert.ok(body.length > 60);
@@ -69,13 +69,13 @@ test("a filled value that holds braces is shown as it is and filled once", () =>
   assert.equal(fill("{label}, {date}", { label: "{date}", date: "x" }), "{date}, x");
 });
 
-test("PROMPT's screens n1b, n2 and a2 hold exactly their sentence, button and wait text from the table, and n1b also its sentence detail",() => {
+test("PROMPT's screens n1b, n2 and a2 hold exactly their sentence, button and wait text from the table, and n1b also its sentence detail", () => {
   assert.deepEqual(PROMPT.n1b, { sentence: TEXT.n1bSentence, detail: TEXT.n1bSentenceDetail, button: TEXT.n1bButton, wait: TEXT.n1bWait });
   assert.deepEqual(PROMPT.n2, { sentence: TEXT.n2Sentence, button: TEXT.n2Button, wait: TEXT.n2Wait });
   assert.deepEqual(PROMPT.a2, { sentence: TEXT.a2Sentence, button: TEXT.a2Button, wait: TEXT.a2Wait });
 });
 
-test("endedLater holds the same text as endedFirst",() => {
+test("endedLater holds the same text as endedFirst", () => {
   assert.equal(TEXT.endedLater, TEXT.endedFirst);
 });
 
@@ -100,7 +100,7 @@ const REFUSED = "The service refused this step. Don't start a new session until 
 const REFUSED_DETAIL = "The session may have ended, the link may be for a different step, or the passkeys may have changed. "
   + "If this repeats, ask the person who runs the installation.";
 
-test("the second-passkey warning holds the icon, the word, its two sentences, and the detail about the count, and the removal's warning holds the same icon and word with only the second sentence and no detail",() => {
+test("the second-passkey warning holds the icon, the word, its two sentences, and the detail about the count, and the removal's warning holds the same icon and word with only the second sentence and no detail", () => {
   assert.deepEqual(secondPasskeyWarning(null), {
     icon: "⚠", word: "Recommended",
     text: `Add a passkey that lives in another account. ${KEEP_TWO}`,
@@ -109,7 +109,7 @@ test("the second-passkey warning holds the icon, the word, its two sentences, an
   assert.deepEqual(removalWarning(), { icon: "⚠", word: "Recommended", text: KEEP_TWO });
 });
 
-test("the removal's question names the label and the date and says the device can no longer approve, and its detail says a device that approved something has seen the recovery keys",() => {
+test("the removal's question names the label and the date and says the device can no longer approve, and its detail says a device that approved something has seen the recovery keys", () => {
   assert.deepEqual(say("removeLine", { label: "Anna's iPad", date: "12 Nov 2026" }), {
     line: "Remove Anna's iPad, added 12 Nov 2026? It can no longer approve anything. Removing it doesn't change the "
       + "recovery keys, and the next prompt asks for your fingerprint, face, or PIN.",
@@ -117,7 +117,7 @@ test("the removal's question names the label and the date and says the device ca
   });
 });
 
-test("an approving device whose prompt gave no passkey is told to try again or use a device with a passkey for the host, and the detail says such a device avoids enrolling again and that the console shows a code for it",() => {
+test("an approving device whose prompt gave no passkey is told to try again or use a device with a passkey for the host, and the detail says such a device avoids enrolling again and that the console shows a code for it", () => {
   assert.deepEqual(messageFor(new PageError("approveNoPasskey"), "pass.example"), {
     line: "The prompt returned no passkey. Try again, or use a device that has a passkey for pass.example.",
     detail: "Using a device that has one keeps you from enrolling again by mistake. On the console, 'Use another device "
