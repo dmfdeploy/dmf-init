@@ -58,7 +58,7 @@ test("a placeholder in a text is one of the four names, and the names match the 
   }
 });
 
-test("filling the names that a key's caller gives leaves no brace in any text", () => {
+test("filling the names that the test's own list gives for a key leaves no brace in any text", () => {
   const values = { host: "pass.example", characters: "ABCD EFGH IJKL MNOP", label: "iPad", date: "2 Dec 2026" };
   for (const [key, text] of Object.entries(TEXT)) {
     const filled = fill(text, Object.fromEntries((FILLED[key] ?? []).map((name) => [name, values[name]])));
@@ -75,15 +75,15 @@ test("a filled value that holds braces is shown as it is and filled once", () =>
   assert.equal(fill("{label}, {date}", { label: "{date}", date: "x" }), "{date}, x");
 });
 
-test("every key that the code reads exists, and the keys that nothing reads are the listed ones", () => {
+test("every key named as `TEXT.x` or `PageError("x")` in the page's source (comments included) exists, and the keys named nowhere there are the listed ones", () => {
   const code = readdirSync(PAGE).filter((name) => name.endsWith(".js"))
     .map((name) => source(name).split("\n").filter((line) => !/^ {2}\w+: "/.test(line)).join("\n")).join("\n");
-  // `TEXT.x` in the code, the keys of a `PageError`, and the keys that `describeFailure` gives a failed prompt.
+  // `TEXT.x` and `PageError("x")` wherever they appear in the files, comments included, and the keys that `describeFailure` gives a failed prompt.
   const read = new Set([...code.matchAll(/\b(?:TEXT\.|PageError\(")(\w+)/g)].map((found) => found[1]));
   for (const key of ["noPrompt", "cancelled", "failed"]) read.add(key);
   // `secondPasskey` and `approveNoPasskey` are keys of a `PageError` whose text a function builds.
   for (const key of read) assert.ok(key in TEXT || ["secondPasskey", "approveNoPasskey"].includes(key), key);
-  const unread = Object.keys(TEXT).filter((key) => !read.has(key));
+  const unread = Object.keys(TEXT).filter((key) => !read.has(key)); // named nowhere in the files above
   assert.deepEqual(unread.sort(), [...READ_BY_A_LATER_CHANGE, ...READ_BY_NOTHING].sort());
 });
 
