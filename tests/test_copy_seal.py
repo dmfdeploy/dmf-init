@@ -144,17 +144,22 @@ def test_longest_plaintext_gives_the_longest_copy():
     assert _open(SK, CREDENTIAL, copy) == plaintext
 
 
-@pytest.mark.parametrize("pk, plaintext", [
-    pytest.param(PK, bytes([7]) * 4048, id="plaintext-over-the-limit"),
-    pytest.param(PK, b"", id="empty-plaintext"),
-    pytest.param(bytes(range(1, 32)), PLAINTEXT, id="key-of-31-bytes"),
-    pytest.param(bytes(range(1, 34)), PLAINTEXT, id="key-of-33-bytes"),
-    pytest.param(bytes(32), PLAINTEXT, id="all-zero-key"),
+LIMITS = "a copy needs a 32-byte key and a plaintext of 1 to the limit"
+UNUSABLE = "the key is not a usable public key"
+
+
+@pytest.mark.parametrize("pk, plaintext, text", [
+    pytest.param(PK, bytes([7]) * 4048, LIMITS, id="plaintext-over-the-limit"),
+    pytest.param(PK, b"", LIMITS, id="empty-plaintext"),
+    pytest.param(bytes(range(1, 32)), PLAINTEXT, LIMITS, id="key-of-31-bytes"),
+    pytest.param(bytes(range(1, 34)), PLAINTEXT, LIMITS, id="key-of-33-bytes"),
+    pytest.param(bytes(32), PLAINTEXT, UNUSABLE, id="all-zero-key"),
 ])
-def test_refusals(pk, plaintext, caplog, capfd):
+def test_refusals(pk, plaintext, text, caplog, capfd):
     caplog.set_level("DEBUG")
     with pytest.raises(SealError) as refused:
         copy_seal.seal_copy(pk, CREDENTIAL, plaintext)
+    assert str(refused.value) == text
     assert refused.value.__cause__ is None
     assert refused.value.__suppress_context__ or refused.value.__context__ is None
     _holds_no_input(refused.value, pk, plaintext, CREDENTIAL)
@@ -167,6 +172,7 @@ def test_all_zero_dh_is_refused(caplog, capfd):
     enc = bytes(range(0xC0, 0xE0))
     with pytest.raises(SealError) as refused:
         _kem_secret(bytes(32), enc, PK)
+    assert str(refused.value) == "the shared secret is all zero"
     _holds_no_input(refused.value, enc, PK)
     assert caplog.records == []
     assert capfd.readouterr() == ("", "")
