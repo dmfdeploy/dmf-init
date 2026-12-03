@@ -11,7 +11,7 @@ class Node {
     this.own = "";
     this.parent = null;
     this.focused = 0; // how many times `focus()` ran
-    this.removed = 0; // how many times a parent took this node out, as a browser does
+    this.removed = 0; // how many times this node was taken out of its parent: by remove(), or by replaceChildren on the parent
   }
 
   get textContent() { return this.own + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
