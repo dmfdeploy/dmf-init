@@ -347,3 +347,48 @@ test("a lost body at a result check shows the lost-answer text and Try again", a
   await lostScreen(run);
   assert.deepEqual(buttons(run.page), [TRY]);
 });
+
+// Each test below moves the page clock past the 10 minutes while a call has no answer, with no timer
+// running (`holdTimer`), and then lets the call settle. The page checks the clock when the call settles.
+async function settlesAfterTheEnd(options, where) {
+  const gate = held();
+  const run = await approving({ ...options, holdTimer: true, ...(where === "second" ? { holdSecond: gate.promise } : { hold: gate.promise }) });
+  if (where === "second") {
+    await until(() => run.seconds.length === 1, "the second request to be sent");
+  } else {
+    await lostScreen(run);
+    tap(run);
+    await until(() => run.checks.length === 1, "the result call to be sent");
+  }
+  await run.page.clock.advance(SESSION_MS);
+  gate.resolve();
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.otherEndedDetail]);
+  assert.deepEqual(buttons(run.page), []);
+  assert.notEqual(status(run.page), TEXT.enrolled);
+  return run;
+}
+
+test("a second request that answers done after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["done"] }, "second");
+});
+
+test("a second request that is refused after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["refuse"] }, "second");
+});
+
+test("a second request with a lost answer after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["lost"] }, "second");
+});
+
+test("a result call that answers done after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["lost"], result: ["done"] }, "result");
+});
+
+test("a result call that is refused after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["lost"], result: ["refuse"] }, "result");
+});
+
+test("a result call with a lost answer after the 10 minutes, with no timer firing, ends in otherEnded's text with no button", async () => {
+  await settlesAfterTheEnd({ second: ["lost"], result: ["lost"] }, "result");
+});
