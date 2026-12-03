@@ -258,6 +258,14 @@ test("a refused listing shows W12 and nothing else, and a list outside its shape
   }
 });
 
+test("W12 in a removal keeps its whole text: W12's own words and the addition about this device's own passkey", () => {
+  assert.equal(TEXT.removeRefused, "This step was refused, and the service doesn't say why: the session may have ended, "
+    + "this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this "
+    + "change was refused. If an earlier try of this step got no answer, the change may already have been made, and this "
+    + "page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
+    + "person who runs the installation. A passkey can't remove itself, so if you chose this device's own passkey, use another device.");
+});
+
 test("W12 in a removal holds the plan's words and the addition about this device's own passkey", () => {
   assert.ok(TEXT.removeRefused.startsWith("This step was refused, and the service doesn't say why: the session may have ended, "
     + "this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this "

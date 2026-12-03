@@ -33,6 +33,23 @@ const ENDED = "This session has ended, and this page can't tell whether the pass
 const DIFFER = "If the 16 characters differ, cancel here and on the other device, and don't confirm there. "
   + "Someone else may have made a passkey.";
 
+// W12's own text, and the plan's W3 for each kind of enrollment, N1's wait text and A1's sentence.
+const W12 = "This step was refused, and the service doesn't say why: the session may have ended, this link may be "
+  + "meant for a different step, the passkeys may have changed while you worked, or the record of this change was "
+  + "refused. If an earlier try of this step got no answer, the change may already have been made, and this page "
+  + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
+  + "person who runs the installation.";
+const W3_FIRST = "This didn't work, and the page can't tell why. Someone else may have used this code first, or the "
+  + "session may have ended. If the installer doesn't show your 16 characters, this page can't tell whether the "
+  + "change may still finish. Follow the installer's text, and don't start a new session for the same change while "
+  + "its outcome may be unknown.";
+const W3_LATER = "This didn't work, and the page can't tell why. Someone else may have started this session first, or "
+  + "the session may have ended. If the approving device doesn't show your 16 characters, this page can't tell "
+  + "whether the change may still finish. Follow its text, and don't start a new session for the same change while "
+  + "its outcome may be unknown.";
+const MAKING = "Making the passkey. Confirm with your screen lock when asked.";
+const statusOf = (page) => page.app.find((n) => n.attributes.role === "status")[0].textContent;
+
 const approver = (groups) => ({
   runEnrolled: async (env) => { assert.equal(await env.confirm(CHARACTERS), true); return { groups }; },
 });
@@ -723,7 +740,7 @@ test("after a failed flow Make passkey works again, and a click during the retry
   } });
   const make = page.buttons()[0];
   make.click();
-  await until(() => started === 1 && !/Waiting for the passkey prompt/.test(page.app.textContent), "the failure shown");
+  await until(() => started === 1 && !/Making the passkey. Confirm with your screen lock when asked/.test(page.app.textContent), "the failure shown");
   assert.ok(!onN3(page));
   make.click();
   make.click();
@@ -827,10 +844,10 @@ const OTHER_ENDED = "This page's 10 minutes for this session have passed. A chan
   + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.";
 
 /** The approving page at `fragment`, with the real approving flow and a scripted service. */
-function approving(credential, fragment = `#${FIRST}.approve`, { approve, refuse, credentials } = {}) {
+function approving(credential, fragment = `#${FIRST}.approve`, { approve, refuse, credentials, wrap } = {}) {
   const page = fakePage(fragment);
   const stand = newDeviceService({ credential, approve, refuse });
-  page.win.fetch = serveFetch(stand);
+  page.win.fetch = wrap ? wrap(serveFetch(stand)) : serveFetch(stand);
   // The fake credentials count every call, so a test can show that a replaced session makes none.
   const used = credentials ?? fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id,
     credentialId: CREDENTIAL_ID_BYTES, key: { privateKey: null }, assertionPrf: true });
@@ -939,7 +956,7 @@ test("a newer link between two calls of A1 makes no further credential call, no 
 });
 
 for (const refusedKey of ["/v1/enroll/begin:enroll-approve", "/v1/enroll/finish:enroll-approve"]) {
-  test(`a later call of the real approving flow keeps its refusal: ${refusedKey} shows the link text and is not repeated`, async () => {
+  test(`a later call of the real approving flow keeps its refusal: ${refusedKey} shows W12 and is not repeated`, async () => {
     const begun = {
       message: fixture.messages["enroll-approve"].fields,
       challenge: toB64url(fromHex(fixture.messages["enroll-approve"].challenge)),
@@ -954,12 +971,73 @@ for (const refusedKey of ["/v1/enroll/begin:enroll-approve", "/v1/enroll/finish:
     await page.clock.advance(RESULT_ASK.everyMs);
     await soon(() => confirming(page), "the comparison");
     page.press("They match");
-    await soon(() => shown(page).includes(TEXT.link), "the link text after the refused later call");
+    await soon(() => statusOf(page) === W12, "W12 after the refused later call");
     const calls = stand.posts.length;
     await page.clock.advance(SESSION_MS * 2);
     assert.equal(stand.posts.length, calls);
     assert.equal(stand.posts.filter((p) => `${p.path}:${p.body.step ?? ""}` === refusedKey).length, 1);
-    assert.ok(shown(page).includes(TEXT.link));
+    assert.equal(statusOf(page), W12);
     assert.equal(shown(page).includes("Waiting for"), false);
   });
 }
+
+test("pin: a network failure at a later call of the approving flow shows the link text", async () => {
+  const begun = {
+    message: fixture.messages["enroll-approve"].fields,
+    challenge: toB64url(fromHex(fixture.messages["enroll-approve"].challenge)),
+    options: [toB64url(APPROVER_ID)], groups: [],
+  };
+  const offline = (inner) => async (url, init) => {
+    if (url.endsWith("/begin")) throw new TypeError("offline");
+    return inner(url, init);
+  };
+  const { page } = approving(() => evidence, `#${FIRST}.approve`, { approve: begun, wrap: offline });
+  await until(() => confirming(page), "the comparison");
+  page.press("They match");
+  await until(() => statusOf(page) === TEXT.link, "the link text after a network failure");
+});
+
+test("A1 asks the new device's question with the 16 characters, and \"They differ, cancel\" shows W9", async () => {
+  const { page } = approving(() => evidence);
+  await until(() => confirming(page), "the comparison");
+  assert.equal(ids(page, "fingerprint")[0].textContent,
+    `Check that the new device shows these 16 characters: ${fixture.fingerprint}.`);
+  page.press("They differ, cancel");
+  await until(() => statusOf(page) === DIFFER, "W9");
+});
+
+test("N1 shows the plan's wait text while the passkey is made", async () => {
+  const { page } = serve(`#${FIRST}.new`, {}, { runNewDevice: () => new Promise(() => {}) });
+  page.press(MAKE);
+  await until(() => statusOf(page) === MAKING, "N1's wait text");
+});
+
+/** A new device on the real flow, with a service that refuses `key`. Returns the page after Make passkey. */
+async function refusedAt(fragment, key, code) {
+  const page = fakePage(fragment);
+  page.win.fetch = serveFetch(newDeviceService({ refuse: (called) => called === key }));
+  page.win.navigator.credentials = fakeCredentials({
+    origin: page.win.location.origin, rpId: page.win.location.hostname, credentialId: CREDENTIAL_ID_BYTES,
+    key: await makeKey(), registrationPrf: "output" });
+  mount(page.doc, page.win, { runNewDevice: realNewDevice });
+  if (code) {
+    fields(page)[0].value = code;
+    page.press("Continue");
+  }
+  page.press(MAKE);
+  return page;
+}
+
+for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register"]) {
+  test(`a refusal at ${key} shows W3 for a first enrollment and W3 for a later one`, async () => {
+    const first = await refusedAt(`#${FIRST}.first`, key, "abcd2345");
+    await until(() => statusOf(first) === W3_FIRST, "W3 at a first enrollment");
+    const later = await refusedAt(`#${FIRST}.new`, key);
+    await until(() => statusOf(later) === W3_LATER, "W3 at a later enrollment");
+  });
+}
+
+test("pin: a refusal at the bind step shows the link text on the page", async () => {
+  const page = await refusedAt(`#${FIRST}.new`, "/v1/enroll/begin:bind");
+  await until(() => statusOf(page) === TEXT.link, "the link text");
+});

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { Refused } from "../../src/dmf_init/approval/page/api.js";
+import { NoAnswer, Refused } from "../../src/dmf_init/approval/page/api.js";
 import { concat, fromB64url, fromHex, sha256, toB64url, utf8 } from "../../src/dmf_init/approval/page/bytes.js";
 import { deriveKeyPair, prfSalt, sealCopy } from "../../src/dmf_init/approval/page/hpke.js";
 import { runEnrolled } from "../../src/dmf_init/approval/page/enrolled.js";
@@ -55,7 +55,37 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
   return { env, posts, bodies, shown, credentials, run: () => runEnrolled(env, SESSION) };
 }
 
+// The plan's texts, word for word: W12 (without the removal's sentence), W10, W9 and W11 with its later-enrollment sentence.
+const W12 = "This step was refused, and the service doesn't say why: the session may have ended, this link may be "
+  + "meant for a different step, the passkeys may have changed while you worked, or the record of this change was "
+  + "refused. If an earlier try of this step got no answer, the change may already have been made, and this page "
+  + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
+  + "person who runs the installation.";
+const W10 = "The details from the service don't match what the new device made, so this device stopped here. Cancel "
+  + "here. This page can't tell whether another screen or device already sent the change, so don't start a new "
+  + "session for the same change while its outcome may be unknown.";
+const W9 = "If the 16 characters differ, cancel here and on the other device, and don't confirm there. Someone else "
+  + "may have made a passkey.";
+const w11 = (host) => `No passkey was used. If you cancelled, try again. If this device has no passkey for ${host}, `
+  + "use a device that has one, so that you don't enroll again by mistake. On the console, 'Use another device to "
+  + "approve' shows a code for such a device.";
+
 const refused = (promise, key) => assert.rejects(promise, (error) => error instanceof PageError ? error.key === key : key === "mismatch");
+
+/** The page shows W10 for this failure. */
+const shows = (promise, text) => assert.rejects(promise, (error) => messageFor(error, fixture.rp_id) === text);
+
+/** `env.post` fails with `make()` on the `nth` request to `key`, such as "begin:enroll-approve" or "credential:". */
+function failAt(env, key, nth, make) {
+  const real = env.post;
+  let seen = 0;
+  env.post = async (path, body) => {
+    if (`${path.split("/").pop()}:${body.step ?? ""}` === key && ++seen === nth) throw make();
+    return real(path, body);
+  };
+}
+// The requests that W12 covers: `begin`, the first of the two `finish` requests, and the second `credential` read.
+const REFUSABLE = [["begin:enroll-approve", 1], ["finish:enroll-approve", 1], ["credential:", 2]];
 
 test("the enrolled page releases its copy and posts a new one made for the new key (case 28)", async () => {
   const { run, posts, shown, credentials, bodies } = await setup();
@@ -89,7 +119,7 @@ test("the group, when given, goes in the second request only", async () => {
 test("a refused second request abandons the enrollment with a plain message and sends nothing more", async () => {
   const { run, posts } = await setup({ second: () => { throw new Refused("refused"); } });
   await assert.rejects(run(), (error) => error instanceof PageError && error.key === "abandoned"
-    && messageFor(error) === TEXT.abandoned && /spent/.test(TEXT.abandoned));
+    && messageFor(error) === W12);
   assert.equal(posts.filter((post) => post === "finish:enroll-approve").length, 2);
 });
 
@@ -141,7 +171,7 @@ test("the secret and the keys reach no URL, log or storage, on success and on re
 
 test("nothing but the read happens until the administrator confirms the fingerprint (decision 109)", async () => {
   const { run, posts, credentials } = await setup({ confirm: false });
-  await refused(run(), "declined");
+  await shows(run(), W9);
   assert.deepEqual(posts, ["credential"]);
   assert.equal(credentials.calls.get.length, 0);
 });
@@ -150,7 +180,7 @@ test("a binding that doesn't match the pending credential's key makes no copy an
   const bent = structuredClone(fixture.evidence.ok);
   bent.pk = toB64url(Uint8Array.from(fromHexOf(bent.pk), (value, i) => (i === 0 ? value ^ 1 : value)));
   const { run, posts, credentials } = await setup({ evidence: bent });
-  await refused(run(), "mismatch");
+  await shows(run(), W10);
   assert.deepEqual(posts, ["credential"]); // no begin, so no enroll-approve message exists
   assert.equal(credentials.calls.get.length, 0);
 });
@@ -161,7 +191,7 @@ test("a credential with its own key and a valid-looking bind differs in the fing
   other.cose_key = toB64url(own.cose);
   other.public_key = toB64url(own.spki.slice(26));
   const attempt = await setup({ evidence: other });
-  await refused(attempt.run(), "mismatch"); // the administrator confirmed anyway: check 3 refuses
+  await shows(attempt.run(), W10); // the administrator confirmed anyway: check 3 refuses
   assert.equal(attempt.shown.length, 1);
   assert.notEqual(attempt.shown[0], fixture.fingerprint);
   assert.deepEqual(attempt.posts, ["credential"]);
@@ -172,7 +202,7 @@ test("a value that changes between the first fetch and the last is refused (deci
   const changed = structuredClone(fixture.evidence.ok);
   changed.session = "AAECAwQFBgcICQoLDA0ODg";
   const { run, credentials } = await setup({ again: changed });
-  await refused(run(), "mismatch");
+  await shows(run(), W10);
   assert.equal(credentials.calls.get.length, 1);
 });
 
@@ -199,3 +229,60 @@ test("the warning shows unless two explicitly claimed groups exist, with an icon
 function fromHexOf(b64) {
   return Uint8Array.from(Buffer.from(b64, "base64url"));
 }
+
+// ---- the plan's page texts (W9 to W12) ----
+
+test("a refusal of begin, of the first finish or of the second credential read shows W12", async () => {
+  for (const [key, nth] of REFUSABLE) {
+    const { env, run } = await setup();
+    failAt(env, key, nth, () => new Refused("refused"));
+    await shows(run(), W12);
+  }
+});
+
+test("a network failure on the approving device keeps the link text, at each request", async () => {
+  for (const [key, nth] of REFUSABLE) {
+    const { env, run } = await setup();
+    failAt(env, key, nth, () => new NoAnswer("no answer"));
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, fixture.rp_id) === TEXT.link);
+  }
+});
+
+test("a network failure on the second finish keeps the link text, not the refused text", async () => {
+  const { run } = await setup({ second: () => { throw new NoAnswer("no answer"); } });
+  await assert.rejects(run(), (error) => messageFor(error, fixture.rp_id) === TEXT.link);
+});
+
+test("a binding check that throws on the approving device shows W10, wherever it throws", async () => {
+  const broken = structuredClone(fixture.evidence.ok);
+  delete broken.bind; // the first read throws
+  await shows((await setup({ evidence: broken })).run(), W10);
+  const tampered = await setup();
+  const real = tampered.env.post;
+  tampered.env.post = async (path, body) => {
+    const answer = await real(path, body);
+    return body.step === "enroll-approve" && !("response" in body) ? { ...answer, challenge: toB64url(new Uint8Array(32)) } : answer;
+  };
+  await shows(tampered.run(), W10); // the device check of the enroll-approve message
+  const changed = structuredClone(fixture.evidence.ok);
+  delete changed.bind;
+  await shows((await setup({ again: changed })).run(), W10); // the second read
+});
+
+for (const [name, now] of [["within a second", () => 0], ["after a second", (() => { let t = 0; return () => (t += 1500); })()]]) {
+  test(`no passkey at the approving device's prompt ${name} shows W11 with the later-enrollment sentence`, async () => {
+    const { env, run } = await setup();
+    env.now = now;
+    env.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER,
+      key: await makeKey(), assertionPrf: true,
+      failWith: () => Object.assign(new Error("x"), { name: "NotAllowedError" }) });
+    await shows(run(), w11(fixture.rp_id));
+  });
+}
+
+test("a failed assertion on the approving device keeps its own text", async () => {
+  const { env, run } = await setup();
+  env.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id, credentialId: APPROVER,
+    key: await makeKey(), assertionPrf: true, failWith: () => new Error("boom") });
+  await shows(run(), TEXT.failed);
+});

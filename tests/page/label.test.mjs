@@ -20,7 +20,7 @@ const LINK = "AAECAwQFBgcICQoLDA0ODw";
 /** Wait until the flow the button started has ended: the status no longer says it is waiting. */
 async function settled(page, limitMs = 10000) {
   const deadline = Date.now() + limitMs;
-  while (page.app.textContent.includes("Waiting for the passkey prompt.")) {
+  while (page.app.textContent.includes("Making the passkey. Confirm with your screen lock when asked.")) {
     if (Date.now() > deadline) {
       throw new Error(`the page flow was still waiting for the passkey prompt after ${limitMs} ms`);
     }
