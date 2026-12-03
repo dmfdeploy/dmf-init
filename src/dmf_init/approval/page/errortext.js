@@ -28,6 +28,15 @@ export async function asBinding(check) {
   }
 }
 
+/** The keys of the messages that the page shows because one of its own checks stopped it. */
+const CHECKED = ["missingOutput", "attachment", "algorithm", "noPrf", "binding", "removeNotDone", "mismatch"];
+
+/** The message for `key`, with its reference when a check of the page stopped it. */
+export function sayChecked(key, values = {}) {
+  const message = say(key, values);
+  return CHECKED.includes(key) ? { ...message, reference: key } : message;
+}
+
 /** True for an error of the credential call itself: the prompt can be shown again. */
 export const isPromptFailure = (error) => error instanceof PageError
   && ["noPrompt", "cancelled", "failed", "approveNoPasskey"].includes(error.key);
@@ -47,7 +56,7 @@ export function messageFor(error, host = "", first = false, confirm = false) {
     if (confirm && error.key === "noPrompt") return say("noPromptConfirm");
     if (error.key === "secondPasskey") return say("secondPasskeyText", { host });
     if (error.key === "approveNoPasskey") return say("approveNoPasskeyText", { host });
-    return say(error.key);
+    return sayChecked(error.key);
   }
-  return say("mismatch"); // a check on the service's values failed: no WebAuthn call was involved
+  return sayChecked("mismatch"); // a check on the service's values failed: no WebAuthn call was involved
 }

@@ -55,7 +55,7 @@ export class Screens {
     return node;
   }
 
-  /** Show `message` (`{ line, detail }`, from `say`) in the status place. No argument clears it. */
+  /** Show `message` (`{ line, detail, reference }`, from `say`) in the status place. No argument clears it. */
   show(message) { if (this.isCurrent()) this.slot.set(message); }
 
   draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }

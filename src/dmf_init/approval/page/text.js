@@ -1,6 +1,6 @@
 // Everything the person is told, in one table. Each message says what happened and what to try next.
 // The keys follow the table of messages, and each string sits on a line of its own, so a search finds it.
-// `{host}`, `{characters}`, `{label}` and `{date}` are filled by `fill`. The screens read the keys
+// `{host}`, `{characters}`, `{label}`, `{date}` and `{reference}` are filled by `fill`. The screens read the keys
 // below directly, through the functions after the table, or through `PROMPT`.
 //
 // A key with a `Detail` key shows the detail behind the info symbol (see `say`).
@@ -111,6 +111,7 @@ export const TEXT = {
   warningWord: "Recommended",
   defaultLabelFallback: "This device",
   infoLabel: "More about this message",
+  referenceLine: "Reference: {reference}",
 };
 
 /** `text` with each `{name}` replaced by `values.name`. A name with no value throws, so a missing fill never shows. */

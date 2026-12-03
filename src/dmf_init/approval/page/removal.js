@@ -11,6 +11,7 @@
 
 import { NoAnswer, Refused } from "./api.js";
 import { fromB64url } from "./bytes.js";
+import { sayChecked } from "./errortext.js";
 import { prfSalt } from "./hpke.js";
 import { messageNodes } from "./info.js";
 import { deviceCheck } from "./message.js";
@@ -118,7 +119,7 @@ export class Removal {
       ask = await this.check();
     } catch {
       if (this.replaced() || this.phase !== "confirm") return;
-      this.stop(say("removeNotDone")); // W18
+      this.stop(sayChecked("removeNotDone")); // W18
       return;
     }
     if (this.replaced()) return; // the check ended after a newer link: no prompt, and nothing kept
@@ -197,7 +198,7 @@ export class Removal {
     // R2 stays, and "Remove" works again. W18 is never shown here: `remove` shows it for its check alone.
     const key = error instanceof PageError ? error.key : null;
     if (NO_PASSKEY.includes(key)) this.s.show(say("noPasskeyText", { host: this.s.win.location.hostname }));
-    else this.s.show(key === "attachment" ? say("attachment") : undefined);
+    else this.s.show(key === "attachment" ? sayChecked("attachment") : undefined);
   }
 
   /** Forget every kept answer and stop R1's timer. The page calls this when a newer link replaces the flow. */

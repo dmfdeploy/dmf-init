@@ -18,12 +18,12 @@ import { SESSION } from "./support/service.mjs";
 import { until } from "./support/wait.mjs";
 
 const PAGE = new URL("../../src/dmf_init/approval/page/", import.meta.url);
-const NAMES = ["host", "characters", "label", "date"];
+const NAMES = ["host", "characters", "label", "date", "reference"];
 // The test's own list of the placeholder names per key, not what a caller fills. A text with no entry here has no placeholder.
 const FILLED = {
   makeLine: ["host"], nameLine: ["host"], secondPasskeyText: ["host"], noPasskeyText: ["host"],
   approveNoPasskeyText: ["host"], compareLineFirst: ["characters"], compareLineLater: ["characters"],
-  approveLine: ["characters"], removeLine: ["label", "date"], removeListButton: ["label", "date"],
+  approveLine: ["characters"], removeLine: ["label", "date"], removeListButton: ["label", "date"], referenceLine: ["reference"],
 };
 const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((found) => found[1]);
 const source = (name) => readFileSync(new URL(name, PAGE), "utf8");
@@ -44,7 +44,7 @@ test("every line of the table is blank, a comment, or one key with one quoted st
   }
 });
 
-test("a placeholder in a text is one of the four names, and the names match the test's own list for that key", () => {
+test("a placeholder in a text is one of the five names, and the names match the test's own list for that key", () => {
   for (const [key, text] of Object.entries(TEXT)) {
     const found = placeholders(text);
     for (const name of found) assert.ok(NAMES.includes(name), `${key}: {${name}}`);
@@ -53,7 +53,7 @@ test("a placeholder in a text is one of the four names, and the names match the 
 });
 
 test("filling the names that the test's own list gives for a key leaves no brace in any text", () => {
-  const values = { host: "pass.example", characters: "ABCD EFGH IJKL MNOP", label: "iPad", date: "2 Dec 2026" };
+  const values = { host: "pass.example", characters: "ABCD EFGH IJKL MNOP", label: "iPad", date: "2 Dec 2026", reference: "binding" };
   for (const [key, text] of Object.entries(TEXT)) {
     const filled = fill(text, Object.fromEntries((FILLED[key] ?? []).map((name) => [name, values[name]])));
     assert.doesNotMatch(filled, /[{}]/, key);
