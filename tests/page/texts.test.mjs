@@ -50,7 +50,7 @@ test("each string of the table sits on a line of its own: one key, one string, n
   }
 });
 
-test("a placeholder in a text is one of the four names, and the caller of that text fills exactly those", () => {
+test("a placeholder in a text is one of the four names, and the names match the test's own list for that key", () => {
   for (const [key, text] of Object.entries(TEXT)) {
     const found = placeholders(text);
     for (const name of found) assert.ok(NAMES.includes(name), `${key}: {${name}}`);
@@ -81,11 +81,9 @@ test("every key that the code reads exists, and the keys that nothing reads are 
   // `TEXT.x` in the code, the keys of a `PageError`, and the keys that `describeFailure` gives a failed prompt.
   const read = new Set([...code.matchAll(/\b(?:TEXT\.|PageError\(")(\w+)/g)].map((found) => found[1]));
   for (const key of ["noPrompt", "cancelled", "failed"]) read.add(key);
-  // Read through a function of `text.js` (`makeLine`, `removeLine`, ...) or through `PROMPT`.
-  const named = [...Object.keys(FILLED), ...Object.keys(TEXT).filter((key) => /^(n1b|n2|a2)(Sentence|Wait|Button)$/.test(key))];
   // `secondPasskey` and `approveNoPasskey` are keys of a `PageError` whose text a function builds.
   for (const key of read) assert.ok(key in TEXT || ["secondPasskey", "approveNoPasskey"].includes(key), key);
-  const unread = Object.keys(TEXT).filter((key) => !read.has(key) && !named.includes(key));
+  const unread = Object.keys(TEXT).filter((key) => !read.has(key));
   assert.deepEqual(unread.sort(), [...READ_BY_A_LATER_CHANGE, ...READ_BY_NOTHING].sort());
 });
 
@@ -131,7 +129,7 @@ test("an approving device whose prompt gave no passkey is told the removal's tex
   assert.equal(messageFor(new PageError("approveNoPasskey"), "pass.example"), expected);
 });
 
-test("a refused second request of an approval shows W12's own text, and a refused register step does not", () => {
+test("messageFor gives W12's text for the abandoned and refused keys, and not for a refused register step", () => {
   assert.equal(messageFor(new PageError("abandoned")), W12);
   assert.equal(messageFor(new PageError("refused")), W12);
   assert.notEqual(messageFor(new RegisterRefused("refused")), W12);
