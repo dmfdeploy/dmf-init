@@ -61,7 +61,7 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
 const W12 = "The service refused this step. Don't start a new session until you know the result.";
 const W10 = "The details from the service don't match what the new device made. Cancel here, and don't start a new session until "
   + "you know the result.";
-const W9 = "Cancel on the other device too, and don't confirm there.";
+const W9 = "Cancel on the other device too, and don't confirm there. Don't start a new session until you know the result.";
 const w11 = (host) => `The prompt returned no passkey. Try again, or use a device that has a passkey for ${host}.`;
 
 /** A stand-in for A2 that ends the flow with the failure it is given, so a test reads the failure's text. */
