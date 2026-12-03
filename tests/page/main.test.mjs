@@ -32,7 +32,7 @@ const CREDENTIAL_ID_BYTES = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 const ENDED = "This session has ended, and this page can't tell whether the passkey was added. Look at the "
   + "approving device, or at the installer at a first enrollment. If it says the passkey was added, you are "
   + "done. If it says the change hasn't finished, follow its text and don't start a new session.";
-const DIFFER = "Cancel on the other device too, and don't confirm there.";
+const DIFFER = "Cancel on the other device too, and don't confirm there. Don't start a new session until you know the result.";
 
 // W12's own text, and the plan's W3 for each kind of enrollment, N1's wait text and A1's sentence.
 const W12 = "The service refused this step. Don't start a new session until you know the result.";
