@@ -1,7 +1,7 @@
 // The message for any error the page's flows raise.
 
 import { NoAnswer, Refused } from "./api.js";
-import { TEXT, approveNoPasskeyText, secondPasskeyText } from "./text.js";
+import { say } from "./text.js";
 import { PageError } from "./webauthn.js";
 
 /** The service refused the register step. A network failure is not this: it stays a `NoAnswer`. */
@@ -33,16 +33,17 @@ export const isPromptFailure = (error) => error instanceof PageError
   && ["noPrompt", "cancelled", "failed", "approveNoPasskey"].includes(error.key);
 
 /**
- * `host` is the page's own host name, which W17 and W11 name. `first` is true at a first
- * enrollment, where W3 names the installer.
+ * The short line and the detail (`{ line, detail }`) of the message for `error`. `host` is the
+ * page's own host name, which W17 and W11 name. `first` is true at a first enrollment, where W3
+ * names the installer.
  */
 export function messageFor(error, host = "", first = false) {
-  if (error instanceof RegisterRefused) return first ? TEXT.registerRefusedFirst : TEXT.registerRefusedLater;
-  if (error instanceof Refused) return TEXT.link;
+  if (error instanceof RegisterRefused) return say(first ? "registerRefusedFirst" : "registerRefusedLater");
+  if (error instanceof Refused) return say("link");
   if (error instanceof PageError) {
-    if (error.key === "secondPasskey") return secondPasskeyText(host);
-    if (error.key === "approveNoPasskey") return approveNoPasskeyText(host);
-    return TEXT[error.key];
+    if (error.key === "secondPasskey") return say("secondPasskeyText", { host });
+    if (error.key === "approveNoPasskey") return say("approveNoPasskeyText", { host });
+    return say(error.key);
   }
-  return TEXT.mismatch; // a check on the service's values failed: no WebAuthn call was involved
+  return say("mismatch"); // a check on the service's values failed: no WebAuthn call was involved
 }

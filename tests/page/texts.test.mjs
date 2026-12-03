@@ -9,7 +9,7 @@ import test from "node:test";
 import { RegisterRefused, messageFor } from "../../src/dmf_init/approval/page/errortext.js";
 import { mount } from "../../src/dmf_init/approval/page/main.js";
 import {
-  PROMPT, TEXT, approveNoPasskeyText, fill, removeLine,
+  PROMPT, TEXT, fill, say,
 } from "../../src/dmf_init/approval/page/text.js";
 import { removalWarning, secondPasskeyWarning } from "../../src/dmf_init/approval/page/warning.js";
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
@@ -70,57 +70,73 @@ test("a filled value that holds braces is shown as it is and filled once", () =>
 });
 
 test("PROMPT's three screens take their sentence, button and wait text from the table", () => {
-  assert.deepEqual(PROMPT.n1b, { sentence: TEXT.n1bSentence, button: TEXT.n1bButton, wait: TEXT.n1bWait });
+  assert.deepEqual(PROMPT.n1b, { sentence: TEXT.n1bSentence, detail: TEXT.n1bSentenceDetail, button: TEXT.n1bButton, wait: TEXT.n1bWait });
   assert.deepEqual(PROMPT.n2, { sentence: TEXT.n2Sentence, button: TEXT.n2Button, wait: TEXT.n2Wait });
   assert.deepEqual(PROMPT.a2, { sentence: TEXT.a2Sentence, button: TEXT.a2Button, wait: TEXT.a2Wait });
 });
 
-test("the variant keys that the code doesn't pick yet hold the text of the key that it does pick", () => {
-  assert.equal(TEXT.noPromptConfirm, TEXT.noPrompt);
+test("the variant key that the code doesn't pick yet holds the text of the key that it does pick", () => {
   assert.equal(TEXT.endedLater, TEXT.endedFirst);
 });
 
-// ---- the five texts that the code once joined from parts: today's output, word for word ----
+test("every key that ends in Detail has a base key with a short line", () => {
+  const details = Object.keys(TEXT).filter((key) => key.endsWith("Detail"));
+  assert.ok(details.length >= 20);
+  for (const key of details) assert.ok(TEXT[key.slice(0, -"Detail".length)], key);
+});
+
+test("say gives a key's short line and its detail, fills both, and gives no detail when the key has none", () => {
+  assert.deepEqual(say("makeLine", { host: "pass.example" }), {
+    line: "The next prompt asks for your fingerprint, face, or PIN to make a passkey for pass.example.", detail: undefined,
+  });
+  assert.deepEqual(say("differ"), { line: TEXT.differ, detail: TEXT.differDetail });
+  assert.throws(() => say("noSuchKey"));
+});
+
+// ---- the five texts that the code once joined from parts, whole, with the short line and the detail ----
 
 const KEEP_TWO = "Keep at least two passkeys, so a lost device or account doesn't lock you out.";
-const W12 = "This step was refused, and the service doesn't say why: the session may have ended, this link may be "
-  + "meant for a different step, the passkeys may have changed while you worked, or the record of this change was "
-  + "refused. If an earlier try of this step got no answer, the change may already have been made, and this page "
-  + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
-  + "person who runs the installation.";
+const REFUSED = "The service refused this step. Don't start a new session until you know the result.";
+const REFUSED_DETAIL = "The session may have ended, the link may be for a different step, or the passkeys may have changed. "
+  + "If this repeats, ask the person who runs the installation.";
 
-test("the second-passkey warning shows its sentence, the one-sentence rule and the unverified count, whole, and the removal's warning holds the one sentence alone with the same icon and word", () => {
+test("the second-passkey warning shows its sentence and the detail about the count, and the removal's warning holds the one sentence alone with the same icon and word", () => {
   assert.deepEqual(secondPasskeyWarning(null), {
     icon: "⚠", word: "Recommended",
-    text: `Add a passkey that lives in another account. ${KEEP_TWO} The count of passkeys per account is reported by you and isn't verified.`,
+    text: `Add a passkey that lives in another account. ${KEEP_TWO}`,
+    detail: "The number of passkeys per account is what you reported. This page doesn't verify it.",
   });
   assert.deepEqual(removalWarning(), { icon: "⚠", word: "Recommended", text: KEEP_TWO });
 });
 
-test("the removal's question names the label and the date and keeps its three sentences, whole", () => {
-  assert.equal(removeLine("Anna's iPad", "12 Nov 2026"), "Remove Anna's iPad, added 12 Nov 2026? If you remove it, it can "
-    + "no longer approve anything. If it has approved a new device or an operation, it has seen the recovery keys, and "
-    + "removing it doesn't change them. The next prompt asks for your screen lock.");
+test("the removal's question names the label and the date, and keeps the recovery-keys sentence in the detail", () => {
+  assert.deepEqual(say("removeLine", { label: "Anna's iPad", date: "12 Nov 2026" }), {
+    line: "Remove Anna's iPad, added 12 Nov 2026? It can no longer approve anything. Removing it doesn't change the "
+      + "recovery keys, and the next prompt asks for your fingerprint, face, or PIN.",
+    detail: "If it approved a new device or an operation, it has seen the recovery keys, and removing it doesn't change them.",
+  });
 });
 
-test("an approving device whose prompt gave no passkey is told the removal's text and the console's code", () => {
-  const expected = "No passkey was used. If you cancelled, try again. If this device has no passkey for pass.example, use a "
-    + "device that has one, so that you don't enroll again by mistake. On the console, 'Use another device to approve' "
-    + "shows a code for such a device.";
-  assert.equal(approveNoPasskeyText("pass.example"), expected);
-  assert.equal(messageFor(new PageError("approveNoPasskey"), "pass.example"), expected);
+test("an approving device whose prompt gave no passkey is told to try again or use a device with a passkey, and the console's code sits in the detail", () => {
+  assert.deepEqual(messageFor(new PageError("approveNoPasskey"), "pass.example"), {
+    line: "The prompt returned no passkey. Try again, or use a device that has a passkey for pass.example.",
+    detail: "Using a device that has one keeps you from enrolling again by mistake. On the console, 'Use another device "
+      + "to approve' shows a code for such a device.",
+  });
 });
 
-test("messageFor gives W12's text for the abandoned and refused keys, and not for a refused register step", () => {
-  assert.equal(messageFor(new PageError("abandoned")), W12);
-  assert.equal(messageFor(new PageError("refused")), W12);
-  assert.notEqual(messageFor(new RegisterRefused("refused")), W12);
+test("messageFor gives the refusal's short line and detail for the abandoned and refused keys, and not for a refused register step", () => {
+  const refused = { line: REFUSED, detail: REFUSED_DETAIL };
+  assert.deepEqual(messageFor(new PageError("abandoned")), refused);
+  assert.deepEqual(messageFor(new PageError("refused")), refused);
+  assert.notDeepEqual(messageFor(new RegisterRefused("refused")), refused);
 });
 
-test("a removal whose listing the service refuses shows W12 and the sentence about this device's own passkey", async () => {
+test("a removal whose listing the service refuses shows the refusal's short line, and the detail about this device's own passkey behind the symbol", async () => {
   const page = fakePage(`#${SESSION}.remove`);
   page.win.fetch = async () => ({ status: 403, json: async () => ({}) });
   mount(page.doc, page.win, {});
-  const own = "A passkey can't remove itself, so if you chose this device's own passkey, use another device.";
-  await until(() => page.app.textContent === `${W12} ${own}`, "the removal's refusal text");
+  await until(() => page.app.find((n) => n.attributes.role === "status")[0]?.textContent === "The service refused this step. Don't start a new session until you know the result.", "the removal's refusal text");
+  const [detail] = page.app.find((n) => n.tag === "details");
+  assert.match(detail.textContent, /A passkey can't remove itself, so if you chose this device's own passkey, use another device\./);
 });

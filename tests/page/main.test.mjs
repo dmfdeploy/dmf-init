@@ -18,6 +18,7 @@ import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, newDeviceService, serveFetch } from "./support/service.mjs";
 import { A2, N1B, N2, approveA2, confirmN2, finish, makeAndConfirm, onScreen, stages } from "./support/stages.mjs";
+import { detailsOf, screenText, statusLine, textWithoutInfo } from "./support/message.mjs";
 import { until } from "./support/wait.mjs";
 
 const FIRST = "AAECAwQFBgcICQoLDA0ODw";
@@ -31,25 +32,15 @@ const CREDENTIAL_ID_BYTES = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 const ENDED = "This session has ended, and this page can't tell whether the passkey was added. Look at the "
   + "approving device, or at the installer at a first enrollment. If it says the passkey was added, you are "
   + "done. If it says the change hasn't finished, follow its text and don't start a new session.";
-const DIFFER = "If the 16 characters differ, cancel here and on the other device, and don't confirm there. "
-  + "Someone else may have made a passkey.";
+const DIFFER = "Cancel on the other device too, and don't confirm there.";
 
 // W12's own text, and the plan's W3 for each kind of enrollment, N1's wait text and A1's sentence.
-const W12 = "This step was refused, and the service doesn't say why: the session may have ended, this link may be "
-  + "meant for a different step, the passkeys may have changed while you worked, or the record of this change was "
-  + "refused. If an earlier try of this step got no answer, the change may already have been made, and this page "
-  + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
-  + "person who runs the installation.";
-const W3_FIRST = "This didn't work, and the page can't tell why. Someone else may have used this code first, or the "
-  + "session may have ended. If the installer doesn't show your 16 characters, this page can't tell whether the "
-  + "change may still finish. Follow the installer's text, and don't start a new session for the same change while "
-  + "its outcome may be unknown.";
-const W3_LATER = "This didn't work, and the page can't tell why. Someone else may have started this session first, or "
-  + "the session may have ended. If the approving device doesn't show your 16 characters, this page can't tell "
-  + "whether the change may still finish. Follow its text, and don't start a new session for the same change while "
-  + "its outcome may be unknown.";
-const MAKING = "Making the passkey. Confirm with your screen lock when asked.";
-const statusOf = (page) => page.app.find((n) => n.attributes.role === "status")[0].textContent;
+const W12 = "The service refused this step. Don't start a new session until you know the result.";
+const W3_FIRST = "This didn't work. Follow the installer's text, and don't start a new session until you know the result.";
+const W3_LATER = "This didn't work. Follow the approving device's text, and don't start a new session until you know the "
+  + "result.";
+const MAKING = "Making the passkey. Confirm with your fingerprint, face, or PIN when asked.";
+const statusOf = statusLine;
 
 const approver = (groups) => ({
   runEnrolled: async (env) => { assert.equal(await env.confirm(CHARACTERS), true); return { groups }; },
@@ -59,7 +50,7 @@ const newDevice = () => ({ runNewDevice: async () => stages(made) });
 const texts = (page) => page.buttons().map((b) => b.textContent);
 const fields = (page) => page.app.find((n) => n.tag === "input");
 const ids = (page, id) => page.app.find((n) => n.attributes.id === id);
-const startScreen = (page) => /^What do you want to do\?/.test(page.app.textContent);
+const startScreen = (page) => /^What do you want to do\?/.test(screenText(page));
 const onN3 = (page) => texts(page).includes("Cancel");
 const confirming = (page) => texts(page).includes("They match");
 
@@ -111,16 +102,16 @@ test("a fragment with no readable 22-character ID first has no link", () => {
 test("a link opened in a tab that shows the page replaces the missing-link message", () => {
   const page = fakePage("");
   mount(page.doc, page.win, {});
-  assert.equal(page.app.textContent, TEXT.noLink);
+  assert.equal(screenText(page), TEXT.noLink);
   page.follow(`#${FIRST}`);
-  assert.notEqual(page.app.textContent, TEXT.noLink);
+  assert.notEqual(screenText(page), TEXT.noLink);
   assert.equal(page.buttons().length, 4);
 });
 
 test("a link with a name but no session ID shows the missing-link message", () => {
   const page = fakePage("#new");
   mount(page.doc, page.win, {});
-  assert.equal(page.app.textContent, TEXT.noLink);
+  assert.equal(screenText(page), TEXT.noLink);
 });
 
 test("first opens P1: the code prompt, a code field of 8 characters and Continue", () => {
@@ -162,7 +153,7 @@ test("remove opens R1 and asks for the list at once, and no name and an unreadab
   for (const tail of ["", ".other", "."]) {
     const page = fakePage(`#${FIRST}${tail}`);
     mount(page.doc, page.win, {});
-    assert.match(page.app.textContent, /^What do you want to do\?/, tail);
+    assert.match(screenText(page), /^What do you want to do\?/, tail);
     assert.deepEqual(texts(page), ["Set up the first passkey", "Add a passkey on this device", "Approve a new device",
       "Remove a passkey"], tail);
   }
@@ -177,7 +168,7 @@ test("S offers four choices, and a choice shows its screen alone", async () => {
   assert.ok(texts(page).includes("Remove a passkey"));
   page.press("Set up the first passkey");
   assert.deepEqual(texts(page), ["Continue"]);
-  assert.ok(!page.app.textContent.includes("What do you want to do?"));
+  assert.ok(!screenText(page).includes("What do you want to do?"));
   page.follow(`#${FIRST}`);
   page.press("Add a passkey on this device");
   assert.deepEqual(texts(page), [MAKE]);
@@ -188,7 +179,7 @@ test("S offers four choices, and a choice shows its screen alone", async () => {
   page.follow(`#${FIRST}`);
   page.press("Remove a passkey");
   await until(() => texts(page).length === 2, "R1's entries");
-  assert.ok(!page.app.textContent.includes("What do you want to do?"));
+  assert.ok(!screenText(page).includes("What do you want to do?"));
 });
 
 test("the button that adds a passkey on this device is named Make passkey on N1", () => {
@@ -259,10 +250,10 @@ test("a first enrollment sends the code once, and a later one sends none", async
 test("N3 asks the new device's question, names the approving device and offers Cancel", async () => {
   const { page } = await onWait();
   assert.equal(ids(page, "fingerprint")[0].textContent, `Check that the approving device shows these 16 characters: ${CHARACTERS}.`);
-  assert.ok(page.app.textContent.includes("Approve on the other device. A session lasts 10 minutes."));
+  assert.ok(screenText(page).includes("Approve on the other device. A session lasts 10 minutes."));
   assert.equal(TEXT.waiting, "Approve on the other device. A session lasts 10 minutes.");
   assert.deepEqual(texts(page), ["Cancel"]);
-  assert.ok(!page.app.textContent.includes("Step"));
+  assert.ok(!screenText(page).includes("Step"));
 });
 
 test("at a first enrollment N3 names the installer", async () => {
@@ -284,16 +275,16 @@ test("the page asks for the result on its own, with its credential ID and nothin
 
 test("the answer not-yet leaves N3 as it was", async () => {
   const { page } = await onWait();
-  const before = page.app.textContent;
+  const before = screenText(page);
   await page.clock.advance(RESULT_ASK.everyMs * 3);
-  assert.equal(page.app.textContent, before);
+  assert.equal(screenText(page), before);
   assert.deepEqual(texts(page), ["Cancel"]);
 });
 
 test("the answer done shows N4's message alone: no button, no characters, no field, no warning", async () => {
   const { page, asked } = await onWait({ result: (n) => (n === 2 ? "done" : "not-yet") });
   await page.clock.advance(RESULT_ASK.everyMs);
-  assert.equal(page.app.textContent, "This passkey is enrolled. It can approve from now on.");
+  assert.equal(screenText(page), "This passkey is enrolled. It can approve from now on.");
   assert.equal(page.buttons().length, 0);
   assert.equal(fields(page).length, 0);
   assert.equal(ids(page, "fingerprint").length, 0);
@@ -304,12 +295,12 @@ test("the answer done shows N4's message alone: no button, no characters, no fie
 
 test("a refused result call leaves N3 unchanged, shows no cause and the page asks again", async () => {
   const { page, asked } = await onWait({ result: (n) => (n < 3 ? "refuse" : "not-yet") });
-  const before = page.app.textContent;
+  const before = screenText(page);
   await page.clock.advance(RESULT_ASK.everyMs * 3);
-  assert.equal(page.app.textContent, before);
+  assert.equal(screenText(page), before);
   assert.ok(asked().length >= 4);
   for (const text of [TEXT.link, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
-    assert.ok(!page.app.textContent.includes(text), text);
+    assert.ok(!screenText(page).includes(text), text);
   }
   assert.deepEqual(texts(page), ["Cancel"]);
 });
@@ -317,12 +308,12 @@ test("a refused result call leaves N3 unchanged, shows no cause and the page ask
 test("an answer that is neither done nor not-yet is handled like a refusal: N3 unchanged, no text, asks again", async () => {
   const raw = { raw: { result: "maybe" } };
   const { page, asked } = await onWait({ result: (n) => (n < 4 ? raw : "not-yet") });
-  const before = page.app.textContent;
+  const before = screenText(page);
   await page.clock.advance(RESULT_ASK.everyMs * 3);
   await until(() => asked().length >= 4, "the fourth result call");
-  assert.equal(page.app.textContent, before);
+  assert.equal(screenText(page), before);
   for (const text of [TEXT.link, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
-    assert.ok(!page.app.textContent.includes(text), text);
+    assert.ok(!screenText(page).includes(text), text);
   }
   assert.deepEqual(texts(page), ["Cancel"]);
   assert.ok(ids(page, "fingerprint").length === 1);
@@ -341,10 +332,10 @@ test("Cancel stops the asking, sends nothing, removes itself and shows W9 with t
   const { page, asked, seen } = await onWait();
   const sent = seen.length;
   page.press("Cancel");
-  assert.ok(page.app.textContent.endsWith(DIFFER));
+  assert.ok(screenText(page).endsWith(DIFFER));
   assert.equal(page.buttons().length, 0);
-  assert.ok(page.app.textContent.includes(CHARACTERS));
-  assert.ok(!page.app.textContent.includes("Nothing was changed"));
+  assert.ok(screenText(page).includes(CHARACTERS));
+  assert.ok(!screenText(page).includes("Nothing was changed"));
   await page.clock.advance(SESSION_MS * 2);
   assert.equal(asked().length, 1);
   assert.equal(seen.length, sent);
@@ -363,11 +354,11 @@ test("an answer in flight when Cancel is pressed draws nothing", async () => {
   const wait = held();
   const { page, asked } = await onWait({ result: (n) => (n === 1 ? () => wait.promise : "not-yet") });
   page.press("Cancel");
-  const after = page.app.textContent;
+  const after = screenText(page);
   wait.resolve("done");
   await page.clock.advance(RESULT_ASK.everyMs * 2);
-  await until(() => page.app.textContent.endsWith(DIFFER), "W9's text still shown");
-  assert.equal(page.app.textContent, after);
+  await until(() => screenText(page).endsWith(DIFFER), "W9's text still shown");
+  assert.equal(screenText(page), after);
   assert.equal(asked().length, 1);
 });
 
@@ -378,7 +369,7 @@ test("when the 10 minutes pass on N3 the page shows W2's text and no button, and
   await page.clock.advance(SESSION_MS - 1);
   assert.deepEqual(texts(page), ["Cancel"]);
   await page.clock.advance(1);
-  assert.ok(page.app.textContent.endsWith(ENDED));
+  assert.ok(screenText(page).endsWith(ENDED));
   assert.equal(TEXT.endedFirst, ENDED);
   assert.equal(page.buttons().length, 0);
   await page.clock.advance(SESSION_MS);
@@ -394,7 +385,7 @@ test("after the call bound the page stays on N3, Cancel works, and W2 shows at t
     assert.equal(asked().length, 2);
     assert.deepEqual(texts(page), ["Cancel"]);
     await page.clock.advance(SESSION_MS);
-    assert.ok(page.app.textContent.endsWith(ENDED));
+    assert.ok(screenText(page).endsWith(ENDED));
   } finally {
     RESULT_ASK.maxCalls = kept;
   }
@@ -407,7 +398,7 @@ test("Cancel still works after the call bound", async () => {
     const { page } = await onWait();
     await page.clock.advance(RESULT_ASK.everyMs * 2);
     page.press("Cancel");
-    assert.ok(page.app.textContent.endsWith(DIFFER));
+    assert.ok(screenText(page).endsWith(DIFFER));
   } finally {
     RESULT_ASK.maxCalls = kept;
   }
@@ -420,7 +411,7 @@ test("the page's clock starts when it reads the link, not when N3 shows", async 
   await until(() => onN3(run.page), "N3");
   assert.deepEqual(texts(run.page), ["Cancel"]);
   await run.page.clock.advance(1000);
-  assert.ok(run.page.app.textContent.endsWith(ENDED));
+  assert.ok(screenText(run.page).endsWith(ENDED));
 });
 
 // ---- no call carries a name (case 66) ----
@@ -459,10 +450,11 @@ test("the second-passkey warning says Recommended once, with its icon", async ()
   page.press("They match");
   await until(() => page.app.find((n) => n.attributes.class === "warning").length === 1, "the warning");
   const [warning] = page.app.find((n) => n.attributes.class === "warning");
-  assert.equal(warning.textContent.match(/Recommended/g).length, 1);
-  assert.equal(warning.textContent, "⚠ Recommended: Add a passkey that lives in another account. Keep at least two "
-    + "passkeys, so a lost device or account doesn't lock you out. The count of passkeys per account is reported "
-    + "by you and isn't verified.");
+  const line = textWithoutInfo(warning);
+  assert.equal(line.match(/Recommended/g).length, 1);
+  assert.equal(line, "⚠ Recommended: Add a passkey that lives in another account. Keep at least two "
+    + "passkeys, so a lost device or account doesn't lock you out.");
+  assert.deepEqual(detailsOf({ app: warning }), ["The number of passkeys per account is what you reported. This page doesn't verify it."]);
 });
 
 test("after the new passkey was added the approver's page has no buttons and no fingerprint", async () => {
@@ -471,8 +463,8 @@ test("after the new passkey was added the approver's page has no buttons and no 
   await until(() => confirming(page), "A1's confirmation buttons");
   assert.ok(ids(page, "fingerprint").length === 1);
   page.press("They match");
-  await until(() => page.app.textContent.includes(TEXT.enrolled), "A3's message");
-  assert.match(page.app.textContent, new RegExp(TEXT.enrolled));
+  await until(() => screenText(page).includes(TEXT.enrolled), "A3's message");
+  assert.match(screenText(page), new RegExp(TEXT.enrolled));
   assert.equal(page.buttons().length, 0);
   assert.equal(ids(page, "fingerprint").length, 0);
   assert.equal(fields(page).length, 0);
@@ -545,7 +537,7 @@ test("a flow that no newer link replaced still runs to the end", async () => {
     await env.post("/finish", {});
     return { groups: [] };
   } });
-  await until(() => page.app.textContent.includes(TEXT.enrolled), "A3's message");
+  await until(() => screenText(page).includes(TEXT.enrolled), "A3's message");
   assert.deepEqual(sent, ["/finish"]);
 });
 
@@ -576,12 +568,12 @@ test("a result answer that arrives after a newer link draws nothing and sends no
   const wait = held();
   const { page, asked } = await onWait({ result: (n) => (n === 1 ? () => wait.promise : "not-yet") });
   page.follow(`#${SECOND}`);
-  const screen = page.app.textContent;
+  const screen = screenText(page);
   wait.resolve("done");
   await page.clock.advance(RESULT_ASK.everyMs * 2);
   await until(() => startScreen(page), "the replacing session's screen");
-  assert.equal(page.app.textContent, screen);
-  assert.ok(!page.app.textContent.includes(TEXT.enrolledHere));
+  assert.equal(screenText(page), screen);
+  assert.ok(!screenText(page).includes(TEXT.enrolledHere));
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, 1);
 });
@@ -597,10 +589,10 @@ test("a click on Cancel after a newer link has no effect", async () => {
   const { page, asked } = await onWait();
   const cancel = page.buttons().find((b) => b.textContent === "Cancel");
   page.follow(`#${SECOND}`);
-  const screen = page.app.textContent;
+  const screen = screenText(page);
   cancel.click();
-  assert.equal(page.app.textContent, screen);
-  assert.ok(!page.app.textContent.includes(DIFFER));
+  assert.equal(screenText(page), screen);
+  assert.ok(!screenText(page).includes(DIFFER));
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, 1);
 });
@@ -609,8 +601,8 @@ test("W2 never shows for a replaced session", async () => {
   const { page } = await onWait();
   page.follow(`#${SECOND}`);
   await page.clock.advance(SESSION_MS * 2);
-  assert.ok(!page.app.textContent.includes(ENDED));
-  assert.match(page.app.textContent, /^What do you want to do\?/);
+  assert.ok(!screenText(page).includes(ENDED));
+  assert.match(screenText(page), /^What do you want to do\?/);
 });
 
 test("a click on S's choices after a newer link has no effect", () => {
@@ -618,9 +610,9 @@ test("a click on S's choices after a newer link has no effect", () => {
   mount(page.doc, page.win, {});
   const old = page.buttons();
   page.follow(`#${SECOND}.new`);
-  const screen = page.app.textContent;
+  const screen = screenText(page);
   for (const button of old) button.click();
-  assert.equal(page.app.textContent, screen);
+  assert.equal(screenText(page), screen);
   assert.deepEqual(texts(page), [MAKE]);
 });
 
@@ -630,10 +622,10 @@ test("a click on P1's Continue after a newer link has no effect", () => {
   fields(page)[0].value = "abcd2345";
   const next = page.buttons()[0];
   page.follow(`#${SECOND}`);
-  const screen = page.app.textContent;
+  const screen = screenText(page);
   next.click();
-  assert.equal(page.app.textContent, screen);
-  assert.match(page.app.textContent, /^What do you want to do\?/);
+  assert.equal(screenText(page), screen);
+  assert.match(screenText(page), /^What do you want to do\?/);
 });
 
 test("a click on N1's Make passkey after a newer link starts no flow", async () => {
@@ -665,12 +657,12 @@ test("when the clock is past the 10 minutes before Make passkey resolves, W2 is 
   await page.clock.advance(SESSION_MS + 1000);
   gate.resolve();
   await confirmN2(page);
-  await until(() => page.app.textContent.endsWith(ENDED), "W2's text shown");
+  await until(() => screenText(page).endsWith(ENDED), "W2's text shown");
   assert.equal(page.buttons().length, 0);
   assert.ok(!texts(page).includes("Cancel"));
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, 0);
-  assert.ok(page.app.textContent.endsWith(ENDED));
+  assert.ok(screenText(page).endsWith(ENDED));
 });
 
 test("when the clock is exactly at the 10 minutes before Make passkey resolves, W2 is the last screen", async () => {
@@ -679,7 +671,7 @@ test("when the clock is exactly at the 10 minutes before Make passkey resolves, 
   await page.clock.advance(SESSION_MS);
   gate.resolve();
   await confirmN2(page);
-  await until(() => page.app.textContent.endsWith(ENDED), "W2's text shown");
+  await until(() => screenText(page).endsWith(ENDED), "W2's text shown");
   assert.equal(page.buttons().length, 0);
   assert.equal(asked().length, 0);
 });
@@ -747,7 +739,7 @@ test("after a failed flow Make passkey works again, and a click during the retry
   } });
   const make = page.buttons()[0];
   make.click();
-  await until(() => started === 1 && !/Making the passkey. Confirm with your screen lock when asked/.test(page.app.textContent), "the failure shown");
+  await until(() => started === 1 && !/Making the passkey. Confirm with your fingerprint, face, or PIN when asked/.test(screenText(page)), "the failure shown");
   assert.ok(!onN3(page));
   make.click();
   make.click();
@@ -774,7 +766,7 @@ test("a first enrollment with a wrong name keeps the code, and the right name se
   const [name] = fields(page);
   name.value = "-bad";
   page.press(MAKE);
-  assert.equal(page.app.textContent.includes(TEXT.label), true);
+  assert.equal(screenText(page).includes(TEXT.label), true);
   assert.deepEqual(codes, []); // the flow did not start
   assert.deepEqual(stand.posts, []);
   name.value = "iPad, Chrome";
@@ -829,7 +821,7 @@ test("an in-use answer shows W19 with no passkey made, keeps the name, and a cha
   const [name] = fields(page);
   name.value = "iPad, Chrome";
   page.press(MAKE);
-  await until(() => page.app.textContent.includes(TEXT.labelInUse), "W19");
+  await until(() => screenText(page).includes(TEXT.labelInUse), "W19");
   assert.deepEqual(stand.posts.map((p) => `${p.path.split("/").pop()}:${p.body.step}`), ["begin:register"]);
   assert.equal(credentials.calls.create.length, 0);
   assert.equal(name.value, "iPad, Chrome"); // the name stays as it was typed
@@ -843,13 +835,9 @@ test("an in-use answer shows W19 with no passkey made, keeps the name, and a cha
 
 const fixture = JSON.parse(readFileSync(process.env.DMF_SERVICE_FIXTURE));
 const evidence = fixture.evidence.ok;
-const WAIT_DETAILS = "Waiting for the new passkey's details. They appear after the new device finishes its steps. "
-  + "Keep this page open.";
-const STILL_WAITING = "Still waiting. The new device may not be finished, this link may be meant for a different step, "
-  + "or the session may have ended. Keep this page open, or open the link again from the console.";
-const OTHER_ENDED = "This page's 10 minutes for this session have passed. A change sent from another screen or device "
-  + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
-  + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.";
+const WAIT_DETAILS = "Waiting for the new passkey's details. Keep this page open.";
+const STILL_WAITING = "Still waiting. Keep this page open, or open the link again from the console.";
+const OTHER_ENDED = "The 10 minutes for this session have passed. Don't start a new session until you know the result.";
 
 /** The approving page at `fragment`, with the real approving flow and a scripted service. */
 function approving(credential, fragment = `#${FIRST}.approve`, { approve, refuse, credentials, wrap } = {}) {
@@ -864,7 +852,7 @@ function approving(credential, fragment = `#${FIRST}.approve`, { approve, refuse
   const asked = () => stand.posts.filter((p) => p.path === "/v1/enroll/credential");
   return { page, stand, asked, credentials: used };
 }
-const shown = (page) => page.app.textContent;
+const shown = (page) => screenText(page);
 
 test("A1 asks again after each refusal, 5 seconds apart, and reaches the comparison when the details arrive", async () => {
   const { page, asked } = approving((n) => (n < 3 ? "refuse" : evidence));
@@ -879,7 +867,7 @@ test("A1 asks again after each refusal, 5 seconds apart, and reaches the compari
   await page.clock.advance(RESULT_ASK.everyMs);
   await until(() => confirming(page), "the comparison");
   assert.equal(asked().length, 3);
-  assert.equal(page.app.textContent.includes("Waiting for"), false);
+  assert.equal(screenText(page).includes("Waiting for"), false);
   await page.clock.advance(RESULT_ASK.everyMs * 5);
   assert.equal(asked().length, 3); // no call after the answer
 });
@@ -1057,13 +1045,10 @@ test("pin: a refusal at the bind step shows the link text on the page", async ()
 
 const KEY_JWK = { kty: "EC", crv: "P-256", d: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
   x: "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY", y: "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU" };
-const NO_PROMPT = "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.";
+const NO_PROMPT = "If nothing happened, close the browser completely, open the link again, and tap 'Make passkey'.";
 const FAILED = "The passkey step failed. Try again, or use another device.";
-const MISSING_OUTPUT = "This passkey can't protect the recovery keys, so the page stopped before enrolling it. "
-  + "Try another device or browser.";
-const W11_LATER = "No passkey was used. If you cancelled, try again. If this device has no passkey for "
-  + "approve.dmf.example.com, use a device that has one, so that you don't enroll again by mistake. On the console, "
-  + "'Use another device to approve' shows a code for such a device.";
+const MISSING_OUTPUT = "This passkey can't protect the recovery keys. Try another device or browser.";
+const W11_LATER = `The prompt returned no passkey. Try again, or use a device that has a passkey for approve.dmf.example.com.`;
 const notAllowed = () => Object.assign(new Error("x"), { name: "NotAllowedError" });
 /** A prompt that fails the first time it is asked, and works after. */
 const failsOnce = (error) => (kind, call) => (kind === "get" && call === 1 ? error : null);
@@ -1106,7 +1091,7 @@ const onN2 = async (options) => {
 
 test("N1b shows its sentence and button when the registration gave no output, and no assertion is asked before the tap", async () => {
   const { page, stand, gets, credentials } = await onN1b();
-  assert.equal(page.app.textContent, screenOf(N1B));
+  assert.equal(screenText(page), screenOf(N1B));
   assert.deepEqual(texts(page), ["Confirm"]);
   assert.equal(gets.n, 0);
   assert.equal(credentials.calls.create.length, 1);
@@ -1122,14 +1107,14 @@ test("N1b's tap shows its wait text, asks for one assertion, sends nothing, and 
   page.press("Confirm"); // a tap while the stage runs starts nothing
   gate.resolve();
   await onScreen(page, N2.sentence);
-  assert.equal(page.app.textContent, screenOf(N2));
+  assert.equal(screenText(page), screenOf(N2));
   assert.equal(gets.n, 1);
   assert.deepEqual(requests(stand), ["begin:register", "finish:register"]);
 });
 
 test("with an output from the registration N2 follows Make passkey, with no N1b and no assertion", async () => {
   const { page, stand, gets } = await onN2();
-  assert.equal(page.app.textContent, screenOf(N2));
+  assert.equal(screenText(page), screenOf(N2));
   assert.equal(gets.n, 0);
   assert.deepEqual(requests(stand), ["begin:register", "finish:register"]);
 });
@@ -1165,7 +1150,7 @@ test("a failed prompt at N1b shows its text, keeps the button, and the next tap 
   const { page, stand, gets } = await onN1b({ failWith: failsOnce(notAllowed()) });
   page.press("Confirm");
   await until(() => statusOf(page) === NO_PROMPT, "the failed prompt's text");
-  assert.equal(page.app.textContent, screenOf(N1B, NO_PROMPT));
+  assert.equal(screenText(page), screenOf(N1B, NO_PROMPT));
   page.press("Confirm");
   await onScreen(page, N2.sentence);
   assert.equal(gets.n, 2);
@@ -1176,7 +1161,7 @@ test("a failed prompt at N2 shows its text, keeps the button, and the next tap s
   const { page, stand, credentials } = await onN2({ failWith: failsOnce(new Error("boom")) });
   page.press("Confirm");
   await until(() => statusOf(page) === FAILED, "the failed prompt's text");
-  assert.equal(page.app.textContent, screenOf(N2, FAILED));
+  assert.equal(screenText(page), screenOf(N2, FAILED));
   page.press("Confirm");
   await until(() => onN3(page), "N3");
   assert.equal(requests(stand).filter((kind) => kind === "begin:bind").length, 1);
@@ -1189,12 +1174,12 @@ test("a failure at N2 that isn't a failed prompt keeps the sentence and the text
   const refusedBind = await onN2({ service: { refuse: (key) => key === "/v1/enroll/begin:bind" } });
   refusedBind.page.press("Confirm");
   await until(() => statusOf(refusedBind.page) === TEXT.link, "the link text");
-  assert.equal(refusedBind.page.app.textContent, screenOf(N2, TEXT.link, false));
+  assert.equal(screenText(refusedBind.page), screenOf(N2, TEXT.link, false));
   assert.equal(refusedBind.page.buttons().length, 0);
   const checked = await onN2({ service: { tamper: (answer) => ({ ...answer, challenge: toB64url(new Uint8Array(32)) }) } });
   checked.page.press("Confirm");
   await until(() => statusOf(checked.page) !== N2.wait, "W10");
-  assert.equal(checked.page.app.textContent, screenOf(N2, TEXT.binding, false));
+  assert.equal(screenText(checked.page), screenOf(N2, TEXT.binding, false));
   assert.equal(checked.gets.n, 0);
 });
 
@@ -1202,7 +1187,7 @@ test("no output at N1b's assertion shows the missing-output text and drops the b
   const { page, stand } = await onN1b({ assertionPrf: false });
   page.press("Confirm");
   await until(() => statusOf(page) === MISSING_OUTPUT, "W4");
-  assert.equal(page.app.textContent, screenOf(N1B, MISSING_OUTPUT, false));
+  assert.equal(screenText(page), screenOf(N1B, MISSING_OUTPUT, false));
   assert.deepEqual(requests(stand), ["begin:register", "finish:register"]);
 });
 
@@ -1230,12 +1215,12 @@ for (const [name, open] of Object.entries(BUTTONS)) {
     const button = page.buttons().find((b) => b.textContent === label);
     const [sent, asked] = [stand.posts.length, gets.n];
     page.follow(`#${SECOND}`);
-    const screen = page.app.textContent;
+    const screen = screenText(page);
     button.click();
     await page.clock.advance(RESULT_ASK.everyMs);
     assert.equal(stand.posts.length, sent);
     assert.equal(gets.n, asked);
-    assert.equal(page.app.textContent, screen);
+    assert.equal(screenText(page), screen);
   });
 
   test(`${name}: an answer in flight when a newer link arrives draws nothing and sends nothing`, async () => {
@@ -1247,11 +1232,11 @@ for (const [name, open] of Object.entries(BUTTONS)) {
     await until(() => gets.n === asked + 1, "the assertion call");
     const sent = stand.posts.length;
     page.follow(`#${SECOND}`);
-    const screen = page.app.textContent;
+    const screen = screenText(page);
     gate.resolve();
     await page.clock.advance(RESULT_ASK.everyMs * 2);
     assert.equal(stand.posts.length, sent);
-    assert.equal(page.app.textContent, screen);
+    assert.equal(screenText(page), screen);
   });
 }
 
@@ -1276,7 +1261,7 @@ const onA2 = async (options) => {
 
 test("A2 replaces A1 after \"They match\": its sentence and button show, and nothing but the read was sent", async () => {
   const { page, stand, gets } = await onA2();
-  assert.equal(page.app.textContent, screenOf(A2));
+  assert.equal(screenText(page), screenOf(A2));
   assert.deepEqual(texts(page), ["Approve"]);
   assert.deepEqual(requests(stand), ["credential:"]);
   assert.equal(gets.n, 0);
@@ -1295,7 +1280,7 @@ test("\"They differ, cancel\" at A1 shows W9, sends nothing and draws no A2", as
   const { page, stand, gets } = await onA1();
   page.press("They differ, cancel");
   await until(() => statusOf(page) === DIFFER, "W9");
-  assert.ok(!page.app.textContent.includes(A2.sentence));
+  assert.ok(!screenText(page).includes(A2.sentence));
   assert.deepEqual(requests(stand), ["credential:"]);
   assert.equal(gets.n, 0);
 });
@@ -1307,7 +1292,7 @@ test("a failed prompt at A2 shows its text, keeps the button, and the next tap s
     await onScreen(page, A2.sentence);
     page.press("Approve");
     await until(() => statusOf(page) === text, "the failed prompt's text");
-    assert.equal(page.app.textContent, screenOf(A2, text));
+    assert.equal(screenText(page), screenOf(A2, text));
     page.press("Approve");
     await until(() => credentials.calls.get.length === 2, "the second assertion call");
     assert.equal(requests(stand).filter((kind) => kind === "begin:enroll-approve").length, 1);
@@ -1322,7 +1307,7 @@ test("a refused begin at A2 shows W12 with the sentence kept and no button", asy
   await onScreen(page, A2.sentence);
   page.press("Approve");
   await until(() => statusOf(page) === W12, "W12");
-  assert.equal(page.app.textContent, screenOf(A2, W12, false));
+  assert.equal(screenText(page), screenOf(A2, W12, false));
   assert.equal(page.buttons().length, 0);
 });
 
@@ -1342,12 +1327,12 @@ for (const [name, open] of Object.entries(A2_BUTTONS)) {
     const button = page.buttons().find((b) => b.textContent === "Approve");
     const [sent, asked] = [stand.posts.length, gets.n];
     page.follow(`#${SECOND}`);
-    const screen = page.app.textContent;
+    const screen = screenText(page);
     button.click();
     await page.clock.advance(RESULT_ASK.everyMs);
     assert.equal(stand.posts.length, sent);
     assert.equal(gets.n, asked);
-    assert.equal(page.app.textContent, screen);
+    assert.equal(screenText(page), screen);
   });
 
   test(`${name}: an answer in flight when a newer link arrives draws nothing and sends nothing`, async () => {
@@ -1359,10 +1344,10 @@ for (const [name, open] of Object.entries(A2_BUTTONS)) {
     await until(() => gets.n === asked + 1, "the assertion call");
     const sent = stand.posts.length;
     page.follow(`#${SECOND}`);
-    const screen = page.app.textContent;
+    const screen = screenText(page);
     gate.resolve();
     await page.clock.advance(RESULT_ASK.everyMs * 2);
     assert.equal(stand.posts.length, sent);
-    assert.equal(page.app.textContent, screen);
+    assert.equal(screenText(page), screen);
   });
 }

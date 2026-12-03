@@ -1,19 +1,18 @@
-// Stand-ins and helpers for the screens that wait for a tap before a screen-lock prompt: N1b, N2
+// Stand-ins and helpers for the screens that wait for a tap before a prompt: N1b, N2
 // and A2. The sentences, buttons and wait texts are the plan's, word for word.
 
 import { until } from "./wait.mjs";
 
 export const N1B = {
-  sentence: "This browser didn't return what the page needs when it made the passkey, so one more prompt asks for "
-    + "your screen lock.",
-  button: "Confirm", wait: "Confirm with your screen lock when asked.",
+  sentence: "One more prompt asks for your fingerprint, face, or PIN.",
+  button: "Confirm", wait: "Confirm with your fingerprint, face, or PIN when asked.",
 };
 export const N2 = {
-  sentence: "The next prompt asks for your screen lock to confirm the new passkey for this session.",
-  button: "Confirm", wait: "Confirming. Confirm with your screen lock when asked.",
+  sentence: "The next prompt asks for your fingerprint, face, or PIN to confirm the new passkey for this session.",
+  button: "Confirm", wait: "Confirming. Use your fingerprint, face, or PIN when asked.",
 };
 export const A2 = {
-  sentence: "The next prompt asks for your screen lock to approve the new passkey.",
+  sentence: "The next prompt asks for your fingerprint, face, or PIN to approve the new passkey.",
   button: "Approve", wait: "Adding the new passkey. Keep this page open.",
 };
 

@@ -3,63 +3,87 @@
 // `{host}`, `{characters}`, `{label}` and `{date}` are filled by `fill`. The screens read the keys
 // below directly, through the functions after the table, or through `PROMPT`.
 //
+// A key with a `Detail` key shows the detail behind the info symbol (see `say`).
 // The screens read noPrompt and endedFirst for every screen today. A later change reads
-// noPromptConfirm and endedLater, which hold the same texts until then.
+// noPromptConfirm and endedLater, which keep the texts they had before the wording changed.
 export const TEXT = {
   chooseLine: "What do you want to do?",
-  noLink: "Open the link from the console or the installer. This page needs the session in the link.",
+  noLink: "Open the link from the console or the installer.",
+  noLinkDetail: "This page works only with the link that the console or the installer gives you.",
   codeLabel: "Enter the code that the installer shows.",
-  makeLine: "The next prompt asks for your screen lock to make a passkey for {host}.",
-  nameLine: "If you already have a passkey for {host} in the password manager that the prompt offers, you can cancel the prompt.",
-  making: "Making the passkey. Confirm with your screen lock when asked.",
-  label: "The name can have 1 to 40 characters: letters A to Z, digits, spaces and , ' . -, starting with a letter or digit. Change the name and try again.",
-  labelInUse: "A passkey with this name is already enrolled. Capital letters and extra spaces don't make a name different. Choose another name and try again.",
-  secondPasskeyText: "The browser didn't make a second passkey for {host}. It does this when the password manager that the prompt used already holds an enrolled passkey for this address. Don't try again with the same password manager.",
-  noPrompt: "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.",
-  n1bSentence: "This browser didn't return what the page needs when it made the passkey, so one more prompt asks for your screen lock.",
-  n1bWait: "Confirm with your screen lock when asked.",
-  n2Sentence: "The next prompt asks for your screen lock to confirm the new passkey for this session.",
-  n2Wait: "Confirming. Confirm with your screen lock when asked.",
-  cancelled: "If you cancelled the passkey prompt or it timed out, try again when you are ready.",
+  makeLine: "The next prompt asks for your fingerprint, face, or PIN to make a passkey for {host}.",
+  nameLine: "If the prompt offers a passkey you already have for {host}, you can cancel the prompt.",
+  making: "Making the passkey. Confirm with your fingerprint, face, or PIN when asked.",
+  label: "Use 1 to 40 characters: A to Z, digits, and spaces.",
+  labelDetail: "Also allowed: , ' . - The name starts with a letter or a digit.",
+  labelInUse: "A passkey with this name is already enrolled. Choose another name.",
+  labelInUseDetail: "Capital letters and extra spaces don't make a name different.",
+  secondPasskeyText: "The browser didn't make a second passkey for {host}. Don't try again with the same password manager.",
+  secondPasskeyTextDetail: "The browser refuses when the password manager that the prompt used already holds an enrolled passkey for this address.",
+  noPrompt: "If nothing happened, close the browser completely, open the link again, and tap 'Make passkey'.",
+  n1bSentence: "One more prompt asks for your fingerprint, face, or PIN.",
+  n1bSentenceDetail: "This browser didn't return what the page needs when it made the passkey.",
+  n1bWait: "Confirm with your fingerprint, face, or PIN when asked.",
+  n2Sentence: "The next prompt asks for your fingerprint, face, or PIN to confirm the new passkey for this session.",
+  n2Wait: "Confirming. Use your fingerprint, face, or PIN when asked.",
+  cancelled: "You canceled the prompt, or it timed out. Try again.",
   failed: "The passkey step failed. Try again, or use another device.",
   noPromptConfirm: "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.",
-  registerRefusedFirst: "This didn't work, and the page can't tell why. Someone else may have used this code first, or the session may have ended. If the installer doesn't show your 16 characters, this page can't tell whether the change may still finish. Follow the installer's text, and don't start a new session for the same change while its outcome may be unknown.",
-  registerRefusedLater: "This didn't work, and the page can't tell why. Someone else may have started this session first, or the session may have ended. If the approving device doesn't show your 16 characters, this page can't tell whether the change may still finish. Follow its text, and don't start a new session for the same change while its outcome may be unknown.",
+  registerRefusedFirst: "This didn't work. Follow the installer's text, and don't start a new session until you know the result.",
+  registerRefusedFirstDetail: "The code may be wrong. Someone else may have used this code first, or the session may have ended. If the installer doesn't show your 16 characters, the change may still finish.",
+  registerRefusedLater: "This didn't work. Follow the approving device's text, and don't start a new session until you know the result.",
+  registerRefusedLaterDetail: "Someone else may have started this session first, or the session may have ended. If the approving device doesn't show your 16 characters, the change may still finish.",
   waiting: "Approve on the other device. A session lasts 10 minutes.",
   compareLineFirst: "Check that the installer shows these 16 characters: {characters}.",
   compareLineLater: "Check that the approving device shows these 16 characters: {characters}.",
-  differ: "If the 16 characters differ, cancel here and on the other device, and don't confirm there. Someone else may have made a passkey.",
+  differ: "Cancel on the other device too, and don't confirm there.",
+  differDetail: "Someone else may have made a passkey.",
   endedFirst: "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session.",
   endedLater: "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session.",
   enrolledHere: "This passkey is enrolled. It can approve from now on.",
-  waitDetails: "Waiting for the new passkey's details. They appear after the new device finishes its steps. Keep this page open.",
-  stillWaiting: "Still waiting. The new device may not be finished, this link may be meant for a different step, or the session may have ended. Keep this page open, or open the link again from the console.",
+  waitDetails: "Waiting for the new passkey's details. Keep this page open.",
+  waitDetailsDetail: "They appear after the new device finishes its steps.",
+  stillWaiting: "Still waiting. Keep this page open, or open the link again from the console.",
+  stillWaitingDetail: "The new device may not have finished, this link may be for a different step, or the session may have ended.",
   approveLine: "Check that the new device shows these 16 characters: {characters}.",
-  a2Sentence: "The next prompt asks for your screen lock to approve the new passkey.",
+  a2Sentence: "The next prompt asks for your fingerprint, face, or PIN to approve the new passkey.",
   a2Wait: "Adding the new passkey. Keep this page open.",
-  approveNoPasskeyText: "No passkey was used. If you cancelled, try again. If this device has no passkey for {host}, use a device that has one, so that you don't enroll again by mistake. On the console, 'Use another device to approve' shows a code for such a device.",
+  approveNoPasskeyText: "The prompt returned no passkey. Try again, or use a device that has a passkey for {host}.",
+  approveNoPasskeyTextDetail: "Using a device that has one keeps you from enrolling again by mistake. On the console, 'Use another device to approve' shows a code for such a device.",
   enrolled: "The new passkey was added. It can approve from now on.",
-  warning: "Add a passkey that lives in another account. Keep at least two passkeys, so a lost device or account doesn't lock you out. The count of passkeys per account is reported by you and isn't verified.",
+  warning: "Add a passkey that lives in another account. Keep at least two passkeys, so a lost device or account doesn't lock you out.",
+  warningDetail: "The number of passkeys per account is what you reported. This page doesn't verify it.",
   keepTwo: "Keep at least two passkeys, so a lost device or account doesn't lock you out.",
   removeLoading: "Loading the passkeys.",
   removeList: "These passkeys are enrolled. Choose the one to remove.",
   removeLast: "The last passkey can't be removed. Add a passkey first.",
-  removeLine: "Remove {label}, added {date}? If you remove it, it can no longer approve anything. If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't change them. The next prompt asks for your screen lock.",
+  removeLine: "Remove {label}, added {date}? It can no longer approve anything. Removing it doesn't change the recovery keys, and the next prompt asks for your fingerprint, face, or PIN.",
+  removeLineDetail: "If it approved a new device or an operation, it has seen the recovery keys, and removing it doesn't change them.",
   removing: "Removing the passkey. Keep this page open.",
   removed: "The passkey was removed.",
   removeNotDone: "This page didn't remove the passkey.",
-  removePending: "This change hasn't finished yet, and it may still finish. No other passkey can be added or removed until it does. Keep this screen open and tap 'Try again'. If it still hasn't finished, ask the person who runs the installation before you start anything new.",
-  noPasskeyText: "No passkey was used. If you cancelled, try again. If this device has no passkey for {host}, use a device that has one, so that you don't enroll again by mistake.",
-  removeRefused: "This step was refused, and the service doesn't say why: the session may have ended, this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this change was refused. If an earlier try of this step got no answer, the change may already have been made, and this page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the person who runs the installation. A passkey can't remove itself, so if you chose this device's own passkey, use another device.",
-  otherEnded: "This page's 10 minutes for this session have passed. A change sent from another screen or device may have been made or may still finish, and this page can't tell. Don't start a new session for the same change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.",
-  attachment: "Use a passkey on this device. Security keys and a phone nearby aren't accepted here.",
-  algorithm: "This device made a passkey of a type that isn't accepted. Try another device or browser.",
+  removePending: "This change hasn't finished yet. Keep this screen open and tap 'Try again'.",
+  removePendingDetail: "It may still finish, and you can't add or remove another passkey until it does. If it still hasn't finished, ask the person who runs the installation before you start anything new.",
+  noPasskeyText: "The prompt returned no passkey. Try again, or use a device that has a passkey for {host}.",
+  noPasskeyTextDetail: "Using a device that has one keeps you from enrolling again by mistake.",
+  removeRefused: "The service refused this step. Don't start a new session until you know the result.",
+  removeRefusedDetail: "A passkey can't remove itself, so if you chose this device's own passkey, use another device. If this repeats, ask the person who runs the installation.",
+  otherEnded: "The 10 minutes for this session have passed. Don't start a new session until you know the result.",
+  otherEndedDetail: "A change that another screen or device sent may be complete or may still finish. If another screen says the change hasn't finished, follow its text.",
+  attachment: "Use a passkey that's on this device.",
+  attachmentDetail: "Security keys and a phone nearby aren't accepted here.",
+  algorithm: "This device made a passkey that this page doesn't accept. Try another device or browser.",
   noPrf: "This device can't use a passkey to protect the recovery keys. Try another device or browser.",
-  missingOutput: "This passkey can't protect the recovery keys, so the page stopped before enrolling it. Try another device or browser.",
-  binding: "The details from the service don't match what the new device made, so this device stopped here. Cancel here. This page can't tell whether another screen or device already sent the change, so don't start a new session for the same change while its outcome may be unknown.",
-  mismatch: "The values from the service don't match what this page expects. Nothing was signed and no copy was made. Cancel this enrollment and start again from the console.",
-  refused: "This step was refused, and the service doesn't say why: the session may have ended, this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this change was refused. If an earlier try of this step got no answer, the change may already have been made, and this page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the person who runs the installation.",
-  abandoned: "This step was refused, and the service doesn't say why: the session may have ended, this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this change was refused. If an earlier try of this step got no answer, the change may already have been made, and this page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the person who runs the installation.",
+  missingOutput: "This passkey can't protect the recovery keys. Try another device or browser.",
+  missingOutputDetail: "The page stopped before it enrolled the passkey.",
+  binding: "The details from the service don't match what the new device made. Cancel here, and don't start a new session until you know the result.",
+  bindingDetail: "Another screen or device may already have sent the change.",
+  mismatch: "Something went wrong, so this page stopped. Don't start a new session until you know the result.",
+  mismatchDetail: "The page stopped to be safe. If this repeats, ask the person who runs the installation.",
+  refused: "The service refused this step. Don't start a new session until you know the result.",
+  refusedDetail: "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation.",
+  abandoned: "The service refused this step. Don't start a new session until you know the result.",
+  abandonedDetail: "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation.",
   // Nothing reads noFingerprint. link is shown for a refusal at the second Confirm step and for a lost answer at any step.
   link: "This link can't be used. It may have expired, another device may have used it, or the passkey list may have changed. Nothing was added. Start again from the console. If this device made a passkey for this page, you can remove it from the device's passkey settings.",
   noFingerprint: "No fingerprint is shown, because this page has no result of its own to compute it from. Cancel this enrollment and start again from the console.",
@@ -83,6 +107,7 @@ export const TEXT = {
   removeListButton: "{label}, {date}",
   warningWord: "Recommended",
   defaultLabelFallback: "This device",
+  infoLabel: "More about this message",
 };
 
 /** `text` with each `{name}` replaced by `values.name`. A name with no value throws, so a missing fill never shows. */
@@ -91,17 +116,20 @@ export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => {
   return values[name];
 });
 
-/** The screens that wait for a tap before a screen-lock prompt: N1b, N2 and A2. */
+/** The screens that wait for a tap before a prompt: N1b, N2 and A2. */
 export const PROMPT = {
-  n1b: { sentence: TEXT.n1bSentence, button: TEXT.n1bButton, wait: TEXT.n1bWait },
+  n1b: { sentence: TEXT.n1bSentence, detail: TEXT.n1bSentenceDetail, button: TEXT.n1bButton, wait: TEXT.n1bWait },
   n2: { sentence: TEXT.n2Sentence, button: TEXT.n2Button, wait: TEXT.n2Wait },
   a2: { sentence: TEXT.a2Sentence, button: TEXT.a2Button, wait: TEXT.a2Wait },
 };
 
-export const WARNING_ICON = "⚠";
+/** The short line and the detail of `key`, with `values` filled. `detail` is undefined when the table has no `<key>Detail`. */
+export function say(key, values = {}) {
+  const detail = TEXT[`${key}Detail`];
+  return { line: fill(TEXT[key], values), detail: detail === undefined ? undefined : fill(detail, values) };
+}
 
-/** W17: shown when a later enrollment's create call rejects with the excluded list's error. */
-export const secondPasskeyText = (host) => fill(TEXT.secondPasskeyText, { host });
+export const WARNING_ICON = "⚠";
 
 /** N1's first sentence. */
 export const makeLine = (host) => fill(TEXT.makeLine, { host });
@@ -114,12 +142,3 @@ export const compareLine = (characters, first) => fill(first ? TEXT.compareLineF
 
 /** A1's sentence. */
 export const approveLine = (characters) => fill(TEXT.approveLine, { characters });
-
-/** W11 in a removal: the prompt gave no passkey. */
-export const noPasskeyText = (host) => fill(TEXT.noPasskeyText, { host });
-
-/** W11 at the approving device of a later enrollment. */
-export const approveNoPasskeyText = (host) => fill(TEXT.approveNoPasskeyText, { host });
-
-/** R2's sentence. It names the chosen entry by its label and date. */
-export const removeLine = (label, date) => fill(TEXT.removeLine, { label, date });

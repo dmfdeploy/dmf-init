@@ -12,7 +12,8 @@ import { runEnrolled } from "./enrolled.js";
 import { messageFor } from "./errortext.js";
 import { runNewDevice } from "./newdevice.js";
 import { Screens } from "./screens.js";
-import { TEXT } from "./text.js";
+import { statusSlot } from "./info.js";
+import { say } from "./text.js";
 
 export { messageFor };
 
@@ -53,7 +54,11 @@ export function mount(doc, win, flows) {
     const mine = ++generation;
     shown?.removal.drop();
     shown = link ? start(doc, win, link, flows, () => mine === generation) : null;
-    if (!link) doc.getElementById("app").replaceChildren(TEXT.noLink);
+    if (!link) {
+      const slot = statusSlot(doc);
+      slot.set(say("noLink"));
+      doc.getElementById("app").replaceChildren(slot.node);
+    }
   };
   win.addEventListener("hashchange", () => { if (readLink(win.location.hash)) open(); });
   open();

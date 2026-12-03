@@ -5,26 +5,21 @@
 import { createApi } from "./api.js";
 import { waitForDetails } from "./details.js";
 import { isPromptFailure, messageFor } from "./errortext.js";
+import { element, messageNodes, statusSlot } from "./info.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
 import { watchResult } from "./result.js";
-import { PROMPT, TEXT, approveLine, compareLine, makeLine, nameLine } from "./text.js";
-import { secondPasskeyWarning } from "./warning.js";
+import { PROMPT, TEXT, approveLine, compareLine, makeLine, nameLine, say } from "./text.js";
+import { secondPasskeyWarning, warningBox } from "./warning.js";
 import { PageError } from "./webauthn.js";
-
-export function element(doc, tag, text, attributes = {}) {
-  const node = doc.createElement(tag);
-  node.textContent = text;
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  return node;
-}
 
 export class Screens {
   /** `link` is `{ session, name }`. `flows` holds the two roles, so a test can stand in. */
   constructor(doc, win, link, flows, isCurrent) {
     Object.assign(this, { doc, win, flows, isCurrent, session: link.session, name: link.name });
     this.root = doc.getElementById("app");
-    this.status = element(doc, "p", "", { role: "status" });
+    this.slot = statusSlot(doc); // the one place that shows a message: the short line and its detail
+    this.status = this.slot.node;
     this.startedAt = win.performance.now(); // the page's own clock starts when it reads the link
     this.code = ""; // the installer's code: in memory only, sent in one request's body
     this.making = false; // one new-device flow per session at a time
@@ -60,7 +55,8 @@ export class Screens {
     return node;
   }
 
-  show(text) { if (this.isCurrent()) this.status.textContent = text; }
+  /** Show `message` (`{ line, detail }`, from `say`) in the status place. No argument clears it. */
+  show(message) { if (this.isCurrent()) this.slot.set(message); }
 
   draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }
 
@@ -106,19 +102,19 @@ export class Screens {
   makeScreen(first) {
     const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
     label.value = proposeLabel(this.win.navigator.userAgent, new this.win.Date());
-    this.status.textContent = "";
+    this.show();
     const make = this.button(TEXT.makeButton, () => {
       if (this.making) return; // a click while a flow runs starts nothing
       try {
         checkLabel(label.value);
       } catch {
-        this.show(TEXT.label); // the code stays in memory and the button keeps working
+        this.show(say("label")); // the code stays in memory and the button keeps working
         return;
       }
       this.making = true;
       this.run(async () => {
         try {
-          this.show(TEXT.making);
+          this.show(say("making"));
           // The code stays in memory until the flow reaches N3, so a retry sends it in register begin again.
           const made = await this.flows.runNewDevice(this.env, this.session, this.code, label.value);
           this.code = ""; // the register step was the only one that sent it
@@ -142,27 +138,27 @@ export class Screens {
    * `next` gets what it returns. A failed prompt keeps the button for another tap. Any other
    * failure keeps the sentence and the text and drops the button.
    */
-  promptScreen({ sentence, button, wait }, stage, next, first) {
-    const line = this.el("p", sentence);
+  promptScreen({ sentence, detail, button, wait }, stage, next, first) {
+    const lines = messageNodes(this.doc, { line: sentence, detail });
     let running = false;
     const tap = this.button(button, () => {
       if (running) return; // a tap while the stage runs starts nothing
       running = true;
-      this.show(wait);
+      this.show({ line: wait });
       this.run(async () => {
         let result;
         try {
           result = await stage();
         } catch (error) {
           if (isPromptFailure(error)) running = false;
-          else this.draw(line, this.status);
+          else this.draw(...lines, this.status);
           throw error;
         }
         next(result);
       }, first);
     });
-    this.status.textContent = "";
-    this.draw(line, tap, this.status);
+    this.show();
+    this.draw(...lines, tap, this.status);
   }
 
   /** N3: the 16 characters stay on screen while the page asks for the result. */
@@ -171,18 +167,18 @@ export class Screens {
     let watch = null;
     const cancel = this.button(TEXT.cancelButton, () => {
       watch?.stop();
-      this.status.textContent = TEXT.differ;
+      this.show(say("differ"));
       this.draw(sentence, this.status);
     });
     // Draw N3 before the watcher starts: a watcher past the 10 minutes ends at once, and W2 must be
     // the last screen drawn.
-    this.status.textContent = TEXT.waiting;
+    this.show(say("waiting"));
     this.draw(sentence, this.status, cancel);
     watch = watchResult({
       env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
       isCurrent: this.isCurrent, budget: this.budget,
-      onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
-      onEnded: () => { this.status.textContent = TEXT.endedFirst; this.draw(sentence, this.status); },
+      onDone: () => { this.show(say("enrolledHere")); this.draw(this.status); }, // N4
+      onEnded: () => { this.show(say("endedFirst")); this.draw(sentence, this.status); },
     });
   }
 
@@ -199,9 +195,9 @@ export class Screens {
         if (this.approving) this.draw(this.approving, this.status); // A2 keeps its sentence, not its button
         throw error;
       }
-      this.show(TEXT.enrolled);
+      this.show(say("enrolled"));
       const found = secondPasskeyWarning(groups);
-      const warning = found ? [this.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
+      const warning = found ? [warningBox(this, found)] : [];
       this.draw(this.status, ...warning); // A3
     });
   }
@@ -211,8 +207,8 @@ export class Screens {
     return new Promise((resolve) => {
       if (!this.isCurrent()) throw this.replaced();
       this.approving = this.el("p", PROMPT.a2.sentence);
-      const tap = this.button(PROMPT.a2.button, () => { this.show(PROMPT.a2.wait); resolve(); });
-      this.status.textContent = failure ? messageFor(failure, this.win.location.hostname) : "";
+      const tap = this.button(PROMPT.a2.button, () => { this.show(say("a2Wait")); resolve(); });
+      this.show(failure ? messageFor(failure, this.win.location.hostname) : undefined);
       this.draw(this.approving, tap, this.status);
     });
   }
