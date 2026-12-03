@@ -1,7 +1,7 @@
 // The info symbol's colours, read from `page.css`: text tokens reach 4.5:1 and the icon and the border
 // reach 3:1, in light and in dark. The page's background is the system colour `Canvas`. A test can't read
-// it, so the page background here is `#ffffff` in light, and `#121212` and `#1e1e1e` in dark. Safari 27
-// reports `#1e1e1e` for `Canvas` in dark mode (read in the look); `#121212` is the console's dark background.
+// it, so the page background here is `#ffffff` in light, and `#121212` and `#1e1e1e` in dark. A browser
+// in dark mode reports `#1e1e1e` for `Canvas`; `#121212` is the console's dark background.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -52,7 +52,7 @@ test("each text that changed holds the short line and the detail of the final ta
   }
 });
 
-// Copied from `text.js` at fd2436d by script: these keys keep that text in this piece.
+// Copied from `text.js` by script: these texts are as `text.js` held them before this change.
 const KEPT = [
   ["noPromptConfirm", "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more."],
   ["endedFirst", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
@@ -61,7 +61,7 @@ const KEPT = [
   ["noFingerprint", "No fingerprint is shown, because this page has no result of its own to compute it from. Cancel this enrollment and start again from the console."],
 ];
 
-test("the keys of rows that wait for a later piece or for the operator keep their whole text and have no detail", () => {
+test("the keys of rows that wait for a later piece keep their whole text and have no detail", () => {
   for (const [key, text] of KEPT) {
     assert.equal(TEXT[key], text, key);
     assert.equal(`${key}Detail` in TEXT, false, `${key}Detail`);
