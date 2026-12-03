@@ -140,6 +140,8 @@ jobs:
       - run: |
           cd frontend && npm ci
       - run: |
+          cd frontend && npm test
+      - run: |
           cd frontend && npm run build
 
   docker-build-smoke:
