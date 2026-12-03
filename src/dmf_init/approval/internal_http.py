@@ -16,6 +16,10 @@ The rules come from these sections of the build plan:
   removal. Their answers hold the service's fixed words: `404` for an unknown session, `409` for
   a refusal and `202` while the audit owner hasn't answered.
 
+"Pull requests", row D7e, and decision 152: `POST /v1/capabilities` takes an empty object and
+answers the service's version and its capability list. It takes the installer's identity, and
+only that identity gets the report.
+
 The review runs before the body is read, so a call without the right identity gets `401` and
 no parse. `/healthz` is a fixed `200` with no review. The console's name has no default.
 The caller supplies no actor: the body holds `entry` and `params` and nothing else. The
@@ -26,6 +30,7 @@ from __future__ import annotations
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 
 from ..audit.owner_http import Review, denied_status
 from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable, FlowRefused
@@ -36,9 +41,11 @@ AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # a longer length is oversize, and `int()` refuses 4,300 digits
 FIELDS = {"entry", "params"}
+FIRST_ENROLLMENT = "first-enrollment"  # the capability name in the report
 # Each POST route: the method that serves it. Only `/v1/sessions` takes the console's identity.
 ROUTES = {"/v1/sessions": "_create", "/v1/bootstrap": "_bootstrap",
-          "/v1/bootstrap/credential": "_credential", "/v1/bootstrap/confirm": "_confirm"}
+          "/v1/bootstrap/credential": "_credential", "/v1/bootstrap/confirm": "_confirm",
+          "/v1/capabilities": "_capabilities"}
 
 
 class InternalHandler(BaseHTTPRequestHandler):
@@ -130,6 +137,12 @@ class InternalHandler(BaseHTTPRequestHandler):
             if refused.code == "request":
                 raise BadRequest("the body has other fields") from None
             raise
+
+    def _capabilities(self, request: dict) -> dict:
+        """The installer reads the service's version and what it can do."""
+        if request:
+            raise BadRequest("a capability report takes no parameters")
+        return {"version": version("dmf-init"), "capabilities": [FIRST_ENROLLMENT]}
 
     def _reply(self, status: int, body: dict) -> None:
         data = json.dumps(body).encode()
