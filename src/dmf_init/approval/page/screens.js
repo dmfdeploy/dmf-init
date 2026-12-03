@@ -60,11 +60,11 @@ export class Screens {
 
   draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }
 
-  async run(task, first = false) {
+  async run(task, first = false, confirm = false) {
     try {
       await task();
     } catch (error) {
-      this.show(messageFor(error, this.win.location.hostname, first));
+      this.show(messageFor(error, this.win.location.hostname, first, confirm));
       // W17's screen has no button: the person starts again from the console.
       if (error instanceof PageError && error.key === "secondPasskey") this.draw(this.status);
     }
@@ -155,7 +155,7 @@ export class Screens {
           throw error;
         }
         next(result);
-      }, first);
+      }, first, true);
     });
     this.show();
     this.draw(...lines, tap, this.status);
@@ -178,7 +178,7 @@ export class Screens {
       env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
       isCurrent: this.isCurrent, budget: this.budget,
       onDone: () => { this.show(say("enrolledHere")); this.draw(this.status); }, // N4
-      onEnded: () => { this.show(say("endedFirst")); this.draw(sentence, this.status); },
+      onEnded: () => { this.show(say(first ? "endedFirst" : "endedLater")); this.draw(sentence, this.status); },
     });
   }
 

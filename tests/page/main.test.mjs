@@ -28,10 +28,9 @@ const CREDENTIAL = CREDENTIAL_ID;
 const MAKE = "Make passkey";
 const CREDENTIAL_ID_BYTES = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i);
 
-// W2's text for the new device, and W9's, as the plan words them.
-const ENDED = "This session has ended, and this page can't tell whether the passkey was added. Look at the "
-  + "approving device, or at the installer at a first enrollment. If it says the passkey was added, you are "
-  + "done. If it says the change hasn't finished, follow its text and don't start a new session.";
+// W2's texts for the new device, and W9's, as the plan words them.
+const ENDED_FIRST = "This session has ended. Check the installer to see if the passkey was added, and don't start a new session until you know.";
+const ENDED_LATER = "This session has ended. Check the approving device to see if the passkey was added, and don't start a new session until you know.";
 const DIFFER = "Cancel on the other device too, and don't confirm there. Don't start a new session until you know the result.";
 
 // W12's own text, and the plan's W3 for each kind of enrollment, N1's wait text and A1's sentence.
@@ -299,7 +298,7 @@ test("a refused result call leaves N3 unchanged, shows no cause and the page ask
   await page.clock.advance(RESULT_ASK.everyMs * 3);
   assert.equal(screenText(page), before);
   assert.ok(asked().length >= 4);
-  for (const text of [TEXT.link, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
+  for (const text of [TEXT.noAnswer, TEXT.refusedConfirm, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
     assert.ok(!screenText(page).includes(text), text);
   }
   assert.deepEqual(texts(page), ["Cancel"]);
@@ -312,7 +311,7 @@ test("an answer that is neither done nor not-yet is handled like a refusal: N3 u
   await page.clock.advance(RESULT_ASK.everyMs * 3);
   await until(() => asked().length >= 4, "the fourth result call");
   assert.equal(screenText(page), before);
-  for (const text of [TEXT.link, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
+  for (const text of [TEXT.noAnswer, TEXT.refusedConfirm, TEXT.mismatch, "Nothing was", "start again", "Start again"]) {
     assert.ok(!screenText(page).includes(text), text);
   }
   assert.deepEqual(texts(page), ["Cancel"]);
@@ -369,11 +368,29 @@ test("when the 10 minutes pass on N3 the page shows W2's text and no button, and
   await page.clock.advance(SESSION_MS - 1);
   assert.deepEqual(texts(page), ["Cancel"]);
   await page.clock.advance(1);
-  assert.ok(screenText(page).endsWith(ENDED));
-  assert.equal(TEXT.endedFirst, ENDED);
+  assert.ok(screenText(page).endsWith(ENDED_LATER));
   assert.equal(page.buttons().length, 0);
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, RESULT_ASK.maxCalls);
+});
+
+test("Ended screen text, first enrollment: the short line and the detail", async () => {
+  const run = serve(`#${FIRST}.first`);
+  fields(run.page)[0].value = "abcd2345";
+  run.page.press("Continue");
+  await makeAndConfirm(run.page);
+  await until(() => onN3(run.page), "N3 at a first enrollment");
+  await run.page.clock.advance(SESSION_MS);
+  assert.equal(statusLine(run.page), ENDED_FIRST);
+  assert.deepEqual(detailsOf(run.page), [TEXT.endedFirstDetail]);
+  assert.equal(run.page.buttons().length, 0);
+});
+
+test("Ended screen text, later enrollment: the short line and the detail", async () => {
+  const { page } = await onWait();
+  await page.clock.advance(SESSION_MS);
+  assert.equal(statusLine(page), ENDED_LATER);
+  assert.deepEqual(detailsOf(page), [TEXT.endedLaterDetail]);
 });
 
 test("after the call bound the page stays on N3, Cancel works, and W2 shows at the 10 minutes", async () => {
@@ -385,7 +402,7 @@ test("after the call bound the page stays on N3, Cancel works, and W2 shows at t
     assert.equal(asked().length, 2);
     assert.deepEqual(texts(page), ["Cancel"]);
     await page.clock.advance(SESSION_MS);
-    assert.ok(screenText(page).endsWith(ENDED));
+    assert.ok(screenText(page).endsWith(ENDED_LATER));
   } finally {
     RESULT_ASK.maxCalls = kept;
   }
@@ -411,7 +428,7 @@ test("the page's clock starts when it reads the link, not when N3 shows", async 
   await until(() => onN3(run.page), "N3");
   assert.deepEqual(texts(run.page), ["Cancel"]);
   await run.page.clock.advance(1000);
-  assert.ok(screenText(run.page).endsWith(ENDED));
+  assert.ok(screenText(run.page).endsWith(ENDED_LATER));
 });
 
 // ---- no call carries a name (case 66) ----
@@ -601,7 +618,7 @@ test("W2 never shows for a replaced session", async () => {
   const { page } = await onWait();
   page.follow(`#${SECOND}`);
   await page.clock.advance(SESSION_MS * 2);
-  assert.ok(!screenText(page).includes(ENDED));
+  assert.ok(!screenText(page).includes(ENDED_LATER));
   assert.match(screenText(page), /^What do you want to do\?/);
 });
 
@@ -657,12 +674,12 @@ test("when the clock is past the 10 minutes before Make passkey resolves, W2 is 
   await page.clock.advance(SESSION_MS + 1000);
   gate.resolve();
   await confirmN2(page);
-  await until(() => screenText(page).endsWith(ENDED), "W2's text shown");
+  await until(() => screenText(page).endsWith(ENDED_LATER), "W2's text shown");
   assert.equal(page.buttons().length, 0);
   assert.ok(!texts(page).includes("Cancel"));
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, 0);
-  assert.ok(screenText(page).endsWith(ENDED));
+  assert.ok(screenText(page).endsWith(ENDED_LATER));
 });
 
 test("when the clock is exactly at the 10 minutes before Make passkey resolves, W2 is the last screen", async () => {
@@ -671,7 +688,7 @@ test("when the clock is exactly at the 10 minutes before Make passkey resolves, 
   await page.clock.advance(SESSION_MS);
   gate.resolve();
   await confirmN2(page);
-  await until(() => screenText(page).endsWith(ENDED), "W2's text shown");
+  await until(() => screenText(page).endsWith(ENDED_LATER), "W2's text shown");
   assert.equal(page.buttons().length, 0);
   assert.equal(asked().length, 0);
 });
@@ -858,7 +875,8 @@ test("A1 asks again after each refusal, 5 seconds apart, and reaches the compari
   const { page, asked } = approving((n) => (n < 3 ? "refuse" : evidence));
   await until(() => asked().length === 1, "the first credential call");
   assert.equal(shown(page), WAIT_DETAILS);
-  assert.ok(!shown(page).includes(TEXT.link));
+  assert.ok(!shown(page).includes(TEXT.noAnswer));
+  assert.ok(!shown(page).includes(TEXT.refusedConfirm));
   await page.clock.advance(RESULT_ASK.everyMs - 1);
   assert.equal(asked().length, 1);
   await page.clock.advance(1);
@@ -978,7 +996,7 @@ for (const refusedKey of ["/v1/enroll/begin:enroll-approve", "/v1/enroll/finish:
   });
 }
 
-test("pin: a network failure at a later call of the approving flow shows the link text", async () => {
+test("A lost answer at A2 shows the lost-answer text and its detail, with no button", async () => {
   const begun = {
     message: fixture.messages["enroll-approve"].fields,
     challenge: toB64url(fromHex(fixture.messages["enroll-approve"].challenge)),
@@ -992,7 +1010,9 @@ test("pin: a network failure at a later call of the approving flow shows the lin
   await until(() => confirming(page), "the comparison");
   page.press("They match");
   await approveA2(page);
-  await until(() => statusOf(page) === TEXT.link, "the link text after a network failure");
+  await until(() => statusOf(page) === TEXT.noAnswer, "the lost-answer text after a network failure");
+  assert.deepEqual(detailsOf(page), [TEXT.noAnswerDetail]);
+  assert.equal(page.buttons().length, 0);
 });
 
 test("A1 asks the new device's question with the 16 characters, and \"They differ, cancel\" shows W9", async () => {
@@ -1035,10 +1055,11 @@ for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register"]) {
   });
 }
 
-test("pin: a refusal at the bind step shows the link text on the page", async () => {
+test("A refusal at N2's bind step shows the refused-confirm text and its detail", async () => {
   const page = await refusedAt(`#${FIRST}.new`, "/v1/enroll/begin:bind");
   await confirmN2(page);
-  await until(() => statusOf(page) === TEXT.link, "the link text");
+  await until(() => statusOf(page) === TEXT.refusedConfirm, "the refused-confirm text");
+  assert.deepEqual(detailsOf(page), [TEXT.refusedConfirmDetail]);
 });
 
 // ---- N1b, N2 and A2: a tap comes before each screen-lock prompt (decision 126, case 69) ----
@@ -1046,6 +1067,7 @@ test("pin: a refusal at the bind step shows the link text on the page", async ()
 const KEY_JWK = { kty: "EC", crv: "P-256", d: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
   x: "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY", y: "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU" };
 const NO_PROMPT = "If nothing happened, close the browser completely, open the link again, and tap 'Make passkey'.";
+const NO_PROMPT_CONFIRM = "The prompt didn't finish. Tap 'Confirm' to try again.";
 const FAILED = "The passkey step failed. Try again, or use another device.";
 const MISSING_OUTPUT = "This passkey can't protect the recovery keys. Try another device or browser.";
 const W11_LATER = `The prompt returned no passkey. Try again, or use a device that has a passkey for approve.dmf.example.com.`;
@@ -1065,10 +1087,10 @@ function watchGets(credentials, gate = null) {
 }
 
 /** A later enrollment's new device on the real flow and the fixture's authenticator, at N1. */
-async function realNewPage({ registrationPrf = "output", failWith, assertionPrf, service, gate } = {}) {
+async function realNewPage({ registrationPrf = "output", failWith, assertionPrf, service, gate, wrap } = {}) {
   const page = fakePage(`#${FIRST}.new`);
   const stand = newDeviceService(service);
-  page.win.fetch = serveFetch(stand);
+  page.win.fetch = wrap ? wrap(serveFetch(stand)) : serveFetch(stand);
   const credentials = fakeCredentials({ origin: page.win.location.origin, rpId: page.win.location.hostname,
     credentialId: CREDENTIAL_ID_BYTES, key: await makeKey(KEY_JWK), registrationPrf, failWith, assertionPrf });
   const gets = watchGets(credentials, gate);
@@ -1149,8 +1171,8 @@ test("each screen-lock prompt of the new device comes after a tap on its own scr
 test("a failed prompt at N1b shows its text, keeps the button, and the next tap asks once more and sends nothing", async () => {
   const { page, stand, gets } = await onN1b({ failWith: failsOnce(notAllowed()) });
   page.press("Confirm");
-  await until(() => statusOf(page) === NO_PROMPT, "the failed prompt's text");
-  assert.equal(screenText(page), screenOf(N1B, NO_PROMPT));
+  await until(() => statusOf(page) === NO_PROMPT_CONFIRM, "the failed prompt's text");
+  assert.equal(screenText(page), screenOf(N1B, NO_PROMPT_CONFIRM));
   page.press("Confirm");
   await onScreen(page, N2.sentence);
   assert.equal(gets.n, 2);
@@ -1173,8 +1195,8 @@ test("a failed prompt at N2 shows its text, keeps the button, and the next tap s
 test("a failure at N2 that isn't a failed prompt keeps the sentence and the text and drops the button", async () => {
   const refusedBind = await onN2({ service: { refuse: (key) => key === "/v1/enroll/begin:bind" } });
   refusedBind.page.press("Confirm");
-  await until(() => statusOf(refusedBind.page) === TEXT.link, "the link text");
-  assert.equal(screenText(refusedBind.page), screenOf(N2, TEXT.link, false));
+  await until(() => statusOf(refusedBind.page) === TEXT.refusedConfirm, "the refused-confirm text");
+  assert.equal(screenText(refusedBind.page), screenOf(N2, TEXT.refusedConfirm, false));
   assert.equal(refusedBind.page.buttons().length, 0);
   const checked = await onN2({ service: { tamper: (answer) => ({ ...answer, challenge: toB64url(new Uint8Array(32)) }) } });
   checked.page.press("Confirm");
@@ -1191,6 +1213,43 @@ test("no output at N1b's assertion shows the missing-output text and drops the b
   assert.deepEqual(requests(stand), ["begin:register", "finish:register"]);
 });
 
+test("A fast failed prompt at N1 shows the Make passkey text and keeps the button", async () => {
+  const run = await realNewPage({ failWith: (kind) => (kind === "create" ? notAllowed() : null) });
+  run.page.press(MAKE);
+  await until(() => statusOf(run.page) === NO_PROMPT, "the failed prompt's text");
+  assert.deepEqual(texts(run.page), [MAKE]);
+});
+
+test("A fast failed prompt at N2 shows the Confirm text and keeps the button", async () => {
+  const { page } = await onN2({ failWith: failsOnce(notAllowed()) });
+  page.press("Confirm");
+  await until(() => statusOf(page) === NO_PROMPT_CONFIRM, "the failed prompt's text");
+  assert.equal(detailsOf(page).length, 0);
+  assert.deepEqual(texts(page), ["Confirm"]);
+});
+
+/** A fetch that fails like a lost connection for the request that `key` (`file:step`) names. */
+const dropping = (inner, key) => async (url, init) => {
+  if (`${url.split("/").pop()}:${JSON.parse(init.body).step ?? ""}` === key) throw new TypeError("offline");
+  return inner(url, init);
+};
+
+test("A lost answer at N1 shows the lost-answer text and its detail", async () => {
+  const { page } = await realNewPage({ wrap: (inner) => dropping(inner, "begin:register") });
+  page.press(MAKE);
+  await until(() => statusOf(page) === TEXT.noAnswer, "the lost-answer text");
+  assert.deepEqual(detailsOf(page), [TEXT.noAnswerDetail]);
+  assert.deepEqual(texts(page), [MAKE]);
+});
+
+test("A lost answer at N2 shows the lost-answer text and its detail, with no button", async () => {
+  const { page } = await onN2({ wrap: (inner) => dropping(inner, "begin:bind") });
+  page.press("Confirm");
+  await until(() => statusOf(page) === TEXT.noAnswer, "the lost-answer text");
+  assert.deepEqual(detailsOf(page), [TEXT.noAnswerDetail]);
+  assert.equal(page.buttons().length, 0);
+});
+
 // A screen's button for the replaced-session rule: each opens its screen and gives the label to press.
 const BUTTONS = {
   "N1b's Confirm": async (options) => ({ ...(await onN1b(options)), label: "Confirm" }),
@@ -1198,13 +1257,13 @@ const BUTTONS = {
   "N1b's Confirm after a failed prompt": async (options) => {
     const run = await onN1b({ failWith: failsOnce(notAllowed()), ...options });
     run.page.press("Confirm");
-    await until(() => statusOf(run.page) === NO_PROMPT, "the failed prompt's text");
+    await until(() => statusOf(run.page) === NO_PROMPT_CONFIRM, "the failed prompt's text");
     return { ...run, label: "Confirm" };
   },
   "N2's Confirm after a failed prompt": async (options) => {
     const run = await onN2({ failWith: failsOnce(notAllowed()), ...options });
     run.page.press("Confirm");
-    await until(() => statusOf(run.page) === NO_PROMPT, "the failed prompt's text");
+    await until(() => statusOf(run.page) === NO_PROMPT_CONFIRM, "the failed prompt's text");
     return { ...run, label: "Confirm" };
   },
 };

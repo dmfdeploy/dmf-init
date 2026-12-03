@@ -1,6 +1,6 @@
 // The texts that changed wording: each key's short line and its detail, as the final table of messages
-// words them (column 5 and column 6, `null` for no detail). Rows 17, 21b, 23, 23b, 51, 52b, 54 and 55
-// change in a later piece, and the other rows keep today's text. Each screen's own test shows the key's text
+// words them (column 5 and column 6, `null` for no detail). Row 21b keeps today's
+// text, and the other rows not listed here keep theirs. Each screen's own test shows the key's text
 // where it appears; this one holds the whole list in one place, so a changed word shows in one diff.
 
 import assert from "node:assert/strict";
@@ -42,28 +42,17 @@ const CHANGED = [
   ["mismatch", "Something went wrong, so this page stopped. Don't start a new session until you know the result.", "The page stopped to be safe. If this repeats, ask the person who runs the installation."], // row 50, the operator's answer of 2026-12-03
   ["refused", "The service refused this step. Don't start a new session until you know the result.", "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation."], // row 52
   ["abandoned", "The service refused this step. Don't start a new session until you know the result.", "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation."], // row 53
+  ["noPromptConfirm", "The prompt didn't finish. Tap 'Confirm' to try again.", null], // row 17
+  ["endedFirst", "This session has ended. Check the installer to see if the passkey was added, and don't start a new session until you know.", "If it says the change hasn't finished, follow its text."], // row 23
+  ["endedLater", "This session has ended. Check the approving device to see if the passkey was added, and don't start a new session until you know.", "If it says the change hasn't finished, follow its text."], // row 23b
+  ["noAnswer", "The service didn't answer. Don't start a new session until you know the result.", "This step may or may not have worked. Check your connection."], // row 51
+  ["refusedConfirm", "The service refused this step. Don't start a new session until you know the result.", "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation. You can remove the unused passkey in the device's passkey settings."], // row 52b
 ];
 
 test("each text that changed holds the short line and the detail of the final table", () => {
-  assert.equal(CHANGED.length, 33);
+  assert.equal(CHANGED.length, 38);
   for (const [key, line, detail] of CHANGED) {
     assert.equal(TEXT[key], line, key);
     assert.equal(TEXT[`${key}Detail`] ?? null, detail, `${key}Detail`);
-  }
-});
-
-// These texts are as `text.js` held them before this change.
-const KEPT = [
-  ["noPromptConfirm", "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more."],
-  ["endedFirst", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
-  ["endedLater", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
-  ["link", "This link can't be used. It may have expired, another device may have used it, or the passkey list may have changed. Nothing was added. Start again from the console. If this device made a passkey for this page, you can remove it from the device's passkey settings."],
-  ["noFingerprint", "No fingerprint is shown, because this page has no result of its own to compute it from. Cancel this enrollment and start again from the console."],
-];
-
-test("the keys of rows that wait for a later piece keep their whole text and have no detail", () => {
-  for (const [key, text] of KEPT) {
-    assert.equal(TEXT[key], text, key);
-    assert.equal(`${key}Detail` in TEXT, false, `${key}Detail`);
   }
 });

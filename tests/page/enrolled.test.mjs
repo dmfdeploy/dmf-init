@@ -241,17 +241,17 @@ test("a refusal of begin, of the first finish or of the second credential read s
   }
 });
 
-test("a network failure on the approving device keeps the link text, at each request", async () => {
+test("a lost answer on the approving device shows the lost-answer text, at each request", async () => {
   for (const [key, nth] of REFUSABLE) {
     const { env, run } = await setup();
     failAt(env, key, nth, () => new NoAnswer("no answer"));
-    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, fixture.rp_id).line === TEXT.link);
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, fixture.rp_id).line === TEXT.noAnswer);
   }
 });
 
-test("a network failure on the second finish keeps the link text, not the refused text", async () => {
+test("a lost answer on the second finish shows the lost-answer text, not the refused text", async () => {
   const { run } = await setup({ second: () => { throw new NoAnswer("no answer"); } });
-  await assert.rejects(run(), (error) => messageFor(error, fixture.rp_id).line === TEXT.link);
+  await assert.rejects(run(), (error) => messageFor(error, fixture.rp_id).line === TEXT.noAnswer);
 });
 
 test("a binding check that throws on the approving device shows W10, wherever it throws", async () => {
