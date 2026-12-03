@@ -52,12 +52,18 @@ test("each text that changed holds the short line and the detail of the final ta
   }
 });
 
-test("the keys of rows that wait for a later piece or for the operator keep today's text and have no detail", () => {
-  assert.match(TEXT.noPromptConfirm, /tap 'Make passkey' once more\.$/);
-  assert.match(TEXT.endedFirst, /you are done\./);
-  assert.equal(TEXT.endedLater, TEXT.endedFirst);
-  assert.match(TEXT.link, /^This link can't be used\./);
-  for (const key of ["noPromptConfirm", "endedFirst", "endedLater", "link", "noFingerprint"]) {
-    assert.equal(`${key}Detail` in TEXT, false, key);
+// Copied from `text.js` at fd2436d by script: these keys keep that text in this piece.
+const KEPT = [
+  ["noPromptConfirm", "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more."],
+  ["endedFirst", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
+  ["endedLater", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
+  ["link", "This link can't be used. It may have expired, another device may have used it, or the passkey list may have changed. Nothing was added. Start again from the console. If this device made a passkey for this page, you can remove it from the device's passkey settings."],
+  ["noFingerprint", "No fingerprint is shown, because this page has no result of its own to compute it from. Cancel this enrollment and start again from the console."],
+];
+
+test("the keys of rows that wait for a later piece or for the operator keep their whole text and have no detail", () => {
+  for (const [key, text] of KEPT) {
+    assert.equal(TEXT[key], text, key);
+    assert.equal(`${key}Detail` in TEXT, false, `${key}Detail`);
   }
 });

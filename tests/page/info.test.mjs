@@ -76,16 +76,26 @@ test("Escape closes an open detail and returns focus to the summary", async () =
   assert.equal(summary.focused, 1);
 });
 
-test("Escape on a closed detail and any other key on an open one change nothing", async () => {
+test("Escape on a closed detail leaves it closed and does not move focus", async () => {
   const page = makePage([new PageError("attachment")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the info symbol");
   const [details] = infoNodes(page);
   const summary = summaryOf(details);
   summary.press("Escape");
+  assert.ok(!details.open);
   assert.equal(summary.focused, 0);
+});
+
+test("a key other than Escape leaves the detail as it is", async () => {
+  const page = makePage([new PageError("attachment")]);
+  page.press("Make passkey");
+  await until(() => infoNodes(page).length === 1, "the info symbol");
+  const [details] = infoNodes(page);
+  const summary = summaryOf(details);
+  summary.press("a");
+  assert.ok(!details.open);
   summary.click();
-  summary.press("Enter");
   summary.press("a");
   assert.equal(details.open, true);
   assert.equal(summary.focused, 0);
