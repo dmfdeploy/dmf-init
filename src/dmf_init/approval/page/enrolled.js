@@ -85,7 +85,8 @@ export async function runEnrolled(env, session) {
   // takes the place of `env.post` for it. Every later call goes straight to `env.post`.
   const firstCall = env.waitForCredential ?? env.post;
   const first = await firstCall(ENROLL.credential, { session });
-  // A failed check of the service's values is W10: the page stopped before it sent anything.
+  // A failed check of the service's values is W10. Up to here the page has sent only the
+  // credential read, which may repeat.
   const kept = await asBinding(() => readEvidence(first));
   const shown = await fingerprint(kept.credentialId, kept.point, session);
   if (!(await env.confirm(shown))) throw new PageError("differ");
