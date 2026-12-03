@@ -61,7 +61,7 @@ test("a second message leaves the status paragraph in the page and changes only 
   page.press("Make passkey");
   await until(() => statusLine(page) === TEXT.failed, "the second message");
   assert.equal(statusNode(page), status);
-  assert.equal(status.removed, 0); // a browser tells a screen reader of a change only if the paragraph stays
+  assert.equal(status.removed, 0); // no parent took the status paragraph out
   assert.equal(status.textContent, TEXT.failed);
   assert.equal(infoNodes(page).length, 0);
 });
