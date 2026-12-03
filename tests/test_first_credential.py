@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import pytest
 from approval_service_support import ok
 from enroll_support import COPY, Enroller, shown
-from webauthn_support import CRED_ID, PK, b64url
+from webauthn_support import CRED_ID, PK, b64url, sign
 
 from dmf_init.approval import bootstrap_client
 from dmf_init.approval.bootstrap_client import BootstrapClient
@@ -51,9 +51,16 @@ def decoded(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def refused(evidence: dict, number: int, version: int = 0) -> None:
-    with pytest.raises(CopyCheckRefused, match=f"check {number} "):
+def refused(evidence: dict, number: int, version: int = 0, reason: str = "") -> None:
+    with pytest.raises(CopyCheckRefused, match=f"check {number} .*{re.escape(reason)}"):
         check_first_credential(evidence, version)
+
+
+def signed_again(bind: dict, authenticator_data: bytes, client_data_json: bytes) -> None:
+    """Put changed data into `bind` with a new signature, so the signature check still holds."""
+    bind["authenticator_data"] = b64url(authenticator_data)
+    bind["client_data_json"] = b64url(client_data_json)
+    bind["signature"] = b64url(sign(authenticator_data, client_data_json))
 
 
 def test_a_first_enrollment_through_the_client_and_the_checks(h, client, tmp_path, monkeypatch):
@@ -113,20 +120,25 @@ def test_a_digest_over_another_credential_id_is_refused(evidence):  # check 2
     refused(other, 2)
 
 
+WRONG_CHALLENGE_OR_UV = "the challenge or the user-verified flag is wrong"
+
+
 def test_another_challenge_is_refused(evidence):  # check 3
     other = copy.deepcopy(evidence)
-    data = json.loads(decoded(other["bind"]["client_data_json"]))
+    bind = other["bind"]
+    data = json.loads(decoded(bind["client_data_json"]))
     data["challenge"] = b64url(hashlib.sha256(b"another").digest())
-    other["bind"]["client_data_json"] = b64url(json.dumps(data).encode())
-    refused(other, 3)
+    signed_again(bind, decoded(bind["authenticator_data"]), json.dumps(data).encode())
+    refused(other, 3, reason=WRONG_CHALLENGE_OR_UV)
 
 
 def test_a_cleared_user_verified_flag_is_refused(evidence):  # check 3, G6
     other = copy.deepcopy(evidence)
-    data = bytearray(decoded(other["bind"]["authenticator_data"]))
+    bind = other["bind"]
+    data = bytearray(decoded(bind["authenticator_data"]))
     data[32] &= ~0x04
-    other["bind"]["authenticator_data"] = b64url(bytes(data))
-    refused(other, 3)
+    signed_again(bind, bytes(data), decoded(bind["client_data_json"]))
+    refused(other, 3, reason=WRONG_CHALLENGE_OR_UV)
 
 
 def test_a_signature_changed_by_one_byte_is_refused(evidence):  # check 3
@@ -134,7 +146,7 @@ def test_a_signature_changed_by_one_byte_is_refused(evidence):  # check 3
     signature = bytearray(decoded(other["bind"]["signature"]))
     signature[-1] ^= 1
     other["bind"]["signature"] = b64url(bytes(signature))
-    refused(other, 3)
+    refused(other, 3, reason="the signature doesn't verify")
 
 
 def test_a_version_other_than_the_one_for_confirm_is_refused(evidence):  # check 4
