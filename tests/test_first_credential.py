@@ -13,8 +13,10 @@ from urllib.parse import urlparse
 
 import pytest
 from approval_service_support import ok
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from enroll_support import COPY, Enroller, shown
-from webauthn_support import CRED_ID, PK, b64url, sign
+from webauthn_support import CRED_ID, PK, b64url, cose_key, sign
 
 from dmf_init.approval import bootstrap_client
 from dmf_init.approval.bootstrap_client import BootstrapClient
@@ -147,6 +149,19 @@ def test_a_signature_changed_by_one_byte_is_refused(evidence):  # check 3
     signature[-1] ^= 1
     other["bind"]["signature"] = b64url(bytes(signature))
     refused(other, 3, reason="the signature doesn't verify")
+
+
+def test_a_cose_key_other_than_the_public_key_is_refused(evidence):  # check 3
+    other = copy.deepcopy(evidence)
+    key = ec.derive_private_key(0x0FEDCBA987654321 * 4, ec.SECP256R1())
+    numbers = key.public_key().public_numbers()
+    other["cose_key"] = b64url(cose_key(x=numbers.x.to_bytes(32, "big"),
+                                        y=numbers.y.to_bytes(32, "big")))
+    bind = other["bind"]
+    signed = decoded(bind["authenticator_data"]) + hashlib.sha256(
+        decoded(bind["client_data_json"])).digest()
+    bind["signature"] = b64url(key.sign(signed, ec.ECDSA(hashes.SHA256())))
+    refused(other, 3, reason="the COSE key isn't the public key")
 
 
 def test_a_version_other_than_the_one_for_confirm_is_refused(evidence):  # check 4
