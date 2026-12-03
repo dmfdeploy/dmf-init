@@ -171,6 +171,48 @@ def test_a_version_other_than_the_one_for_confirm_is_refused(evidence):  # check
     refused(other, 4)
 
 
+BASE64_FIELDS = (("pk",), ("credential_id",), ("public_key",), ("cose_key",),
+                 ("bind", "authenticator_data"), ("bind", "client_data_json"),
+                 ("bind", "signature"))
+MALFORMED = [(("bind",), value) for value in (None, "x", [])]
+MALFORMED += [(("bind", "message"), value) for value in (None, "x")]
+MALFORMED += [(("bind", name), ...) for name in ("message", "authenticator_data",
+                                                  "client_data_json", "signature")]
+for path in BASE64_FIELDS:
+    MALFORMED += [(path, None), (path, 7), (path, "AAAAA"), (path, "\u00e9AAA")]
+MALFORMED += [(("credential_id",), b64url(CRED_ID) + "!!")]
+
+
+def with_value(evidence: dict, path: tuple, value) -> dict:
+    """Return a copy of `evidence` with the value at `path` replaced, or removed if `...`."""
+    other = copy.deepcopy(evidence)
+    node = other
+    for key in path[:-1]:
+        node = node[key]
+    if value is ...:
+        del node[path[-1]]
+    else:
+        node[path[-1]] = value
+    return other
+
+
+@pytest.mark.parametrize("path, value", MALFORMED, ids=lambda case: repr(case))
+def test_unreadable_evidence_is_one_fixed_refusal_and_returns_nothing(evidence, path, value):
+    result = []
+    with pytest.raises(CopyCheckRefused) as error:
+        result.append(check_first_credential(with_value(evidence, path, value), 0))
+    assert result == []  # the call raised, so nothing came back
+    assert str(error.value) == "the first credential's evidence can't be read"
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__ is True
+
+
+def test_a_list_for_the_registry_version_is_refused_at_check_4(evidence):
+    other = copy.deepcopy(evidence)
+    other["registry_version"] = [0]
+    refused(other, 4, reason="the registry version isn't the one that confirm will send")
+
+
 def test_the_link_is_the_page_name_the_session_and_first(h):
     record = h.bootstrap()
     link = first_link(PAGE_NAME, record["session"])
