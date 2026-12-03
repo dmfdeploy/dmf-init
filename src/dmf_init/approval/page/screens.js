@@ -4,7 +4,7 @@
 
 import { createApi } from "./api.js";
 import { waitForDetails } from "./details.js";
-import { isPromptFailure, messageFor } from "./errortext.js";
+import { RegisterRefused, isPromptFailure, messageFor } from "./errortext.js";
 import { element, messageNodes, statusSlot } from "./info.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
@@ -60,6 +60,7 @@ export class Screens {
 
   draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }
 
+  /** Run `task` and show its failure. Returns the error that it caught, and nothing after a success. */
   async run(task, first = false, confirm = false) {
     try {
       await task();
@@ -67,7 +68,9 @@ export class Screens {
       this.show(messageFor(error, this.win.location.hostname, first, confirm));
       // W17's screen has no button: the person starts again from the console.
       if (error instanceof PageError && error.key === "secondPasskey") this.draw(this.status);
+      return error;
     }
+    return undefined;
   }
 
   /** Open the screen that a link's name gives. A link with no readable name opens S. */
@@ -87,21 +90,23 @@ export class Screens {
       this.button(TEXT.startRemove, () => this.removal.open()));
   }
 
-  codeScreen() {
+  /** P1. A `name` that the person typed on N1 goes back to N1 after "Continue". */
+  codeScreen(name) {
     const field = this.el("input", "", { id: "code", autocomplete: "off", maxlength: "8" });
     const next = this.button(TEXT.codeButton, () => {
       const code = field.value.trim().toUpperCase();
       if (code === "") return; // no code: nothing is sent and P1 stays
       this.code = code;
       field.value = "";
-      this.makeScreen(true);
+      this.makeScreen(true, name);
     });
     this.draw(this.el("label", TEXT.codeLabel, { for: "code" }), field, next);
   }
 
-  makeScreen(first) {
+  makeScreen(first, name) {
     const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
-    label.value = proposeLabel(this.win.navigator.userAgent, new this.win.Date());
+    label.value = name ?? proposeLabel(this.win.navigator.userAgent, new this.win.Date());
+    let again = null; // "Type the code again", shown after a refused register step at a first enrollment
     this.show();
     const make = this.button(TEXT.makeButton, () => {
       if (this.making) return; // a click while a flow runs starts nothing
@@ -112,6 +117,7 @@ export class Screens {
         return;
       }
       this.making = true;
+      again?.remove();
       this.run(async () => {
         try {
           this.show(say("making"));
@@ -126,7 +132,11 @@ export class Screens {
           this.making = false; // a failed flow leaves the button working
           throw error;
         }
-      }, first);
+      }, first).then((error) => {
+        if (!first || !(error instanceof RegisterRefused)) return;
+        again = this.button(TEXT.typeCodeAgain, () => { this.code = ""; this.codeScreen(label.value); });
+        this.root.append(again);
+      });
     });
     this.draw(this.el("p", makeLine(this.win.location.hostname)),
       this.el("label", TEXT.nameLabel, { for: "label" }), label,
