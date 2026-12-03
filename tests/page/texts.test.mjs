@@ -109,7 +109,7 @@ test("the second-passkey warning holds the icon, the word, its two sentences, an
   assert.deepEqual(removalWarning(), { icon: "⚠", word: "Recommended", text: KEEP_TWO });
 });
 
-test("the removal's question names the label and the date and says the device can no longer approve, and its detail says a device that approved something has seen the recovery keys", () => {
+test("Removal question text, case 1", () => {
   assert.deepEqual(say("removeLine", { label: "Anna's iPad", date: "12 Nov 2026" }), {
     line: "Remove Anna's iPad, added 12 Nov 2026? It can no longer approve anything. Removing it doesn't change the "
       + "recovery keys, and the next prompt asks for your fingerprint, face, or PIN.",
