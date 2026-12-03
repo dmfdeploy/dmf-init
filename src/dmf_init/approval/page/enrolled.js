@@ -10,8 +10,9 @@
 // with this passkey's own copy and a one-time secret. The page opens that copy with this
 // assertion's PRF output, seals the same keys to the new passkey's key, and sends the second
 // request with the new copy and the secret. The secret, the opened keys and the second request's
-// body live in memory only. The page wipes the opened keys as soon as it has sealed the new copy,
-// and keeps the body only until the result is known. A lost answer or "not finished" keeps the body
+// body live in memory only. The page wipes the opened keys as soon as it has sealed the new copy.
+// It keeps the body until `done`, a refused second send, the session's 10 minutes or a newer link,
+// whichever comes first. A lost answer or "not finished" keeps the body
 // and waits for a tap (`env.tryAgain`): the tap asks the result call first, and sends the same body
 // again only after "not yet". A refused second request spends the secret, so the page drops the
 // body and asks the result call once more before it ends the enrollment.
@@ -74,7 +75,10 @@ async function sendKept(env, held, check) {
 async function tap(env, held, check) {
   const answer = await asked(check);
   if (answer === "done") return null;
-  if (answer === "not-yet" && held.body) return sendKept(env, held, check);
+  if (answer === "not-yet" && held.body) {
+    // The page's clock may have passed the 10 minutes during the check: the body is dropped, not sent.
+    return env.timeUp?.() ? new PageError("otherEnded") : sendKept(env, held, check);
+  }
   if (answer instanceof NoAnswer) return answer;
   if (answer instanceof Refused && held.body) return new PageError("refused");
   return new PageError("abandoned");
@@ -138,7 +142,7 @@ async function approvingAssertion(env, begun) {
  * fingerprint and resolves true when the administrator says it matches, `approve`, which resolves
  * when the administrator taps "Approve" (its argument is the error of a failed prompt to show), and optionally `group`
  * (`"new"` or an existing group the service listed), `waitForCredential`, which makes the first
- * `credential` call, and optionally `tryAgain`, which resolves at a tap on "Try again" (its argument
+ * `credential` call, and optionally `timeUp`, which says whether the page's clock has passed the 10 minutes, and `tryAgain`, which resolves at a tap on "Try again" (its argument
  * is the failure to show) and rejects when the wait ends. Returns `{ groups }`.
  */
 export async function runEnrolled(env, session) {
