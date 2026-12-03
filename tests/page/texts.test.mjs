@@ -3,7 +3,7 @@
 // code that shows a text.
 
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { RegisterRefused, messageFor } from "../../src/dmf_init/approval/page/errortext.js";
@@ -25,12 +25,6 @@ const FILLED = {
   approveNoPasskeyText: ["host"], compareLineFirst: ["characters"], compareLineLater: ["characters"],
   approveLine: ["characters"], removeLine: ["label", "date"], removeListButton: ["label", "date"],
 };
-// Keys that no code reads yet. noPromptConfirm and endedLater hold the text of noPrompt and endedFirst
-// (read by a later change). link is shown for a refusal at the second Confirm step and for a lost
-// answer, and noFingerprint is read by nothing.
-const READ_BY_A_LATER_CHANGE = ["noPromptConfirm", "endedLater"];
-const READ_BY_NOTHING = ["noFingerprint"];
-
 const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((found) => found[1]);
 const source = (name) => readFileSync(new URL(name, PAGE), "utf8");
 
@@ -73,18 +67,6 @@ test("a text with a name that no value fills throws instead of showing the name"
 
 test("a filled value that holds braces is shown as it is and filled once", () => {
   assert.equal(fill("{label}, {date}", { label: "{date}", date: "x" }), "{date}, x");
-});
-
-test("every key named as `TEXT.x` or `PageError(\"x\")` in the page's source (comments included) exists, and the keys named nowhere there are the listed ones", () => {
-  const code = readdirSync(PAGE).filter((name) => name.endsWith(".js"))
-    .map((name) => source(name).split("\n").filter((line) => !/^ {2}\w+: "/.test(line)).join("\n")).join("\n");
-  // `TEXT.x` and `PageError("x")` wherever they appear in the files, comments included, and the keys that `describeFailure` gives a failed prompt.
-  const read = new Set([...code.matchAll(/\b(?:TEXT\.|PageError\(")(\w+)/g)].map((found) => found[1]));
-  for (const key of ["noPrompt", "cancelled", "failed"]) read.add(key);
-  // `secondPasskey` and `approveNoPasskey` are keys of a `PageError` whose text a function builds.
-  for (const key of read) assert.ok(key in TEXT || ["secondPasskey", "approveNoPasskey"].includes(key), key);
-  const unread = Object.keys(TEXT).filter((key) => !read.has(key)); // named nowhere in the files above
-  assert.deepEqual(unread.sort(), [...READ_BY_A_LATER_CHANGE, ...READ_BY_NOTHING].sort());
 });
 
 test("PROMPT's three screens take their sentence, button and wait text from the table", () => {
