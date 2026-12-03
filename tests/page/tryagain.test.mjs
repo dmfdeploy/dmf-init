@@ -14,7 +14,7 @@ import { SESSION_MS } from "../../src/dmf_init/approval/page/result.js";
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
-import { detailsOf, screenText, statusLine } from "./support/message.mjs";
+import { detailsOf, screenText, statusLine, statusNode, textWithoutInfo } from "./support/message.mjs";
 import { newDeviceService, serveFetch } from "./support/service.mjs";
 import { approveA2 } from "./support/stages.mjs";
 import { until } from "./support/wait.mjs";
@@ -100,6 +100,24 @@ test("a lost answer of the second request shows the lost-answer text, its detail
   assert.deepEqual(detailsOf(run.page), [TEXT.noAnswerDetail]);
   assert.deepEqual(buttons(run.page), [TRY]);
   assert.equal(run.checks.length, 0);
+});
+
+test("Try again follows A2's sentence and the status node, after a lost answer of the second request", async () => {
+  const run = await approving({ second: ["lost"] });
+  await lostScreen(run);
+  const { children } = run.page.app;
+  assert.deepEqual(children.map(textWithoutInfo).filter(Boolean), [TEXT.a2Sentence, TEXT.noAnswer, TRY]);
+  assert.equal(children[1].children[0], statusNode(run.page)); // the status node holds the short line first
+  assert.equal(children[2], run.page.buttons()[0]);
+});
+
+test("Try again follows A2's sentence and the status node, after the answer \"not finished\"", async () => {
+  const run = await approving({ second: ["unknown"] });
+  await until(() => status(run.page) === TEXT.removePending && buttons(run.page).includes(TRY), "removePending's text with Try again");
+  const { children } = run.page.app;
+  assert.deepEqual(children.map(textWithoutInfo).filter(Boolean), [TEXT.a2Sentence, TEXT.removePending, TRY]);
+  assert.equal(children[1].children[0], statusNode(run.page)); // the status node holds the short line first
+  assert.equal(children[2], run.page.buttons()[0]);
 });
 
 test("a tap with \"not yet\" sends a second request whose body equals the first, and \"done\" shows the added text", async () => {
