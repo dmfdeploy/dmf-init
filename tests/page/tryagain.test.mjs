@@ -1,0 +1,224 @@
+// "Try again" at A2: the approving page's second request of `enroll-approve`, and what a lost answer,
+// "not finished" and a refusal lead to. The real approving flow runs on a stand-in page. A scripted
+// service answers `finish` and the result call, and records each request body.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import { runEnrolled } from "../../src/dmf_init/approval/page/enrolled.js";
+import { concat, fromHex, sha256, toB64url, utf8 } from "../../src/dmf_init/approval/page/bytes.js";
+import { deriveKeyPair, prfSalt, sealCopy } from "../../src/dmf_init/approval/page/hpke.js";
+import { mount } from "../../src/dmf_init/approval/page/main.js";
+import { SESSION_MS } from "../../src/dmf_init/approval/page/result.js";
+import { TEXT } from "../../src/dmf_init/approval/page/text.js";
+import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
+import { fakePage } from "./support/dom.mjs";
+import { detailsOf, screenText, statusLine } from "./support/message.mjs";
+import { newDeviceService, serveFetch } from "./support/service.mjs";
+import { approveA2 } from "./support/stages.mjs";
+import { until } from "./support/wait.mjs";
+
+const fixture = JSON.parse(readFileSync(process.env.DMF_SERVICE_FIXTURE));
+const SESSION = "AAECAwQFBgcICQoLDA0ODw";
+const NEWER = "EBESExQVFhcYGRobHB0eHw";
+const APPROVER = Uint8Array.from({ length: 16 }, (_, i) => 0x80 + i);
+const SECRET = toB64url(Uint8Array.from({ length: 32 }, (_, i) => 200 - i));
+const KEYS = utf8("recovery keys of the facility, held as one plaintext");
+const TRY = "Try again";
+
+const buttons = (page) => page.buttons().map((b) => b.textContent);
+const status = (page) => statusLine(page);
+
+/**
+ * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
+ * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
+ * answers in order, and the last one repeats.
+ */
+async function approving({ second = ["done"], result = ["not-yet"] } = {}) {
+  const page = fakePage(`#${SESSION}.approve`);
+  const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
+  const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
+  const begun = {
+    message: fixture.messages["enroll-approve"].fields,
+    challenge: toB64url(fromHex(fixture.messages["enroll-approve"].challenge)),
+    options: [toB64url(APPROVER)], groups: [],
+  };
+  const stand = newDeviceService({ credential: () => fixture.evidence.ok, approve: begun });
+  const seconds = []; // the body of each second request
+  const checks = []; // each result call
+  const pick = (list, n) => list[Math.min(n, list.length - 1)];
+  const answer = (word) => {
+    if (word === "lost") throw new TypeError("offline");
+    if (word === "refuse") return { status: 404, json: async () => ({}) };
+    return null;
+  };
+  const inner = serveFetch(stand);
+  page.win.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/finish") && body.step === "enroll-approve") {
+      if (!("copy" in body)) return { status: 200, json: async () => ({ result: "released", copy, secret: SECRET }) };
+      seconds.push(init.body);
+      const word = pick(second, seconds.length - 1);
+      return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
+    }
+    if (url.endsWith("/result")) {
+      checks.push(body);
+      const word = pick(result, checks.length - 1);
+      return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
+    }
+    return inner(url, init);
+  };
+  page.win.navigator.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id,
+    credentialId: APPROVER, key: await makeKey(), assertionPrf: true });
+  const ended = []; // the settled outcome of each `runEnrolled`
+  const flows = { runEnrolled: (env, session) => {
+    const run = runEnrolled(env, session);
+    run.then(() => ended.push("done"), () => ended.push("ended"));
+    return run;
+  } };
+  mount(page.doc, page.win, flows);
+  await until(() => buttons(page).includes("They match"), "the comparison");
+  page.press("They match");
+  await approveA2(page);
+  return { page, seconds, checks, ended };
+}
+
+const lostScreen = (run) => until(() => status(run.page) === TEXT.noAnswer && buttons(run.page).includes(TRY), "the lost-answer text with Try again");
+const tap = (run) => run.page.press(TRY);
+
+test("a lost answer of the second request shows the lost-answer text, its detail and Try again", async () => {
+  const run = await approving({ second: ["lost"] });
+  await lostScreen(run);
+  assert.deepEqual(detailsOf(run.page), [TEXT.noAnswerDetail]);
+  assert.deepEqual(buttons(run.page), [TRY]);
+  assert.equal(run.checks.length, 0);
+});
+
+test("a tap with \"not yet\" sends a second request whose body equals the first, and \"done\" shows the added text", async () => {
+  const run = await approving({ second: ["lost", "done"], result: ["not-yet"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.seconds.length, 2);
+  assert.equal(run.seconds[1], run.seconds[0]);
+  assert.equal(run.checks.length, 1);
+  assert.deepEqual(buttons(run.page), []);
+});
+
+test("a tap with \"done\" shows the added text and sends no second request", async () => {
+  const run = await approving({ second: ["lost"], result: ["done"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.seconds.length, 1);
+  assert.deepEqual(run.checks, [{ session: SESSION, credential: run.checks[0].credential }]);
+});
+
+test("a refused second send asks once more: \"not yet\" shows abandoned's text with no button", async () => {
+  const run = await approving({ second: ["lost", "refuse"], result: ["not-yet", "not-yet"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.abandoned, "abandoned's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.abandonedDetail]);
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.seconds.length, 2);
+  assert.equal(run.checks.length, 2);
+  await run.page.clock.advance(SESSION_MS * 2);
+  assert.equal(run.checks.length, 2); // no timer asks again
+});
+
+test("a refused second send asks once more: \"done\" shows the added text", async () => {
+  const run = await approving({ second: ["lost", "refuse"], result: ["not-yet", "done"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.checks.length, 2);
+});
+
+test("a refused second send, then a lost check, shows the lost-answer text with Try again, and the next tap only checks", async () => {
+  const run = await approving({ second: ["lost", "refuse"], result: ["not-yet", "lost", "not-yet"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => run.checks.length === 2 && buttons(run.page).includes(TRY), "Try again after the lost check");
+  assert.equal(status(run.page), TEXT.noAnswer);
+  tap(run);
+  await until(() => status(run.page) === TEXT.abandoned, "abandoned's text");
+  assert.equal(run.seconds.length, 2); // the body was dropped: nothing is sent again
+  assert.equal(run.checks.length, 3);
+});
+
+test("a check with no answer keeps Try again, and the next tap checks again", async () => {
+  const run = await approving({ second: ["lost"], result: ["lost", "done"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => run.checks.length === 1 && buttons(run.page).includes(TRY), "Try again after the lost check");
+  assert.equal(status(run.page), TEXT.noAnswer);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.seconds.length, 1);
+});
+
+test("a refused check shows refused's text and no button, and sends nothing more", async () => {
+  const run = await approving({ second: ["lost"], result: ["refuse"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.refused, "refused's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.refusedDetail]);
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.seconds.length, 1);
+  assert.equal(run.checks.length, 1);
+});
+
+test("the answer \"not finished\" shows removePending's text and Try again, and the tap keeps the body", async () => {
+  const run = await approving({ second: ["unknown", "done"], result: ["not-yet"] });
+  await until(() => status(run.page) === TEXT.removePending, "removePending's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.removePendingDetail]);
+  assert.deepEqual(buttons(run.page), [TRY]);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.seconds[1], run.seconds[0]);
+});
+
+test("a tap shows the wait text while its calls run", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const run = await approving({ second: ["lost"], result: ["done"] });
+  const real = run.page.win.fetch;
+  run.page.win.fetch = async (url, init) => { if (url.endsWith("/result")) await gate; return real(url, init); };
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.a2Wait, "the wait text");
+  assert.deepEqual(buttons(run.page), []);
+  release();
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+});
+
+test("the 10 minutes by the page's clock show otherEnded's text with no button, and the old button sends nothing", async () => {
+  const run = await approving({ second: ["lost"] });
+  await lostScreen(run);
+  const old = run.page.buttons()[0];
+  await run.page.clock.advance(SESSION_MS);
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.otherEndedDetail]);
+  assert.deepEqual(buttons(run.page), []);
+  await until(() => run.ended.length === 1, "the flow to end, which drops its body");
+  assert.equal(run.page.clock.waiting, 0);
+  old.click();
+  assert.equal(run.seconds.length, 1);
+  assert.equal(run.checks.length, 0);
+});
+
+test("a newer link ends the flow and sends nothing, and the old button does nothing", async () => {
+  const run = await approving({ second: ["lost"] });
+  await lostScreen(run);
+  const old = run.page.buttons()[0];
+  run.page.follow(`#${NEWER}`);
+  await until(() => run.ended.length === 1, "the flow to end, which drops its body");
+  assert.equal(run.page.clock.waiting, 0);
+  old.click();
+  await run.page.clock.advance(SESSION_MS * 2);
+  assert.equal(run.seconds.length, 1);
+  assert.equal(run.checks.length, 0);
+  assert.ok(screenText(run.page).startsWith("What do you want to do?"));
+});
