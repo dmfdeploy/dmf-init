@@ -133,7 +133,7 @@ export class Screens {
           throw error;
         }
       }, first).then((error) => {
-        if (!first || !(error instanceof RegisterRefused)) return;
+        if (!this.isCurrent() || !first || !(error instanceof RegisterRefused)) return;
         again = this.button(TEXT.typeCodeAgain, () => { this.code = ""; this.codeScreen(label.value); });
         this.root.append(again);
       });

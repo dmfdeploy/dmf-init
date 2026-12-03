@@ -9,6 +9,7 @@ import test from "node:test";
 
 import { runEnrolled as realRunEnrolled } from "../../src/dmf_init/approval/page/enrolled.js";
 import { runNewDevice as realNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
+import { RegisterRefused } from "../../src/dmf_init/approval/page/errortext.js";
 import { mount, readLink } from "../../src/dmf_init/approval/page/main.js";
 import { RESULT_ASK, SESSION_MS, WAIT_HINT_MS } from "../../src/dmf_init/approval/page/result.js";
 import { Screens } from "../../src/dmf_init/approval/page/screens.js";
@@ -1497,4 +1498,18 @@ test("Type the code again, case 6: a second wrong code shows W3 and the button a
   page.press("Continue");
   page.press(MAKE);
   await until(() => statusOf(page) === W3_FIRST && hasAgain(page), "W3 and the button");
+});
+
+test("Type the code again, case 7: a first enrollment refused after a newer link replaced the session draws no button", async () => {
+  const page = fakePage(`#${FIRST}.first`);
+  let current = true;
+  const flows = { runNewDevice: async () => { current = false; throw new RegisterRefused("refused"); }, runEnrolled: realRunEnrolled };
+  const screens = new Screens(page.doc, page.win, { session: FIRST, name: "first" }, flows, () => current);
+  screens.open();
+  fields(page)[0].value = "wrong234";
+  page.press("Continue");
+  page.press(MAKE);
+  await until(() => !screens.making, "the refused flow to end");
+  await new Promise((resolve) => setTimeout(resolve, 20)); // the button would be drawn right after the flow ends
+  assert.equal(hasAgain(page), false);
 });
