@@ -8,7 +8,7 @@ import { RegisterRefused, isPromptFailure, messageFor } from "./errortext.js";
 import { element, messageNodes, statusSlot } from "./info.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
-import { watchResult } from "./result.js";
+import { SESSION_MS, watchResult } from "./result.js";
 import { PROMPT, TEXT, approveLine, compareLine, makeLine, nameLine, say } from "./text.js";
 import { secondPasskeyWarning, warningBox } from "./warning.js";
 import { PageError } from "./webauthn.js";
@@ -198,12 +198,15 @@ export class Screens {
       this.env.confirm = (text) => this.confirmation(text);
       this.env.approve = (failure) => this.approval(failure);
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
+      this.env.tryAgain = (failure) => this.tryAgain(failure);
       let groups;
       try {
         ({ groups } = await this.flows.runEnrolled(this.env, this.session));
       } catch (error) {
         if (this.approving) this.draw(this.approving, this.status); // A2 keeps its sentence, not its button
         throw error;
+      } finally {
+        this.endA2Wait();
       }
       this.show(say("enrolled"));
       const found = secondPasskeyWarning(groups);
@@ -221,6 +224,45 @@ export class Screens {
       this.show(failure ? messageFor(failure, this.win.location.hostname) : undefined);
       this.draw(this.approving, tap, this.status);
     });
+  }
+
+  /**
+   * A2 after a lost answer or "not finished": the text of `failure` and "Try again". Resolves at the tap,
+   * which shows the wait text. The page's own clock rejects it at the 10 minutes, and a newer link at once.
+   */
+  tryAgain(failure) {
+    return new Promise((resolve, reject) => {
+      if (!this.isCurrent()) throw this.replaced();
+      const { win } = this;
+      this.a2Timer ??= win.setTimeout(() => {
+        this.a2Ended = true;
+        this.a2Reject?.(new PageError("otherEnded"));
+      }, Math.max(SESSION_MS - (win.performance.now() - this.startedAt), 0));
+      if (this.a2Ended) throw new PageError("otherEnded");
+      this.a2Reject = reject;
+      const tap = this.button(TEXT.tryAgainButton, () => {
+        this.a2Reject = null;
+        this.show(say("a2Wait"));
+        this.draw(this.approving, this.status);
+        resolve();
+      });
+      this.show(messageFor(failure, win.location.hostname));
+      this.draw(this.approving, tap, this.status);
+    });
+  }
+
+  /** The result is known or the link was replaced: stop A2's clock. */
+  endA2Wait() {
+    this.win.clearTimeout(this.a2Timer);
+    this.a2Timer = this.a2Reject = null;
+    this.a2Ended = false;
+  }
+
+  /** A newer link replaces this session: drop every kept answer and timer. A waiting tap ends the flow, which drops the body. */
+  drop() {
+    this.removal.drop();
+    this.a2Reject?.(this.replaced());
+    this.endA2Wait();
   }
 
   confirmation(text) {

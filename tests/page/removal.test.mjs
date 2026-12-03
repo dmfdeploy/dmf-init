@@ -661,6 +661,25 @@ test("a 200 choice answer whose body isn't JSON shows W12 and no Remove", async 
   assert.equal(run.credentials.calls.get.length, 0);
 });
 
+const offline = () => { throw new TypeError("offline"); }; // no answer arrives
+
+test("a lost answer at the list shows removeNoAnswer's text, with no detail and no button", async () => {
+  const run = await setup({}, { wrap: answering(isListing, offline) });
+  await until(() => screenText(run.page) === TEXT.removeNoAnswer, "removeNoAnswer's text");
+  assert.deepEqual(texts(run.page), []);
+  assert.deepEqual(infoNodes(run.page), []);
+  assert.equal(run.page.clock.waiting, 0);
+});
+
+test("a lost answer at the choice shows removeNoAnswer's text, with no detail and no button", async () => {
+  const run = await onList({}, { wrap: answering(isChoice, offline) });
+  run.page.press(ANNA);
+  await until(() => screenText(run.page) === TEXT.removeNoAnswer, "removeNoAnswer's text");
+  assert.deepEqual(texts(run.page), []);
+  assert.deepEqual(infoNodes(run.page), []);
+  assert.equal(run.credentials.calls.get.length, 0);
+});
+
 test("an error that isn't a refusal, thrown from the listing call of a current flow, shows W12", async () => {
   const unreadable = () => ({ get status() { throw new TypeError("no status"); } });
   const run = await setup({}, { wrap: answering(isListing, unreadable) });

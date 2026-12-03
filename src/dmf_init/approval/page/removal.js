@@ -193,7 +193,9 @@ export class Removal {
     if (this.phase !== phase) return;
     // W12. Before `finish`, nothing is committed, so in `loading` and `choosing` every error from a
     // current flow ends here, a refusal or not (a body that isn't JSON, for one).
-    if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(say("removeRefused")); return; }
+    const early = phase === "loading" || phase === "choosing";
+    if (early && error instanceof NoAnswer) { this.stop(say("removeNoAnswer")); return; } // a lost connection: no change was sent
+    if (error instanceof Refused || early) { this.stop(say("removeRefused")); return; }
     this.busy = false;
     // R2 stays, and "Remove" works again. W18 is never shown here: `remove` shows it for its check alone.
     const key = error instanceof PageError ? error.key : null;

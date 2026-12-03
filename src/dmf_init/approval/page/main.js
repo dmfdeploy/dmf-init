@@ -52,7 +52,7 @@ export function mount(doc, win, flows) {
     const link = readLink(win.location.hash);
     win.history.replaceState(null, "", win.location.pathname);
     const mine = ++generation;
-    shown?.removal.drop();
+    shown?.drop();
     shown = link ? start(doc, win, link, flows, () => mine === generation) : null;
     if (!link) {
       const slot = statusSlot(doc);

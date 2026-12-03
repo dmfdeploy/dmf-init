@@ -29,9 +29,13 @@ async function approverCopy() {
   return toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
 }
 
-/** `second(body)` answers the second request. `released` changes the first request's answer. */
+/**
+ * `second(body)` answers the second request. `released` changes the first request's answer. `result(body)`
+ * answers the result call, and `tryAgain(failure)` stands in for the tap on "Try again" (none: no button).
+ */
 async function setup({ evidence = fixture.evidence.ok, again, confirm = true, prf = true, failWith,
-  second = () => ({ result: "done" }), released = (answer) => answer } = {}) {
+  second = () => ({ result: "done" }), released = (answer) => answer, result = () => ({ result: "not-yet" }),
+  tryAgain } = {}) {
   const posts = [];
   const bodies = [];
   let reads = 0;
@@ -40,6 +44,7 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
     posts.push(path.split("/").pop() + (body.step ? `:${body.step}` : ""));
     bodies.push({ path, body: structuredClone(body) });
     if (path.endsWith("/credential")) return structuredClone(reads++ ? again ?? evidence : evidence);
+    if (path.endsWith("/result")) return result(body);
     if (path.endsWith("/finish")) {
       return "copy" in body ? second(body) : released({ result: "released", copy, secret: SECRET });
     }
@@ -53,7 +58,8 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
   const taps = []; // each call of `approve`: the failure it was given, or null at the first tap
   const env = { post, credentials, now: () => 0, rpId: fixture.rp_id, origin: fixture.origin,
     confirm: async (text) => { shown.push(text); return confirm; },
-    approve: async (failure = null) => { taps.push({ failure, posts: posts.length }); } };
+    approve: async (failure = null) => { taps.push({ failure, posts: posts.length }); },
+    ...(tryAgain ? { tryAgain } : {}) };
   return { env, posts, bodies, shown, credentials, taps, run: () => runEnrolled(env, SESSION) };
 }
 
@@ -114,11 +120,12 @@ test("the group, when given, goes in the second request only", async () => {
   assert.equal(finishes[1].group, "new");
 });
 
-test("a refused second request abandons the enrollment with a plain message and sends nothing more", async () => {
+test("a refused second request abandons the enrollment with a plain message after one result call, and sends no third finish", async () => {
   const { run, posts } = await setup({ second: () => { throw new Refused("refused"); } });
   await assert.rejects(run(), (error) => error instanceof PageError && error.key === "abandoned"
     && messageFor(error).line === W12);
   assert.equal(posts.filter((post) => post === "finish:enroll-approve").length, 2);
+  assert.equal(posts.filter((post) => post === "result").length, 1);
 });
 
 test("an answer that holds no secret leads to a refused second request and an abandoned enrollment", async () => {
@@ -137,7 +144,7 @@ test("a copy that doesn't open ends the flow before any second request", async (
   assert.equal(posts.filter((post) => post === "finish:enroll-approve").length, 1);
 });
 
-test("the secret and the keys reach no URL, log or storage, on success and on refusal", async () => {
+test("the secret and the keys reach no URL, log or storage, on success, on refusal and on a retry", async () => {
   const written = [];
   const spy = { setItem: (...args) => written.push(args), getItem: () => null, removeItem() {}, clear() {} };
   const saved = { local: globalThis.localStorage, session: globalThis.sessionStorage, cookie: globalThis.document };
@@ -150,8 +157,11 @@ test("the secret and the keys reach no URL, log or storage, on success and on re
   Object.defineProperty(globalThis, "localStorage", { value: spy, configurable: true });
   Object.defineProperty(globalThis, "sessionStorage", { value: spy, configurable: true });
   try {
-    for (const second of [undefined, () => { throw new Refused("refused"); }]) {
-      const attempt = await setup(second ? { second } : {});
+    let lost = 0; // a lost answer of the second request, then a tap, a check and the same body again
+    const retry = () => { if (lost++ === 0) throw new NoAnswer("no answer"); return { result: "done" }; };
+    for (const options of [{}, { second: () => { throw new Refused("refused"); } },
+      { second: retry, tryAgain: async () => {} }]) {
+      const attempt = await setup(options);
       await attempt.run().catch(() => {});
       for (const entry of attempt.bodies) {
         assert.ok(!entry.path.includes(SECRET), "the secret is in a URL");
@@ -165,6 +175,24 @@ test("the secret and the keys reach no URL, log or storage, on success and on re
   }
   assert.deepEqual(written, []);
   assert.ok(!logged.join("\n").includes(SECRET));
+});
+
+test("the opened keys are all zero once the new copy is sealed, before the second request is sent", async () => {
+  const subtle = globalThis.crypto.subtle;
+  const real = subtle.encrypt.bind(subtle);
+  const plaintexts = []; // the arrays handed to the AES-GCM seal that hold the keys' length
+  let atSecond = null;
+  const attempt = await setup({ second: () => {
+    atSecond = plaintexts.map((bytes) => bytes.every((byte) => byte === 0));
+    return { result: "done" };
+  } });
+  subtle.encrypt = (params, key, data) => { if (data.length === KEYS.length) plaintexts.push(data); return real(params, key, data); };
+  try {
+    await attempt.run();
+  } finally {
+    delete subtle.encrypt;
+  }
+  assert.deepEqual(atSecond, [true]);
 });
 
 test("nothing but the read happens until the administrator confirms the fingerprint (decision 109)", async () => {

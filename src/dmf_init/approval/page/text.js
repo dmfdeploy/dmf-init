@@ -70,6 +70,7 @@ export const TEXT = {
   noPasskeyTextDetail: "Using a device that has one keeps you from enrolling again by mistake.",
   removeRefused: "The service refused this step. Don't start a new session until you know the result.",
   removeRefusedDetail: "A passkey can't remove itself, so if you chose this device's own passkey, use another device. If this repeats, ask the person who runs the installation.",
+  removeNoAnswer: "The service didn't answer. Check your connection and open the link again.",
   otherEnded: "The 10 minutes for this session have passed. Don't start a new session until you know the result.",
   otherEndedDetail: "A change that another screen or device sent may be complete or may still finish. If another screen says the change hasn't finished, follow its text.",
   attachment: "Use a passkey that's on this device.",
