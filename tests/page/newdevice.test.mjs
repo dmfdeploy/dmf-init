@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { messageFor } from "../../src/dmf_init/approval/page/main.js";
-import { Refused } from "../../src/dmf_init/approval/page/api.js";
+import { NoAnswer, Refused } from "../../src/dmf_init/approval/page/api.js";
 import { fromB64url, toB64url, toHex, utf8, concat, sha256 } from "../../src/dmf_init/approval/page/bytes.js";
 import { deriveSecret, prfSalt } from "../../src/dmf_init/approval/page/hpke.js";
 import { runNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
@@ -24,6 +24,18 @@ const G9_KEY = {
   y: toB64url(hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")),
 };
 const CODE = "ABCD2345";
+// The plan's W3 (first and later enrollment) and W10, word for word.
+const W3_FIRST = "This didn't work, and the page can't tell why. Someone else may have used this code first, or the "
+  + "session may have ended. If the installer doesn't show your 16 characters, this page can't tell whether the "
+  + "change may still finish. Follow the installer's text, and don't start a new session for the same change while "
+  + "its outcome may be unknown.";
+const W3_LATER = "This didn't work, and the page can't tell why. Someone else may have started this session first, or "
+  + "the session may have ended. If the approving device doesn't show your 16 characters, this page can't tell "
+  + "whether the change may still finish. Follow its text, and don't start a new session for the same change while "
+  + "its outcome may be unknown.";
+const W10 = "The details from the service don't match what the new device made, so this device stopped here. Cancel "
+  + "here. This page can't tell whether another screen or device already sent the change, so don't start a new "
+  + "session for the same change while its outcome may be unknown.";
 
 async function setup(options = {}, service = {}) {
   const key = await makeKey(G9_KEY);
@@ -113,20 +125,36 @@ test("a fast NotAllowedError shows W8's words, never a bare error name", async (
   for (const text of Object.values(TEXT)) assert.ok(!/NotAllowedError|SecurityError/.test(text));
 });
 
-test("a refusal at finish register (a second device) shows the link message and no fingerprint (cases 30, 31)", async () => {
-  const { run, posts } = await setup({}, { refuse: (key) => key === "/v1/enroll/finish:register" });
-  await assert.rejects(run(), (error) => error instanceof Refused && messageFor(error) === TEXT.link);
-  assert.deepEqual(kinds(posts), ["begin:register", "finish:register"]);
-});
-
-test("a session that ends between register and bind, or during bind, shows the link message (rows 7, 9)", async () => {
-  for (const key of ["/v1/enroll/begin:bind", "/v1/enroll/finish:bind"]) {
-    const { run } = await setup({}, { refuse: (called) => called === key });
-    await assert.rejects(run(), (error) => messageFor(error) === TEXT.link);
+test("a refusal of either register request shows W3, for a first and for a later enrollment (cases 30, 31)", async () => {
+  for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register"]) {
+    const { run, posts } = await setup({}, { refuse: (called) => called === key });
+    await assert.rejects(run(), (error) => error instanceof Refused && !(error instanceof NoAnswer)
+      && messageFor(error, RP_ID, true) === W3_FIRST && messageFor(error, RP_ID, false) === W3_LATER, key);
+    assert.ok(kinds(posts).length <= 2, key); // no bind
   }
 });
 
-test("the device check refuses a substituted recipient or challenge before any bind assertion (G3)", async () => {
+test("a network failure at a register request keeps the link text", async () => {
+  for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register", "/v1/enroll/begin:bind"]) {
+    const { env, run } = await setup();
+    const real = env.post;
+    env.post = async (path, body) => {
+      if (`${path}:${body.step}` === key) throw new NoAnswer("no answer");
+      return real(path, body);
+    };
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, RP_ID, true) === TEXT.link, key);
+  }
+});
+
+test("pin: a refusal at the bind step still shows the link text (rows 7, 9)", async () => {
+  for (const key of ["/v1/enroll/begin:bind", "/v1/enroll/finish:bind"]) {
+    const { run } = await setup({}, { refuse: (called) => called === key });
+    await assert.rejects(run(), (error) => messageFor(error, RP_ID, true) === TEXT.link
+      && messageFor(error, RP_ID, false) === TEXT.link, key);
+  }
+});
+
+test("the device check of the bind message shows W10 for a substituted recipient, challenge or session (G3)", async () => {
   const swaps = {
     recipient: (answer) => ({ ...answer, message: { ...answer.message, recipient: "A".repeat(43) } }),
     challenge: (answer) => ({ ...answer, challenge: toB64url(new Uint8Array(32)) }),
@@ -134,10 +162,24 @@ test("the device check refuses a substituted recipient or challenge before any b
   };
   for (const [name, tamper] of Object.entries(swaps)) {
     const { run, credentials, posts } = await setup({}, { tamper });
-    await assert.rejects(run(), (error) => messageFor(error) === TEXT.mismatch, name);
+    await assert.rejects(run(), (error) => messageFor(error) === W10, name);
     assert.equal(credentials.calls.get.length, 0, name); // no WebAuthn call for bind
     assert.ok(!kinds(posts).includes("finish:bind"), name);
   }
+});
+
+test("pin: a register offer that fails the page's check still shows the mismatch text", async () => {
+  const swap = { register: (_body, offered) => ({ ...offered, challenge: toB64url(new Uint8Array(32)) }) };
+  const { run, credentials } = await setup({}, swap);
+  await assert.rejects(run(), (error) => messageFor(error) === TEXT.mismatch);
+  assert.equal(credentials.calls.create.length, 0);
+});
+
+test("pin: no passkey at the new device's own bind prompt keeps W8's words", async () => {
+  const quick = Object.assign(new Error("x"), { name: "NotAllowedError" });
+  const { run } = await setup({ failWith: (kind) => (kind === "get" ? quick : null) });
+  await assert.rejects(run(), (error) => messageFor(error, RP_ID) === "If nothing happened, close the browser "
+    + "completely, open the link again and tap 'Make passkey' once more.");
 });
 
 test("no secret leaves the page: not in a URL, and only the code in the one register body (G9, row 37)", async () => {

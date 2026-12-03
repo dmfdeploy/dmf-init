@@ -8,7 +8,7 @@ import { messageFor } from "./errortext.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
 import { watchResult } from "./result.js";
-import { TEXT, compareLine, makeLine, nameLine } from "./text.js";
+import { TEXT, approveLine, compareLine, makeLine, nameLine } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
 import { PageError } from "./webauthn.js";
 
@@ -64,11 +64,11 @@ export class Screens {
 
   draw(...nodes) { if (this.isCurrent()) this.root.replaceChildren(...nodes); }
 
-  async run(task) {
+  async run(task, first = false) {
     try {
       await task();
     } catch (error) {
-      this.show(messageFor(error, this.win.location.hostname));
+      this.show(messageFor(error, this.win.location.hostname, first));
       // W17's screen has no button: the person starts again from the console.
       if (error instanceof PageError && error.key === "secondPasskey") this.draw(this.status);
     }
@@ -118,7 +118,7 @@ export class Screens {
       this.making = true;
       this.run(async () => {
         try {
-          this.show("Waiting for the passkey prompt.");
+          this.show(TEXT.making);
           // The code stays in memory until the flow reaches N3, so a retry sends it in register begin again.
           const made = await this.flows.runNewDevice(this.env, this.session, this.code, label.value);
           this.code = "";
@@ -127,7 +127,7 @@ export class Screens {
           this.making = false; // a failed flow leaves the button working
           throw error;
         }
-      });
+      }, first);
     });
     this.draw(this.el("p", makeLine(this.win.location.hostname)),
       this.el("label", "Name for this passkey", { for: "label" }), label,
@@ -173,7 +173,7 @@ export class Screens {
       if (!this.isCurrent()) throw this.replaced();
       const yes = this.el("button", "They match");
       const no = this.el("button", "They differ, cancel");
-      this.root.append(this.el("p", text, { id: "fingerprint" }), yes, no);
+      this.root.append(this.el("p", approveLine(text), { id: "fingerprint" }), yes, no);
       // A click on a button of a replaced session ends the flow instead of answering it.
       const answer = (value) => () => (this.isCurrent() ? resolve(value) : reject(this.replaced()));
       yes.addEventListener("click", answer(true));

@@ -9,6 +9,7 @@
 // fingerprint is computed from this device's own registration result and the session it opened,
 // and it is shown for the administrator to compare (decisions 98, 109 and 110).
 
+import { RegisterRefused, asBinding, postRefusing } from "./errortext.js";
 import { fromB64url, toB64url } from "./bytes.js";
 import { fingerprint } from "./fingerprint.js";
 import { deviceCheck, encode, challengeOf } from "./message.js";
@@ -25,6 +26,9 @@ async function checkRegisterOffer(offer, env, session) {
   if (!fits) throw new PageError("mismatch");
   encode(message);
 }
+
+/** One request of the register step: a refusal gets W3. */
+const registerPost = (env, path, body) => postRefusing(env, path, body, () => new RegisterRefused("refused"));
 
 /** True only for the service's whole `in-use` answer: the one key `label`, with the word `in-use`. */
 const isInUse = (answer) => answer !== null && typeof answer === "object"
@@ -62,7 +66,7 @@ async function prfOutputFor(env, registered, salt) {
 export async function runNewDevice(env, session, code, label) {
   const name = checkLabel(label);
   const salt = await prfSalt();
-  const begun = await env.post(ENROLL.begin, { session, step: "register", label: name, ...(code ? { code } : {}) });
+  const begun = await registerPost(env, ENROLL.begin, { session, step: "register", label: name, ...(code ? { code } : {}) });
   if (isInUse(begun)) throw new PageError("labelInUse"); // no passkey is made for a name in use (decision 147)
   await checkRegisterOffer(begun, env, session);
   const exclude = excludedList(begun);
@@ -70,13 +74,13 @@ export async function runNewDevice(env, session, code, label) {
     credentials: env.credentials, now: env.now, rpId: env.rpId, salt, label: name, exclude,
     challenge: fromB64url(begun.challenge),
   });
-  await env.post(ENROLL.finish, { session, step: "register", label: name, response: registered.response });
+  await registerPost(env, ENROLL.finish, { session, step: "register", label: name, response: registered.response });
   const pair = await deriveKeyPair(await prfOutputFor(env, registered, salt));
   const offer = await env.post(ENROLL.begin, { session, step: "bind", pk: toB64url(pair.pk) });
-  await deviceCheck(offer.message, offer.challenge, {
+  await asBinding(async () => deviceCheck(offer.message, offer.challenge, {
     purpose: "bind", rpId: env.rpId, session, registryVersion: begun.message.registry_version,
     credentialId: registered.credentialId, recipient: await keyDigest(pair.pk),
-  });
+  }));
   const signed = await assertion({
     credentials: env.credentials, now: env.now, rpId: env.rpId, salt,
     challenge: fromB64url(offer.challenge), allowed: [registered.credentialId],
