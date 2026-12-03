@@ -379,7 +379,7 @@ test("when the 10 minutes pass on N3 the page shows W2's text and no button, and
   assert.deepEqual(texts(page), ["Cancel"]);
   await page.clock.advance(1);
   assert.ok(page.app.textContent.endsWith(ENDED));
-  assert.equal(TEXT.ended, ENDED);
+  assert.equal(TEXT.endedFirst, ENDED);
   assert.equal(page.buttons().length, 0);
   await page.clock.advance(SESSION_MS);
   assert.equal(asked().length, RESULT_ASK.maxCalls);

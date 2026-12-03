@@ -84,30 +84,30 @@ export class Screens {
   }
 
   choose() {
-    this.draw(this.el("p", "What do you want to do?"),
-      this.button("Set up the first passkey", () => this.codeScreen()),
-      this.button("Add a passkey on this device", () => this.makeScreen(false)),
-      this.button("Approve a new device", () => this.approveScreen()),
-      this.button("Remove a passkey", () => this.removal.open()));
+    this.draw(this.el("p", TEXT.chooseLine),
+      this.button(TEXT.startFirstPasskey, () => this.codeScreen()),
+      this.button(TEXT.startAddPasskey, () => this.makeScreen(false)),
+      this.button(TEXT.startApprove, () => this.approveScreen()),
+      this.button(TEXT.startRemove, () => this.removal.open()));
   }
 
   codeScreen() {
     const field = this.el("input", "", { id: "code", autocomplete: "off", maxlength: "8" });
-    const next = this.button("Continue", () => {
+    const next = this.button(TEXT.codeButton, () => {
       const code = field.value.trim().toUpperCase();
       if (code === "") return; // no code: nothing is sent and P1 stays
       this.code = code;
       field.value = "";
       this.makeScreen(true);
     });
-    this.draw(this.el("label", "Enter the code that the installer shows.", { for: "code" }), field, next);
+    this.draw(this.el("label", TEXT.codeLabel, { for: "code" }), field, next);
   }
 
   makeScreen(first) {
     const label = this.el("input", "", { id: "label", autocomplete: "off", maxlength: "40" });
     label.value = proposeLabel(this.win.navigator.userAgent, new this.win.Date());
     this.status.textContent = "";
-    const make = this.button("Make passkey", () => {
+    const make = this.button(TEXT.makeButton, () => {
       if (this.making) return; // a click while a flow runs starts nothing
       try {
         checkLabel(label.value);
@@ -133,7 +133,7 @@ export class Screens {
       }, first);
     });
     this.draw(this.el("p", makeLine(this.win.location.hostname)),
-      this.el("label", "Name for this passkey", { for: "label" }), label,
+      this.el("label", TEXT.nameLabel, { for: "label" }), label,
       this.el("p", nameLine(this.win.location.hostname)), make, this.status);
   }
 
@@ -169,7 +169,7 @@ export class Screens {
   waitForResult({ fingerprint, credentialId }, first) {
     const sentence = this.el("p", compareLine(fingerprint, first), { id: "fingerprint" });
     let watch = null;
-    const cancel = this.button("Cancel", () => {
+    const cancel = this.button(TEXT.cancelButton, () => {
       watch?.stop();
       this.status.textContent = TEXT.differ;
       this.draw(sentence, this.status);
@@ -182,7 +182,7 @@ export class Screens {
       env: this.env, win: this.win, session: this.session, credentialId, startedAt: this.startedAt,
       isCurrent: this.isCurrent, budget: this.budget,
       onDone: () => { this.status.textContent = TEXT.enrolledHere; this.draw(this.status); }, // N4
-      onEnded: () => { this.status.textContent = TEXT.ended; this.draw(sentence, this.status); },
+      onEnded: () => { this.status.textContent = TEXT.endedFirst; this.draw(sentence, this.status); },
     });
   }
 
@@ -220,8 +220,8 @@ export class Screens {
   confirmation(text) {
     return new Promise((resolve, reject) => {
       if (!this.isCurrent()) throw this.replaced();
-      const yes = this.el("button", "They match");
-      const no = this.el("button", "They differ, cancel");
+      const yes = this.el("button", TEXT.matchButton);
+      const no = this.el("button", TEXT.differButton);
       this.root.append(this.el("p", approveLine(text), { id: "fingerprint" }), yes, no);
       // A click on a button of a replaced session ends the flow instead of answering it.
       const answer = (value) => () => (this.isCurrent() ? resolve(value) : reject(this.replaced()));
