@@ -9,7 +9,7 @@ import { messageFor, mount } from "../../src/dmf_init/approval/page/main.js";
 import { toB64url } from "../../src/dmf_init/approval/page/bytes.js";
 import { checkLabel, dayAndTime, proposeLabel } from "../../src/dmf_init/approval/page/label.js";
 import { runNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
-import { TEXT, nameLine, secondPasskeyText } from "../../src/dmf_init/approval/page/text.js";
+import { TEXT, makeLine, nameLine, secondPasskeyText } from "../../src/dmf_init/approval/page/text.js";
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
@@ -245,6 +245,27 @@ test("N1 has one text input with a visible label element, a proposal, maxlength 
   assert.equal(nameLine("approve.dmf.example.com"), "If you already have a passkey for approve.dmf.example.com in the "
     + "password manager that the prompt offers, you can cancel the prompt.");
   assert.ok(page.app.textContent.includes(nameLine(page.win.location.hostname)));
+});
+
+test("N1 shows its first sentence before the name field, at a first and a later enrollment", () => {
+  assert.equal(makeLine("approve.dmf.example.com"),
+    "The next prompt asks for your screen lock to make a passkey for approve.dmf.example.com.");
+  const first = fakePage(`#${LINK}.first`);
+  mount(first.doc, first.win, {});
+  const [code] = first.app.find((n) => n.attributes.id === "code");
+  code.value = "ABCD2345";
+  first.press("Continue");
+  for (const page of [first, fakePage(`#${LINK}.new`)]) {
+    if (page !== first) mount(page.doc, page.win, {});
+    const order = [];
+    const walk = (node) => {
+      if (node.tag === "p" && node.textContent === makeLine(page.win.location.hostname)) order.push("sentence");
+      if (node.attributes.id === "label") order.push("field");
+      node.children.forEach((c) => typeof c !== "string" && walk(c));
+    };
+    walk(page.app);
+    assert.deepEqual(order, ["sentence", "field"]);
+  }
 });
 
 test("the proposal maps a user agent to a device word and a browser word, and passes the label rule", () => {

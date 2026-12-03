@@ -8,7 +8,7 @@ import { messageFor } from "./errortext.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
 import { watchResult } from "./result.js";
-import { TEXT, compareLine, nameLine } from "./text.js";
+import { TEXT, compareLine, makeLine, nameLine } from "./text.js";
 import { secondPasskeyWarning } from "./warning.js";
 import { PageError } from "./webauthn.js";
 
@@ -129,7 +129,8 @@ export class Screens {
         }
       });
     });
-    this.draw(this.el("label", "Name for this passkey", { for: "label" }), label,
+    this.draw(this.el("p", makeLine(this.win.location.hostname)),
+      this.el("label", "Name for this passkey", { for: "label" }), label,
       this.el("p", nameLine(this.win.location.hostname)), make, this.status);
   }
 
