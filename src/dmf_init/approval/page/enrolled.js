@@ -13,7 +13,7 @@
 // the new copy. It keeps the secret and the second request's body in memory only, until `done`, a
 // refused second send, the session's 10 minutes by its own clock or a newer link ends the flow.
 //
-// The page checks at each step (`env.over`): after the release answer, after the seal, before each
+// The page checks at each step (`env.over`): before the release request, after the release answer, after the seal, before each
 // second send and before each result call. If the 10 minutes have passed or a newer link replaced
 // the session, it wipes what it holds and sends nothing. From the second send on, `env.within` also
 // races each request against that end, so a call in flight ends the flow at once, and a late answer
@@ -116,6 +116,7 @@ async function finishCopy(env, session, kept, held) {
 async function releaseAndSeal(env, session, kept, taken, group) {
   const held = { secret: null, keys: null, body: null };
   try {
+    over(env); // no release request once the 10 minutes have passed or a newer link replaced the session
     const released = await send(env, ENROLL.finish, {
       session, step: "enroll-approve", response: taken.response });
     if (released.result !== "released") throw new Error("the service didn't release the copy");

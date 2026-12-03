@@ -35,7 +35,7 @@ const status = (page) => statusLine(page);
  * call. Each answers "done", "unknown", "refuse", "lost" (no answer arrives) or "lost-body" (a 200 whose body read fails). A test lists the
  * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, `holdSecond` one that each second request waits for, `holdRelease` one that the release request waits for, and `holdTimer` stops the page from running any timer it sets after the comparison (the clock then passes the 10 minutes with no timer firing).
  */
-async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease, holdTimer } = {}) {
+async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease, holdTimer, holdAgain } = {}) {
   const page = fakePage(`#${SESSION}.approve`);
   const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
   const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
@@ -48,6 +48,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   const seconds = []; // the body of each second request
   const checks = []; // each result call
   const releases = []; // each release request
+  const reads = []; // each credential read
   const pick = (list, n) => list[Math.min(n, list.length - 1)];
   const answer = (word) => {
     if (word === "lost") throw new TypeError("offline");
@@ -71,6 +72,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
       const word = pick(result, checks.length - 1);
       return answer(word) ?? { status: 200, text: async () => JSON.stringify({ result: word }), json: async () => ({ result: word }) };
     }
+    if (url.endsWith("/credential") && reads.push(url) === 2) await holdAgain; // the second credential read waits
     return inner(url, init);
   };
   page.win.navigator.credentials = fakeCredentials({ origin: fixture.origin, rpId: fixture.rp_id,
@@ -86,7 +88,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   page.press("They match");
   if (holdTimer) page.win.setTimeout = () => 0; // a timer that never runs
   await approveA2(page);
-  return { page, seconds, checks, releases, ended };
+  return { page, seconds, checks, releases, reads, ended };
 }
 
 const lostScreen = (run) => until(() => status(run.page) === TEXT.noAnswer && buttons(run.page).includes(TRY), "the lost-answer text with Try again");
@@ -284,6 +286,19 @@ test("the 10 minutes have passed when the release answer arrives: no second requ
   assert.deepEqual(buttons(run.page), []);
   assert.equal(run.seconds.length, 0);
   assert.equal(run.checks.length, 0);
+});
+
+test("the 10 minutes have passed before the release request would go out: no release request, otherEnded's text with its detail, no button", async () => {
+  // Simulates: the clock passes the 10 minutes while the second credential read has no answer, and no timer fires.
+  const gate = held();
+  const run = await approving({ holdAgain: gate.promise, holdTimer: true });
+  await until(() => run.reads.length === 2, "the second credential read to be sent");
+  await run.page.clock.advance(SESSION_MS);
+  gate.resolve();
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(detailsOf(run.page), [TEXT.otherEndedDetail]);
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.releases.length, 0);
 });
 
 /** Count the AES-GCM opens (the page opening this passkey's copy) while `task` runs. */
