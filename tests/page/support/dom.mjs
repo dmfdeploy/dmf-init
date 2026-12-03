@@ -9,6 +9,8 @@ class Node {
     this.listeners = {};
     this.value = "";
     this.own = "";
+    this.parent = null;
+    this.focused = 0; // how many times `focus()` ran
   }
 
   get textContent() { return this.own + this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
@@ -17,13 +19,26 @@ class Node {
 
   setAttribute(name, value) { this.attributes[name] = value; }
 
-  append(...nodes) { this.children.push(...nodes); }
+  append(...nodes) { this.adopt(nodes); this.children.push(...nodes); }
 
-  replaceChildren(...nodes) { this.own = ""; this.children = nodes; }
+  replaceChildren(...nodes) { this.own = ""; this.adopt(nodes); this.children = nodes; }
+
+  adopt(nodes) { for (const node of nodes) if (typeof node !== "string") node.parent = this; }
 
   addEventListener(name, listener) { (this.listeners[name] ??= []).push(listener); }
 
-  click() { for (const listener of this.listeners.click ?? []) listener(); }
+  /** A click runs the listeners. On a `summary` the browser's own action follows: its `details` toggles. */
+  click() {
+    for (const listener of this.listeners.click ?? []) listener();
+    if (this.tag === "summary" && this.parent) this.parent.open = !this.parent.open;
+  }
+
+  /** A key press on this node: the `keydown` listeners of the node and of each parent run, as in a browser. */
+  press(key) {
+    for (let node = this; node; node = node.parent) for (const listener of node.listeners.keydown ?? []) listener({ key });
+  }
+
+  focus() { this.focused += 1; }
 
   find(match) {
     const own = match(this) ? [this] : [];
