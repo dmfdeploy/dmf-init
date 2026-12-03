@@ -1,6 +1,7 @@
-// How a message is drawn: the short line, and behind an info symbol the detail and the reference line, when the message has one.
-// The symbol is a native `<details>` element, which opens on a tap, a click, Enter or Space.
-// The stylesheet draws the ring and the letter. Escape closes it and returns focus to the summary. A message draws a new `<details>`, so its detail starts closed.
+// How a message is drawn: the short line, and behind an info symbol the detail and the reference
+// line, when the message has one. The symbol is a native `<details>` element, which opens on a tap,
+// a click, Enter or Space. The stylesheet draws the ring and the letter. Escape closes it and
+// returns focus to the summary. A message draws a new `<details>`, so its detail starts closed.
 
 import { say, TEXT } from "./text.js";
 
