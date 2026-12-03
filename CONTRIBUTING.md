@@ -116,13 +116,15 @@ Run these commands from `frontend/`:
 
 ```bash
 npm ci
+npm test
 npm run build
 ```
 
 `npm ci` installs the locked dependencies and takes up to half a minute.
+`npm test` runs the unit tests with Vitest.
 `npm run build` type-checks with `tsc`, then builds with Vite into
-`src/dmf_init/static/app/`. It takes a few seconds. The frontend has no unit
-tests or linter, so the build is the check.
+`src/dmf_init/static/app/`. It takes a few seconds. The frontend has unit
+tests and no linter, so the tests and the build are the checks.
 
 ### Checks that need more than a checkout
 
