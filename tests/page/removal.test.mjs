@@ -563,7 +563,7 @@ test("a 200 finish answer with a body that can't be parsed shows W16, and Try ag
     const response = await fetch(url, init);
     if (!url.endsWith("/finish") || !broken) return response;
     broken = false;
-    return { status: 200, json: async () => JSON.parse("{\"result\": ") };
+    return { status: 200, text: async () => "{\"result\": ", json: async () => JSON.parse("{\"result\": ") };
   };
   const run = await onR2({ removal: () => "done" }, { wrap });
   run.page.press("Remove");
@@ -642,7 +642,7 @@ test("a refusal at the retry shows W12 alone and keeps no response to resend", a
 const answering = (match, answer) => (fetch) => async (url, init) => (match(JSON.parse(init.body)) ? answer() : fetch(url, init));
 const isListing = (body) => body.credential === undefined;
 const isChoice = (body) => body.credential !== undefined;
-const notJson = () => ({ status: 200, json: async () => JSON.parse("{\"passkeys\": ") });
+const notJson = () => ({ status: 200, text: async () => "{\"passkeys\": ", json: async () => JSON.parse("{\"passkeys\": ") });
 
 test("a 200 listing answer whose body isn't JSON shows W12 and no button", async () => {
   const run = await setup({}, { wrap: answering(isListing, notJson) });
@@ -662,6 +662,17 @@ test("a 200 choice answer whose body isn't JSON shows W12 and no Remove", async 
 });
 
 const offline = () => { throw new TypeError("offline"); }; // no answer arrives
+const lostBody = () => { // a 200 whose body read fails
+  const reset = async () => { throw new TypeError("reset"); };
+  return { status: 200, text: reset, json: reset };
+};
+
+test("a lost body at the list shows removeNoAnswer's text, with no detail and no button", async () => {
+  const run = await setup({}, { wrap: answering(isListing, lostBody) });
+  await until(() => screenText(run.page) === TEXT.removeNoAnswer, "removeNoAnswer's text");
+  assert.deepEqual(texts(run.page), []);
+  assert.deepEqual(infoNodes(run.page), []);
+});
 
 test("a lost answer at the list shows removeNoAnswer's text, with no detail and no button", async () => {
   const run = await setup({}, { wrap: answering(isListing, offline) });

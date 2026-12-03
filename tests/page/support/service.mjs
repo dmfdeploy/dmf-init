@@ -137,7 +137,7 @@ export function serveFetch(service, seen = []) {
     seen.push({ url, headers: init.headers, body: init.body });
     try {
       const answer = await service.post(url, JSON.parse(init.body));
-      return { status: 200, json: async () => answer };
+      return { status: 200, text: async () => JSON.stringify(answer), json: async () => answer };
     } catch (error) {
       if (error instanceof Refused) return { status: 404, json: async () => ({}) };
       throw error;

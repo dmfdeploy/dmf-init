@@ -492,7 +492,7 @@ test("after the new passkey was added the approver's page has no buttons and no 
 
 const withNetwork = (page) => {
   const sent = [];
-  page.win.fetch = async (path) => { sent.push(path); return { status: 200, json: async () => ({}) }; };
+  page.win.fetch = async (path) => { sent.push(path); return { status: 200, text: async () => "{}", json: async () => ({}) }; };
   return sent;
 };
 

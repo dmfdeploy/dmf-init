@@ -32,7 +32,7 @@ const status = (page) => statusLine(page);
 
 /**
  * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
- * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
+ * call. Each answers "done", "unknown", "refuse", "lost" (no answer arrives) or "lost-body" (a 200 whose body read fails). A test lists the
  * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, `holdSecond` one that each second request waits for, `holdRelease` one that the release request waits for, and `holdTimer` stops the page from running any timer it sets after the comparison (the clock then passes the 10 minutes with no timer firing).
  */
 async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease, holdTimer } = {}) {
@@ -51,6 +51,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   const pick = (list, n) => list[Math.min(n, list.length - 1)];
   const answer = (word) => {
     if (word === "lost") throw new TypeError("offline");
+    if (word === "lost-body") return { status: 200, text: async () => { throw new TypeError("reset"); }, json: async () => { throw new TypeError("reset"); } };
     if (word === "refuse") return { status: 404, json: async () => ({}) };
     return null;
   };
@@ -58,17 +59,17 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   page.win.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
     if (url.endsWith("/finish") && body.step === "enroll-approve") {
-      if (!("copy" in body)) { releases.push(init.body); await holdRelease; return { status: 200, json: async () => ({ result: "released", copy, secret: SECRET }) }; }
+      if (!("copy" in body)) { releases.push(init.body); await holdRelease; return { status: 200, text: async () => JSON.stringify({ result: "released", copy, secret: SECRET }), json: async () => ({ result: "released", copy, secret: SECRET }) }; }
       seconds.push(init.body);
       await holdSecond;
       const word = pick(second, seconds.length - 1);
-      return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
+      return answer(word) ?? { status: 200, text: async () => JSON.stringify({ result: word }), json: async () => ({ result: word }) };
     }
     if (url.endsWith("/result")) {
       checks.push(body);
       await hold; // a test may hold the answer of the result calls until it lets them go
       const word = pick(result, checks.length - 1);
-      return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
+      return answer(word) ?? { status: 200, text: async () => JSON.stringify({ result: word }), json: async () => ({ result: word }) };
     }
     return inner(url, init);
   };
@@ -323,4 +324,26 @@ test("the 10 minutes pass with no timer firing, then a tap sends no result reque
   assert.deepEqual(buttons(run.page), []);
   assert.equal(run.checks.length, 0);
   assert.equal(run.seconds.length, 1);
+});
+
+test("a lost body at the second request shows the lost-answer text, its detail and Try again, and a tap sends the same body again", async () => {
+  // The second request's answer is a 200 whose body read fails with a `TypeError`.
+  const run = await approving({ second: ["lost-body", "done"], result: ["not-yet"] });
+  await lostScreen(run);
+  assert.deepEqual(detailsOf(run.page), [TEXT.noAnswerDetail]);
+  assert.deepEqual(buttons(run.page), [TRY]);
+  tap(run);
+  await until(() => status(run.page) === TEXT.enrolled, "the added text");
+  assert.equal(run.seconds.length, 2);
+  assert.equal(run.seconds[1], run.seconds[0]);
+});
+
+test("a lost body at a result check shows the lost-answer text and Try again", async () => {
+  // The result call's answer is a 200 whose body read fails with a `TypeError`.
+  const run = await approving({ second: ["lost"], result: ["lost-body"] });
+  await lostScreen(run);
+  tap(run);
+  await until(() => run.checks.length === 1, "the result check");
+  await lostScreen(run);
+  assert.deepEqual(buttons(run.page), [TRY]);
 });
