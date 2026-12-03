@@ -52,7 +52,7 @@ test("each text that changed holds the short line and the detail of the final ta
   }
 });
 
-// Copied from `text.js` by script: these texts are as `text.js` held them before this change.
+// These texts are as `text.js` held them before this change.
 const KEPT = [
   ["noPromptConfirm", "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more."],
   ["endedFirst", "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session."],
