@@ -1410,3 +1410,91 @@ for (const [name, open] of Object.entries(A2_BUTTONS)) {
     assert.equal(screenText(page), screen);
   });
 }
+
+// ---- "Type the code again" at a first enrollment ----
+
+const TYPE_AGAIN = "Type the code again";
+const REGISTER_KEYS = ["/v1/enroll/begin:register", "/v1/enroll/finish:register"];
+const hasAgain = (page) => texts(page).includes(TYPE_AGAIN);
+const begins = (stand) => stand.posts.filter((p) => p.path.endsWith("/begin") && p.body.step === "register");
+
+for (const key of REGISTER_KEYS) {
+  test(`Type the code again, case 1: the button shows after a refusal at ${key} at a first enrollment`, async () => {
+    const page = await refusedAt(`#${FIRST}.first`, key, "abcd2345");
+    await until(() => statusOf(page) === W3_FIRST, "W3");
+    assert.equal(hasAgain(page), true);
+  });
+
+  test(`Type the code again, case 2: no button after a refusal at ${key} at a later enrollment`, async () => {
+    const page = await refusedAt(`#${FIRST}.new`, key);
+    await until(() => statusOf(page) === W3_LATER, "W3");
+    assert.equal(hasAgain(page), false);
+  });
+}
+
+/** A first enrollment at P1 whose register step is refused once, then served. Returns the page, its screens and the service. */
+async function refusedOnce(name) {
+  const page = fakePage(`#${FIRST}.first`);
+  let refusals = 0;
+  const stand = newDeviceService({ refuse: (called) => called === REGISTER_KEYS[0] && refusals++ === 0 });
+  page.win.fetch = serveFetch(stand);
+  page.win.navigator.credentials = fakeCredentials({
+    origin: page.win.location.origin, rpId: page.win.location.hostname, credentialId: CREDENTIAL_ID_BYTES,
+    key: await makeKey(), registrationPrf: "output" });
+  const screens = new Screens(page.doc, page.win, { session: FIRST, name: "first" },
+    { runNewDevice: realNewDevice, runEnrolled: realRunEnrolled }, () => true);
+  screens.open();
+  fields(page)[0].value = "wrong234";
+  page.press("Continue");
+  const proposed = fields(page)[0].value;
+  if (name) fields(page)[0].value = name;
+  page.press(MAKE);
+  await until(() => hasAgain(page), "the button");
+  return { page, screens, stand, proposed };
+}
+
+test("Type the code again, case 3: the tap opens P1 with an empty code field and no code in memory", async () => {
+  const { page, screens } = await refusedOnce();
+  page.press(TYPE_AGAIN);
+  assert.deepEqual(texts(page), ["Continue"]);
+  assert.equal(fields(page)[0].attributes.id, "code");
+  assert.equal(fields(page)[0].value, "");
+  assert.equal(screens.code, "");
+});
+
+for (const [label, edited] of [["the proposal", undefined], ["an edited name", "iPad, Chrome"]]) {
+  test(`Type the code again, case 4: after the tap and Continue, N1 shows ${label}, and the second try sends it with the new code`, async () => {
+    const { page, stand, proposed } = await refusedOnce(edited);
+    page.press(TYPE_AGAIN);
+    fields(page)[0].value = "good2345";
+    page.press("Continue");
+    assert.equal(fields(page)[0].value, edited ?? proposed);
+    page.press(MAKE);
+    await until(() => begins(stand).length === 2, "the second register begin");
+    assert.equal(begins(stand)[1].body.code, "GOOD2345");
+    assert.equal(begins(stand)[1].body.label, edited ?? proposed);
+  });
+}
+
+test("Type the code again, case 5: a tap on Make passkey takes the button away", async () => {
+  const page = fakePage(`#${FIRST}.first`);
+  page.win.fetch = serveFetch(newDeviceService({ refuse: (called) => called === REGISTER_KEYS[0] }));
+  mount(page.doc, page.win, { runNewDevice: realNewDevice });
+  fields(page)[0].value = "wrong234";
+  page.press("Continue");
+  page.press(MAKE);
+  await until(() => hasAgain(page), "the button");
+  page.press(MAKE);
+  assert.equal(hasAgain(page), false);
+  await until(() => hasAgain(page), "the button after the second refusal");
+});
+
+test("Type the code again, case 6: a second wrong code shows W3 and the button again", async () => {
+  const page = await refusedAt(`#${FIRST}.first`, REGISTER_KEYS[0], "wrong234");
+  await until(() => hasAgain(page), "the button");
+  page.press(TYPE_AGAIN);
+  fields(page)[0].value = "wrong567";
+  page.press("Continue");
+  page.press(MAKE);
+  await until(() => statusOf(page) === W3_FIRST && hasAgain(page), "W3 and the button");
+});

@@ -99,6 +99,7 @@ export const TEXT = {
   codeButton: "Continue",
   nameLabel: "Name for this passkey",
   makeButton: "Make passkey",
+  typeCodeAgain: "Type the code again",
   n1bButton: "Confirm",
   n2Button: "Confirm",
   a2Button: "Approve",
