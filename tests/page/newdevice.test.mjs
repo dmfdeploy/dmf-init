@@ -26,17 +26,11 @@ const G9_KEY = {
 };
 const CODE = "ABCD2345";
 // The plan's W3 (first and later enrollment) and W10, word for word.
-const W3_FIRST = "This didn't work, and the page can't tell why. Someone else may have used this code first, or the "
-  + "session may have ended. If the installer doesn't show your 16 characters, this page can't tell whether the "
-  + "change may still finish. Follow the installer's text, and don't start a new session for the same change while "
-  + "its outcome may be unknown.";
-const W3_LATER = "This didn't work, and the page can't tell why. Someone else may have started this session first, or "
-  + "the session may have ended. If the approving device doesn't show your 16 characters, this page can't tell "
-  + "whether the change may still finish. Follow its text, and don't start a new session for the same change while "
-  + "its outcome may be unknown.";
-const W10 = "The details from the service don't match what the new device made, so this device stopped here. Cancel "
-  + "here. This page can't tell whether another screen or device already sent the change, so don't start a new "
-  + "session for the same change while its outcome may be unknown.";
+const W3_FIRST = "This didn't work. Follow the installer's text, and don't start a new session until you know the result.";
+const W3_LATER = "This didn't work. Follow the approving device's text, and don't start a new session until you know the "
+  + "result.";
+const W10 = "The details from the service don't match what the new device made. Cancel here, and don't start a new session until "
+  + "you know the result.";
 
 async function setup(options = {}, service = {}) {
   const key = await makeKey(G9_KEY);
@@ -93,7 +87,7 @@ test("with no output at all the pending credential is discarded and no bind is b
   const { run, posts } = await setup({ registrationPrf: "enabled", assertionPrf: false });
   await assert.rejects(run(), (error) => error instanceof PageError && error.key === "missingOutput");
   assert.deepEqual(kinds(posts), ["begin:register", "finish:register"]);
-  assert.match(TEXT.missingOutput, /stopped before enrolling it/);
+  assert.match(TEXT.missingOutputDetail, /stopped before it enrolled the passkey/);
 });
 
 test("a result without platform, or with no attachment, is discarded and finish isn't called (case 36)", async () => {
@@ -117,13 +111,13 @@ test("a fast NotAllowedError shows W8's words, never a bare error name", async (
   assert.equal(describeFailure(quick, 20), "noPrompt");
   assert.equal(describeFailure(quick, 30000), "cancelled");
   assert.equal(describeFailure(new Error("boom"), 5), "failed");
-  const w8 = "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.";
+  const w8 = "If nothing happened, close the browser completely, open the link again, and tap 'Make passkey'.";
   assert.equal(TEXT.noPrompt, w8);
-  assert.equal(TEXT.cancelled, "If you cancelled the passkey prompt or it timed out, try again when you are ready.");
+  assert.equal(TEXT.cancelled, "You canceled the prompt, or it timed out. Try again.");
   assert.equal(TEXT.noPrf, "This device can't use a passkey to protect the recovery keys. Try another device or browser.");
   for (const text of Object.values(TEXT)) assert.ok(!/showed no passkey prompt/.test(text));
   const { run } = await setup({ failWith: (kind) => (kind === "create" ? quick : null) });
-  await assert.rejects(run(), (error) => messageFor(error) === TEXT.noPrompt);
+  await assert.rejects(run(), (error) => messageFor(error).line === TEXT.noPrompt);
   for (const text of Object.values(TEXT)) assert.ok(!/NotAllowedError|SecurityError/.test(text));
 });
 
@@ -131,7 +125,7 @@ test("a refusal of either register request shows W3, for a first and for a later
   for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register"]) {
     const { run, posts } = await setup({}, { refuse: (called) => called === key });
     await assert.rejects(run(), (error) => error instanceof Refused && !(error instanceof NoAnswer)
-      && messageFor(error, RP_ID, true) === W3_FIRST && messageFor(error, RP_ID, false) === W3_LATER, key);
+      && messageFor(error, RP_ID, true).line === W3_FIRST && messageFor(error, RP_ID, false).line === W3_LATER, key);
     assert.ok(kinds(posts).length <= 2, key); // no bind
   }
 });
@@ -144,15 +138,15 @@ test("a network failure at a register request keeps the link text", async () => 
       if (`${path}:${body.step}` === key) throw new NoAnswer("no answer");
       return real(path, body);
     };
-    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, RP_ID, true) === TEXT.link, key);
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, RP_ID, true).line === TEXT.link, key);
   }
 });
 
 test("pin: a refusal at the bind step still shows the link text (rows 7, 9)", async () => {
   for (const key of ["/v1/enroll/begin:bind", "/v1/enroll/finish:bind"]) {
     const { run } = await setup({}, { refuse: (called) => called === key });
-    await assert.rejects(run(), (error) => messageFor(error, RP_ID, true) === TEXT.link
-      && messageFor(error, RP_ID, false) === TEXT.link, key);
+    await assert.rejects(run(), (error) => messageFor(error, RP_ID, true).line === TEXT.link
+      && messageFor(error, RP_ID, false).line === TEXT.link, key);
   }
 });
 
@@ -164,7 +158,7 @@ test("the device check of the bind message shows W10 for a substituted recipient
   };
   for (const [name, tamper] of Object.entries(swaps)) {
     const { run, credentials, posts } = await setup({}, { tamper });
-    await assert.rejects(run(), (error) => messageFor(error) === W10, name);
+    await assert.rejects(run(), (error) => messageFor(error).line === W10, name);
     assert.equal(credentials.calls.get.length, 0, name); // no WebAuthn call for bind
     assert.ok(!kinds(posts).includes("finish:bind"), name);
   }
@@ -173,15 +167,15 @@ test("the device check of the bind message shows W10 for a substituted recipient
 test("pin: a register offer that fails the page's check still shows the mismatch text", async () => {
   const swap = { register: (_body, offered) => ({ ...offered, challenge: toB64url(new Uint8Array(32)) }) };
   const { run, credentials } = await setup({}, swap);
-  await assert.rejects(run(), (error) => messageFor(error) === TEXT.mismatch);
+  await assert.rejects(run(), (error) => messageFor(error).line === TEXT.mismatch);
   assert.equal(credentials.calls.create.length, 0);
 });
 
 test("pin: no passkey at the new device's own bind prompt keeps W8's words", async () => {
   const quick = Object.assign(new Error("x"), { name: "NotAllowedError" });
   const { run } = await setup({ failWith: (kind) => (kind === "get" ? quick : null) });
-  await assert.rejects(run(), (error) => messageFor(error, RP_ID) === "If nothing happened, close the browser "
-    + "completely, open the link again and tap 'Make passkey' once more.");
+  await assert.rejects(run(), (error) => messageFor(error, RP_ID).line === "If nothing happened, close the browser "
+    + "completely, open the link again, and tap 'Make passkey'.");
 });
 
 test("no secret leaves the page: not in a URL, and only the code in the one register body (G9, row 37)", async () => {

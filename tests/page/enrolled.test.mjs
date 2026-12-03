@@ -57,20 +57,12 @@ async function setup({ evidence = fixture.evidence.ok, again, confirm = true, pr
   return { env, posts, bodies, shown, credentials, taps, run: () => runEnrolled(env, SESSION) };
 }
 
-// The plan's texts, word for word: W12 (without the removal's sentence), W10, W9 and W11 with its later-enrollment sentence.
-const W12 = "This step was refused, and the service doesn't say why: the session may have ended, this link may be "
-  + "meant for a different step, the passkeys may have changed while you worked, or the record of this change was "
-  + "refused. If an earlier try of this step got no answer, the change may already have been made, and this page "
-  + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
-  + "person who runs the installation.";
-const W10 = "The details from the service don't match what the new device made, so this device stopped here. Cancel "
-  + "here. This page can't tell whether another screen or device already sent the change, so don't start a new "
-  + "session for the same change while its outcome may be unknown.";
-const W9 = "If the 16 characters differ, cancel here and on the other device, and don't confirm there. Someone else "
-  + "may have made a passkey.";
-const w11 = (host) => `No passkey was used. If you cancelled, try again. If this device has no passkey for ${host}, `
-  + "use a device that has one, so that you don't enroll again by mistake. On the console, 'Use another device to "
-  + "approve' shows a code for such a device.";
+// The plan's texts, word for word: W12, W10, W9 and W11 with its later-enrollment sentence.
+const W12 = "The service refused this step. Don't start a new session until you know the result.";
+const W10 = "The details from the service don't match what the new device made. Cancel here, and don't start a new session until "
+  + "you know the result.";
+const W9 = "Cancel on the other device too, and don't confirm there.";
+const w11 = (host) => `The prompt returned no passkey. Try again, or use a device that has a passkey for ${host}.`;
 
 /** A stand-in for A2 that ends the flow with the failure it is given, so a test reads the failure's text. */
 const stopAtFailure = async (failure = null) => { if (failure) throw failure; };
@@ -79,7 +71,7 @@ const denied = (kind, call) => (kind === "get" && call === 1 ? Object.assign(new
 const refused = (promise, key) => assert.rejects(promise, (error) => error instanceof PageError ? error.key === key : key === "mismatch");
 
 /** The page shows W10 for this failure. */
-const shows = (promise, text) => assert.rejects(promise, (error) => messageFor(error, fixture.rp_id) === text);
+const shows = (promise, text) => assert.rejects(promise, (error) => messageFor(error, fixture.rp_id).line === text);
 
 /** `env.post` fails with `make()` on the `nth` request to `key`, such as "begin:enroll-approve" or "credential:". */
 function failAt(env, key, nth, make) {
@@ -125,7 +117,7 @@ test("the group, when given, goes in the second request only", async () => {
 test("a refused second request abandons the enrollment with a plain message and sends nothing more", async () => {
   const { run, posts } = await setup({ second: () => { throw new Refused("refused"); } });
   await assert.rejects(run(), (error) => error instanceof PageError && error.key === "abandoned"
-    && messageFor(error) === W12);
+    && messageFor(error).line === W12);
   assert.equal(posts.filter((post) => post === "finish:enroll-approve").length, 2);
 });
 
@@ -218,7 +210,8 @@ test("an assertion with no PRF output ends the flow (case 35 on the enrolled sid
 });
 
 const A3_WARNING = "Add a passkey that lives in another account. Keep at least two passkeys, so a lost device "
-  + "or account doesn't lock you out. The count of passkeys per account is reported by you and isn't verified.";
+  + "or account doesn't lock you out.";
+const A3_DETAIL = "The number of passkeys per account is what you reported. This page doesn't verify it.";
 
 test("the warning shows unless two explicitly claimed groups exist, with an icon and a word (case 42)", () => {
   for (const groups of [null, [], ["a"], ["a", "a"]]) {
@@ -226,10 +219,12 @@ test("the warning shows unless two explicitly claimed groups exist, with an icon
     assert.equal(warning.word, "Recommended");
     assert.ok(warning.icon.length > 0);
     assert.equal(warning.text, A3_WARNING);
+    assert.equal(warning.detail, A3_DETAIL);
   }
   assert.equal(secondPasskeyWarning(["a", "b"]), null);
   assert.equal(secondPasskeyWarning(["a", "b", "c"]), null);
   assert.equal(TEXT.warning, A3_WARNING);
+  assert.equal(TEXT.warningDetail, A3_DETAIL);
 });
 
 function fromHexOf(b64) {
@@ -250,13 +245,13 @@ test("a network failure on the approving device keeps the link text, at each req
   for (const [key, nth] of REFUSABLE) {
     const { env, run } = await setup();
     failAt(env, key, nth, () => new NoAnswer("no answer"));
-    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, fixture.rp_id) === TEXT.link);
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, fixture.rp_id).line === TEXT.link);
   }
 });
 
 test("a network failure on the second finish keeps the link text, not the refused text", async () => {
   const { run } = await setup({ second: () => { throw new NoAnswer("no answer"); } });
-  await assert.rejects(run(), (error) => messageFor(error, fixture.rp_id) === TEXT.link);
+  await assert.rejects(run(), (error) => messageFor(error, fixture.rp_id).line === TEXT.link);
 });
 
 test("a binding check that throws on the approving device shows W10, wherever it throws", async () => {

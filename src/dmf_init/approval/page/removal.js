@@ -12,11 +12,12 @@
 import { NoAnswer, Refused } from "./api.js";
 import { fromB64url } from "./bytes.js";
 import { prfSalt } from "./hpke.js";
+import { messageNodes } from "./info.js";
 import { deviceCheck } from "./message.js";
 import { plain, readList } from "./passkeylist.js";
 import { SESSION_MS } from "./result.js";
-import { TEXT, fill, noPasskeyText, removeLine } from "./text.js";
-import { removalWarning } from "./warning.js";
+import { TEXT, fill, say } from "./text.js";
+import { removalWarning, warningBox } from "./warning.js";
 import { PageError, assertion } from "./webauthn.js";
 
 const BEGIN = "/v1/enroll/begin";
@@ -42,10 +43,10 @@ export class Removal {
     if (this.started) return;
     this.started = true;
     this.phase = "loading";
-    const { win, startedAt, status } = this.s;
+    const { win, startedAt } = this.s;
     this.clock = win.setTimeout(() => this.end(), Math.max(SESSION_MS - (win.performance.now() - startedAt), 0));
-    status.textContent = TEXT.removeLoading;
-    this.s.draw(status);
+    this.s.show(say("removeLoading"));
+    this.s.draw(this.s.status);
     try {
       const entries = readList(await this.s.env.post(BEGIN, { session: this.s.session, step: STEP }));
       if (!this.replaced() && this.phase === "loading") this.list(entries);
@@ -55,10 +56,10 @@ export class Removal {
   }
 
   list(entries) {
-    if (entries.length === 1) { this.stop(TEXT.removeLast); return; } // W13: the page offers no entry
+    if (entries.length === 1) { this.stop(say("removeLast")); return; } // W13: the page offers no entry
     this.phase = "list";
     this.count = entries.length;
-    this.s.status.textContent = "";
+    this.s.show();
     const rows = entries.map((entry) => this.s.button(fill(TEXT.removeListButton, entry), () => this.choose(entry)));
     this.s.draw(this.s.el("p", TEXT.removeList), ...rows, this.s.status);
   }
@@ -67,7 +68,7 @@ export class Removal {
   end() {
     if (!["loading", "list", "choosing"].includes(this.phase)) return;
     this.phase = "ended";
-    this.s.show(TEXT.otherEnded);
+    this.s.show(say("otherEnded"));
     this.s.draw(this.s.status);
   }
 
@@ -75,7 +76,7 @@ export class Removal {
   async choose(entry) {
     if (this.phase !== "list") return;
     this.phase = "choosing";
-    this.s.show(TEXT.removeLoading);
+    this.s.show(say("removeLoading"));
     try {
       const answer = await this.s.env.post(BEGIN, { session: this.s.session, step: STEP, credential: entry.id });
       if (this.replaced() || this.phase !== "choosing") return;
@@ -95,11 +96,12 @@ export class Removal {
     this.s.win.clearTimeout(this.clock);
     this.phase = "confirm";
     const { label, date } = this.chosen;
-    this.s.status.textContent = "";
+    this.s.show();
     // Case 78: the warning shows only when the list held exactly two entries, because the removal leaves one.
     const found = this.count === 2 ? removalWarning() : null;
-    const warning = found ? [this.s.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
-    this.s.draw(this.s.el("p", removeLine(label, date)), ...warning, this.s.button(TEXT.removeButton, () => this.remove()), this.s.status);
+    const warning = found ? [warningBox(this.s, found)] : [];
+    const question = messageNodes(this.s.doc, say("removeLine", { label, date }));
+    this.s.draw(...question, ...warning, this.s.button(TEXT.removeButton, () => this.remove()), this.s.status);
   }
 
   /**
@@ -110,13 +112,13 @@ export class Removal {
   async remove() {
     if (this.phase !== "confirm" || this.busy) return;
     this.busy = true;
-    this.s.show(TEXT.removing);
+    this.s.show(say("removing"));
     let ask;
     try {
       ask = await this.check();
     } catch {
       if (this.replaced() || this.phase !== "confirm") return;
-      this.stop(TEXT.removeNotDone); // W18
+      this.stop(say("removeNotDone")); // W18
       return;
     }
     if (this.replaced()) return; // the check ended after a newer link: no prompt, and nothing kept
@@ -171,8 +173,8 @@ export class Removal {
    */
   settle(answer, error) {
     if (this.replaced()) return;
-    if (error instanceof Refused && !(error instanceof NoAnswer)) { this.stop(TEXT.removeRefused); return; }
-    if (!error && plain(answer) && answer.result === "done") { this.stop(TEXT.removed); return; }
+    if (error instanceof Refused && !(error instanceof NoAnswer)) { this.stop(say("removeRefused")); return; }
+    if (!error && plain(answer) && answer.result === "done") { this.stop(say("removed")); return; }
     this.busy = false;
     this.pending();
   }
@@ -180,7 +182,7 @@ export class Removal {
   /** W16, with "Try again". */
   pending() {
     this.phase = "unknown";
-    this.s.show(TEXT.removePending);
+    this.s.show(say("removePending"));
     this.s.draw(this.s.status, this.s.button(TEXT.tryAgainButton, () => this.retry()));
   }
 
@@ -190,12 +192,12 @@ export class Removal {
     if (this.phase !== phase) return;
     // W12. Before `finish`, nothing is committed, so in `loading` and `choosing` every error from a
     // current flow ends here, a refusal or not (a body that isn't JSON, for one).
-    if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(TEXT.removeRefused); return; }
+    if (error instanceof Refused || phase === "loading" || phase === "choosing") { this.stop(say("removeRefused")); return; }
     this.busy = false;
     // R2 stays, and "Remove" works again. W18 is never shown here: `remove` shows it for its check alone.
     const key = error instanceof PageError ? error.key : null;
-    if (NO_PASSKEY.includes(key)) this.s.show(noPasskeyText(this.s.win.location.hostname));
-    else this.s.show(key === "attachment" ? TEXT.attachment : "");
+    if (NO_PASSKEY.includes(key)) this.s.show(say("noPasskeyText", { host: this.s.win.location.hostname }));
+    else this.s.show(key === "attachment" ? say("attachment") : undefined);
   }
 
   /** Forget every kept answer and stop R1's timer. The page calls this when a newer link replaces the flow. */
@@ -214,11 +216,11 @@ export class Removal {
   }
 
   /** The last screen of the view: no timer runs and nothing is kept. */
-  stop(text) {
+  stop(message) {
     this.s.win.clearTimeout(this.clock);
     this.phase = "done";
     this.response = null;
-    this.s.show(text);
+    this.s.show(message);
     this.s.draw(this.s.status);
   }
 }

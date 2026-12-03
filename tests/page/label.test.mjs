@@ -9,7 +9,8 @@ import { messageFor, mount } from "../../src/dmf_init/approval/page/main.js";
 import { toB64url } from "../../src/dmf_init/approval/page/bytes.js";
 import { checkLabel, dayAndTime, proposeLabel } from "../../src/dmf_init/approval/page/label.js";
 import { runNewDevice } from "../../src/dmf_init/approval/page/newdevice.js";
-import { TEXT, makeLine, nameLine, secondPasskeyText } from "../../src/dmf_init/approval/page/text.js";
+import { TEXT, makeLine, nameLine, say } from "../../src/dmf_init/approval/page/text.js";
+import { statusLine } from "./support/message.mjs";
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
 import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
@@ -21,7 +22,7 @@ const LINK = "AAECAwQFBgcICQoLDA0ODw";
 /** Wait until the flow the button started has ended: the status no longer says it is waiting. */
 async function settled(page, limitMs = 10000) {
   const deadline = Date.now() + limitMs;
-  while (page.app.textContent.includes("Making the passkey. Confirm with your screen lock when asked.")) {
+  while (page.app.textContent.includes("Making the passkey. Confirm with your fingerprint, face, or PIN when asked.")) {
     if (Date.now() > deadline) {
       throw new Error(`the page flow was still waiting for the passkey prompt after ${limitMs} ms`);
     }
@@ -77,10 +78,9 @@ test("InvalidStateError on a later enrollment is W17, with the page's host and n
   }) });
   page.press("Make passkey");
   await settled(page);
-  const text = page.app.textContent;
-  assert.equal(text, secondPasskeyText(page.win.location.hostname));
-  assert.equal(text, "The browser didn't make a second passkey for approve.dmf.example.com. It does this when the "
-    + "password manager that the prompt used already holds an enrolled passkey for this address. Don't try again "
+  const text = statusLine(page);
+  assert.equal(text, say("secondPasskeyText", { host: page.win.location.hostname }).line);
+  assert.equal(text, "The browser didn't make a second passkey for approve.dmf.example.com. Don't try again "
     + "with the same password manager.");
   assert.equal(page.buttons().length, 0);
   assert.equal(page.app.find((n) => n.tag === "input").length, 0);
@@ -93,7 +93,7 @@ test("another error name on a later enrollment doesn't show W17", async () => {
     await assert.rejects(run(), (error) => {
       assert.equal(error.errorName, name);
       assert.notEqual(error.key, "secondPasskey");
-      assert.notEqual(messageFor(error, RP_ID), secondPasskeyText(RP_ID));
+      assert.notDeepEqual(messageFor(error, RP_ID), say("secondPasskeyText", { host: RP_ID }));
       return true;
     }, name);
   }
@@ -101,7 +101,7 @@ test("another error name on a later enrollment doesn't show W17", async () => {
 
 test("InvalidStateError on a first enrollment (no list sent) is a plain failure, not W17", async () => {
   const { run } = await setup({ failWith: failing("InvalidStateError") });
-  await assert.rejects(run(), (error) => error.key === "failed" && messageFor(error, RP_ID) === TEXT.failed);
+  await assert.rejects(run(), (error) => error.key === "failed" && messageFor(error, RP_ID).line === TEXT.failed);
 });
 
 test("no error name appears in any text of the page or in any request body", async () => {
@@ -117,7 +117,7 @@ test("no error name appears in any text of the page or in any request body", asy
     assert.ok(!JSON.stringify(posts).includes(name), name);
   }
   for (const value of Object.values(TEXT)) assert.ok(!/Error\b/.test(value));
-  assert.ok(!/Error\b/.test(secondPasskeyText("x")));
+  assert.ok(!/Error\b/.test(say("secondPasskeyText", { host: "x" }).line));
 });
 
 test("the excluded IDs appear in no text of the page (decision 134)", async () => {
@@ -133,7 +133,7 @@ test("the excluded IDs appear in no text of the page (decision 134)", async () =
   mount(failedPage.doc, failedPage.win, { runNewDevice: async () => failRun() });
   failedPage.press("Make passkey");
   await settled(failedPage);
-  assert.equal(failedPage.app.textContent, secondPasskeyText(RP_ID.replace(RP_ID, failedPage.win.location.hostname)));
+  assert.equal(statusLine(failedPage), say("secondPasskeyText", { host: failedPage.win.location.hostname }).line);
   for (const id of listed) assert.ok(!failedPage.app.textContent.includes(id));
 });
 
@@ -187,10 +187,10 @@ test("only the whole in-use answer stops the flow; any other answer is read as a
 });
 
 test("W19 is the plan's text and the flow's error shows it", () => {
-  const words = "A passkey with this name is already enrolled. Capital letters and extra spaces don't make a name "
-    + "different. Choose another name and try again.";
+  const words = "A passkey with this name is already enrolled. Choose another name.";
+  const detail = "Capital letters and extra spaces don't make a name different.";
   assert.equal(TEXT.labelInUse, words);
-  assert.equal(messageFor(new PageError("labelInUse")), words);
+  assert.deepEqual(messageFor(new PageError("labelInUse")), { line: words, detail });
 });
 
 test("surrounding spaces are trimmed and nothing else in the label changes", async () => {
@@ -207,7 +207,7 @@ test("a label outside the rule stops the flow before begin (case 53)", async () 
     await assert.rejects(run(label), (error) => error instanceof PageError && error.key === "label", String(label));
     assert.equal(posts.length, 0);
     assert.equal(credentials.calls.create.length, 0);
-    assert.match(messageFor(new PageError("label")), /^The name can have 1 to 40 characters/);
+    assert.match(messageFor(new PageError("label")).line, /^Use 1 to 40 characters/);
   }
   assert.throws(() => checkLabel(undefined), (error) => error.key === "label");
   assert.equal(checkLabel("x".repeat(40)), "x".repeat(40));
@@ -243,14 +243,14 @@ test("N1 has one text input with a visible label element, a proposal, maxlength 
   assert.equal(field.value, "iPad, Chrome, 2 Dec 21.45");
   const [name] = page.app.find((n) => n.tag === "label" && n.attributes.for === "label");
   assert.ok(name.textContent.length > 0);
-  assert.equal(nameLine("approve.dmf.example.com"), "If you already have a passkey for approve.dmf.example.com in the "
-    + "password manager that the prompt offers, you can cancel the prompt.");
+  assert.equal(nameLine("approve.dmf.example.com"), "If the prompt offers a passkey you already have for "
+    + "approve.dmf.example.com, you can cancel the prompt.");
   assert.ok(page.app.textContent.includes(nameLine(page.win.location.hostname)));
 });
 
 test("N1 shows its first sentence before the name field, at a first and a later enrollment", () => {
   assert.equal(makeLine("approve.dmf.example.com"),
-    "The next prompt asks for your screen lock to make a passkey for approve.dmf.example.com.");
+    "The next prompt asks for your fingerprint, face, or PIN to make a passkey for approve.dmf.example.com.");
   const first = fakePage(`#${LINK}.first`);
   mount(first.doc, first.win, {});
   const [code] = first.app.find((n) => n.attributes.id === "code");

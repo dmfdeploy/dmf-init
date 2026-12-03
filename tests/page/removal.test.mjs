@@ -11,33 +11,30 @@ import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, ORIGIN, OTHER_ID, PASSKEYS, RP_ID, SESSION, newDeviceService, serveFetch } from "./support/service.mjs";
 import { fromB64url, toB64url, utf8 } from "../../src/dmf_init/approval/page/bytes.js";
+import { infoNodes, screenText, textWithoutInfo } from "./support/message.mjs";
 import { until } from "./support/wait.mjs";
 
 const SECOND = "EBESExQVFhcYGRobHB0eHw";
 const ANNA = "Anna's iPad, 12 Nov 2026";
 const WORK = "Work laptop, 20 Nov 2026";
 const LIST_LINE = "These passkeys are enrolled. Choose the one to remove.";
-const R2_LINE = "Remove Anna's iPad, added 12 Nov 2026? If you remove it, it can no longer approve anything. "
-  + "If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't change them. "
-  + "The next prompt asks for your screen lock.";
+const R2_LINE = "Remove Anna's iPad, added 12 Nov 2026? It can no longer approve anything. Removing it doesn't change the recovery "
+  + "keys, and the next prompt asks for your fingerprint, face, or PIN.";
 const KEEP_TWO = "Keep at least two passkeys, so a lost device or account doesn't lock you out.";
 const WARNING_LINE = `⚠ Recommended: ${KEEP_TWO}`;
 const W18 = "This page didn't remove the passkey.";
 const REMOVED = "The passkey was removed.";
 const LAST = "The last passkey can't be removed. Add a passkey first.";
-const PENDING = "This change hasn't finished yet, and it may still finish. No other passkey can be added or removed "
-  + "until it does. Keep this screen open and tap 'Try again'. If it still hasn't finished, ask the person who runs "
-  + "the installation before you start anything new.";
-const NO_PASSKEY = "No passkey was used. If you cancelled, try again. If this device has no passkey for "
-  + `${RP_ID}, use a device that has one, so that you don't enroll again by mistake.`;
+const PENDING = "This change hasn't finished yet. Keep this screen open and tap 'Try again'.";
+const NO_PASSKEY = `The prompt returned no passkey. Try again, or use a device that has a passkey for ${RP_ID}.`;
 const OWN = "A passkey can't remove itself, so if you chose this device's own passkey, use another device.";
 const BYTES = fromB64url(CREDENTIAL_ID);
 
 const texts = (page) => page.buttons().map((b) => b.textContent);
 // What a screen says, apart from its buttons.
-const prose = (page) => page.app.children.filter((c) => c.tag !== "button").map((c) => c.textContent).join("");
+const prose = (page) => page.app.children.filter((c) => c.tag !== "button").map(textWithoutInfo).join("");
 const warnings = (page) => page.app.find((n) => n.attributes.class === "warning");
-const startScreen = (page) => /^What do you want to do\?/.test(page.app.textContent);
+const startScreen = (page) => /^What do you want to do\?/.test(screenText(page));
 const held = () => { const out = {}; out.promise = new Promise((resolve, reject) => { out.resolve = resolve; out.reject = reject; }); return out; };
 const sent = (run, step) => run.stand.posts.filter((p) => p.body.step === step);
 const steps = (run) => run.stand.posts.filter((p) => p.body.step === "remove-approve");
@@ -83,7 +80,7 @@ test("the name remove opens R1 and lists at once: one call with the session and 
   const run = await onList();
   assert.deepEqual(listings(run).map((p) => [p.path, p.body]), [["/v1/enroll/begin", { session: SESSION, step: "remove-approve" }]]);
   assert.deepEqual(texts(run.page), [ANNA, WORK]);
-  assert.ok(run.page.app.textContent.startsWith(LIST_LINE));
+  assert.ok(screenText(run.page).startsWith(LIST_LINE));
   assert.ok(!startScreen(run.page));
 });
 
@@ -93,7 +90,7 @@ test("S offers Remove a passkey as its fourth choice, and the choice shows R1 al
   assert.equal(run.stand.posts.length, 0);
   run.page.press("Remove a passkey");
   await until(() => texts(run.page).includes(ANNA), "R1's entries");
-  assert.ok(!run.page.app.textContent.includes("What do you want to do?"));
+  assert.ok(!screenText(run.page).includes("What do you want to do?"));
   assert.deepEqual(texts(run.page), [ANNA, WORK]);
 });
 
@@ -117,7 +114,7 @@ const strings = (value) => {
 test("no request carries a screen name in its URL, any body key or value, or any header", async () => {
   const run = await onR2();
   run.page.press("Remove");
-  await until(() => run.page.app.textContent.includes(REMOVED), "the result");
+  await until(() => screenText(run.page).includes(REMOVED), "the result");
   assert.equal(run.seen.length, 3); // the listing, the choice and the commit
   for (const { url, headers, body } of run.seen) {
     const { step, ...rest } = JSON.parse(body);
@@ -158,7 +155,7 @@ test("an entry without a label, without a date, or with a date outside the servi
   };
   for (const [name, entry] of Object.entries(bad)) {
     const run = await setup({ list: () => ({ raw: { passkeys: [good, entry, PASSKEYS[0]] } }) });
-    await until(() => run.page.app.textContent === TEXT.removeRefused, `W12 for ${name}`);
+    await until(() => screenText(run.page) === TEXT.removeRefused, `W12 for ${name}`);
     assert.deepEqual(texts(run.page), [], name);
     assert.deepEqual(choices(run), [], name);
   }
@@ -217,22 +214,22 @@ test("the IDs, labels and dates reach no attribute, no text outside their allowe
     await until(() => texts(run.page).includes("Remove"), "R2's button");
     assert.deepEqual(leaks(run.page, chosenEntry), []);
     run.page.press("Remove");
-    await until(() => run.page.app.textContent === REMOVED, "the result");
+    await until(() => screenText(run.page) === REMOVED, "the result");
     assert.deepEqual(leaks(run.page), []);
 
     const later = [["W12", { removal: () => "refuse" }, TEXT.removeRefused], ["W16", { removal: () => "unknown" }, null]];
     for (const [name, service, text] of later) {
       const second = await onR2(service);
       second.page.press("Remove");
-      await until(() => (text ? second.page.app.textContent === text : prose(second.page) === PENDING), name);
+      await until(() => (text ? screenText(second.page) === text : prose(second.page) === PENDING), name);
       assert.deepEqual(leaks(second.page), [], name);
     }
     const last = await setup({ list: () => [PASSKEYS[0]] });
-    await until(() => last.page.app.textContent === LAST, "W13");
+    await until(() => screenText(last.page) === LAST, "W13");
     assert.deepEqual(leaks(last.page), [], "W13");
     const ended = await onList();
     await ended.page.clock.advance(SESSION_MS);
-    assert.equal(ended.page.app.textContent, TEXT.otherEnded);
+    assert.equal(screenText(ended.page), TEXT.otherEnded);
     assert.deepEqual(leaks(ended.page), [], "W2");
   } finally {
     Object.assign(console, real);
@@ -242,7 +239,7 @@ test("the IDs, labels and dates reach no attribute, no text outside their allowe
 
 test("one passkey in the list shows W13 and no entry, with no timer left", async () => {
   const run = await setup({ list: () => [PASSKEYS[0]] });
-  await until(() => run.page.app.textContent === LAST, "W13");
+  await until(() => screenText(run.page) === LAST, "W13");
   assert.deepEqual(texts(run.page), []);
   assert.equal(run.page.clock.waiting, 0);
   assert.equal(choices(run).length, 0);
@@ -252,25 +249,15 @@ test("a refused listing shows W12 and nothing else, and a list outside its shape
   for (const list of [() => "refuse", () => ({ raw: { passkeys: "x" } }), () => ({ raw: { passkeys: [] } }),
     () => ({ raw: { passkeys: [{ id: "not base64!", label: "x", date: null }, PASSKEYS[1]] } })]) {
     const run = await setup({ list });
-    await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+    await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
     assert.deepEqual(texts(run.page), []);
     assert.equal(run.page.clock.waiting, 0);
   }
 });
 
-test("W12 in a removal keeps its whole text: W12's own words and the addition about this device's own passkey", () => {
-  assert.equal(TEXT.removeRefused, "This step was refused, and the service doesn't say why: the session may have ended, "
-    + "this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this "
-    + "change was refused. If an earlier try of this step got no answer, the change may already have been made, and this "
-    + "page can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
-    + "person who runs the installation. A passkey can't remove itself, so if you chose this device's own passkey, use another device.");
-});
-
-test("W12 in a removal holds the plan's words and the addition about this device's own passkey", () => {
-  assert.ok(TEXT.removeRefused.startsWith("This step was refused, and the service doesn't say why: the session may have ended, "
-    + "this link may be meant for a different step, the passkeys may have changed while you worked, or the record of this "
-    + "change was refused."));
-  assert.ok(TEXT.removeRefused.endsWith(`If this repeats, ask the person who runs the installation. ${OWN}`));
+test("W12 in a removal shows the refusal's short line and keeps the sentence about this device's own passkey in the detail", () => {
+  assert.equal(TEXT.removeRefused, "The service refused this step. Don't start a new session until you know the result.");
+  assert.equal(TEXT.removeRefusedDetail, `${OWN} If this repeats, ask the person who runs the installation.`);
 });
 
 test("R1 ends with W2's text at the 10 minutes by the page's clock, sends nothing more and leaves no timer", async () => {
@@ -279,23 +266,23 @@ test("R1 ends with W2's text at the 10 minutes by the page's clock, sends nothin
   assert.deepEqual(texts(run.page), [ANNA, WORK]);
   const old = run.page.buttons();
   await run.page.clock.advance(1);
-  assert.equal(run.page.app.textContent, TEXT.otherEnded);
+  assert.equal(screenText(run.page), TEXT.otherEnded);
   assert.equal(run.page.clock.waiting, 0);
   const count = run.stand.posts.length;
   for (const button of old) button.click();
   await run.page.clock.advance(SESSION_MS);
   assert.equal(run.stand.posts.length, count);
-  assert.equal(run.page.app.textContent, TEXT.otherEnded);
+  assert.equal(screenText(run.page), TEXT.otherEnded);
 });
 
 test("R1's clock runs from the time the page read the link, and also while the list loads", async () => {
   const gate = held();
   const run = await setup({ list: () => () => gate.promise });
   await run.page.clock.advance(SESSION_MS);
-  assert.equal(run.page.app.textContent, TEXT.otherEnded);
+  assert.equal(screenText(run.page), TEXT.otherEnded);
   gate.resolve(PASSKEYS);
   await landed(run, "replaced", 0);
-  assert.equal(run.page.app.textContent, TEXT.otherEnded);
+  assert.equal(screenText(run.page), TEXT.otherEnded);
   assert.deepEqual(texts(run.page), []);
 });
 
@@ -327,7 +314,7 @@ test("a second tap on an entry while the choice call is open sends one call", as
 test("a refused choice shows W12 alone", async () => {
   const run = await onList({ choice: () => "refuse" });
   run.page.press(ANNA);
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   assert.deepEqual(texts(run.page), []);
   assert.equal(run.credentials.calls.get.length, 0);
 });
@@ -337,7 +324,7 @@ test("R2 has no clock: after the 10 minutes a tap on Remove still sends the requ
   await run.page.clock.advance(SESSION_MS * 2);
   assert.equal(prose(run.page), R2_LINE + WARNING_LINE);
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(finishes(run).length, 1);
 });
 
@@ -345,7 +332,7 @@ test("a refusal after the 10 minutes at R2 shows W12", async () => {
   const run = await onR2({ removal: () => "refuse" });
   await run.page.clock.advance(SESSION_MS * 2);
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
 });
 
 // ---- the commit ----
@@ -353,7 +340,7 @@ test("a refusal after the 10 minutes at R2 shows W12", async () => {
 test("Remove asks for one prompt with the offered list, then commits with the response, and says removed alone", async () => {
   const run = await onR2();
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(run.credentials.calls.get.length, 1);
   const { publicKey } = { publicKey: run.credentials.calls.get[0] };
   assert.deepEqual(publicKey.allowCredentials.map((c) => c.id), [CREDENTIAL_ID, OTHER_ID].sort().map(fromB64url));
@@ -371,11 +358,11 @@ test("while the prompt is open a second tap on Remove asks for no second prompt"
   run.page.win.navigator.credentials.get = async (options) => { await gate.promise; return real(options); };
   const remove = run.page.buttons()[0];
   remove.click();
-  await until(() => run.page.app.textContent.includes(TEXT.removing), "the waiting text");
+  await until(() => screenText(run.page).includes(TEXT.removing), "the waiting text");
   remove.click();
   remove.click();
   gate.resolve();
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(finishes(run).length, 1);
 });
 
@@ -383,17 +370,17 @@ test("while Remove waits, the page says so", async () => {
   const gate = held();
   const run = await onR2({ removal: () => () => gate.promise });
   run.page.press("Remove");
-  await until(() => run.page.app.textContent.endsWith(TEXT.removing), "the waiting text");
+  await until(() => screenText(run.page).endsWith(TEXT.removing), "the waiting text");
   assert.equal(TEXT.removing, "Removing the passkey. Keep this page open.");
   gate.resolve("done");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
 });
 
 test("a message that fails the device check shows W18 alone: no prompt, no finish, no button", async () => {
   const fix = { edit: (answer) => ({ ...answer, message: { ...answer.message, recipient: "A".repeat(43) } }) };
   const run = await onR2({ choice: () => fix });
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === W18, "W18");
+  await until(() => screenText(run.page) === W18, "W18");
   assert.equal(run.credentials.calls.get.length, 0);
   assert.equal(finishes(run).length, 0);
   assert.deepEqual(texts(run.page), []);
@@ -404,7 +391,7 @@ test("a plain error before the prompt, from a credential ID that isn't base64url
   const run = await onR2();
   run.removal.chosen = { ...run.removal.chosen, id: "not base64url!" };
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === W18, "W18");
+  await until(() => screenText(run.page) === W18, "W18");
   assert.equal(run.credentials.calls.get.length, 0);
   assert.equal(finishes(run).length, 0);
   assert.deepEqual(texts(run.page), []);
@@ -423,11 +410,11 @@ test("a plain error while the page reads a result that the stand-in's prompt ret
   run.page.press("Remove");
   await until(() => run.ran.failed > 0, "the failure");
   assert.equal(run.credentials.calls.get.length, 1);
-  assert.notEqual(run.page.app.textContent, W18);
+  assert.notEqual(screenText(run.page), W18);
   assert.ok(texts(run.page).includes("Remove"));
   assert.equal(finishes(run).length, 0);
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(run.credentials.calls.get.length, 2);
   assert.equal(finishes(run).length, 1);
 });
@@ -438,7 +425,8 @@ test("a list of two entries shows the warning once under R2's sentence, before R
   const run = await onR2();
   assert.equal(warnings(run.page).length, 1);
   assert.equal(warnings(run.page)[0].textContent, WARNING_LINE);
-  assert.deepEqual(run.page.app.children.map((c) => c.textContent).filter(Boolean), [R2_LINE, WARNING_LINE, "Remove"]);
+  assert.deepEqual(run.page.app.children.map(textWithoutInfo).filter(Boolean), [R2_LINE, WARNING_LINE, "Remove"]);
+  assert.equal(infoNodes(run.page).length, 1); // the question's detail; the removal's warning has none
 });
 
 test("a list of three entries shows no warning at R2", async () => {
@@ -453,7 +441,7 @@ test("a list of three entries shows no warning at R2", async () => {
 
 test("a list of one entry shows W13 and no R2 warning", async () => {
   const run = await setup({ list: () => [PASSKEYS[0]] });
-  await until(() => run.page.app.textContent === LAST, "W13");
+  await until(() => screenText(run.page) === LAST, "W13");
   assert.equal(warnings(run.page).length, 0);
 });
 
@@ -461,7 +449,7 @@ test("after a removal no warning shows", async () => {
   const run = await onR2();
   assert.equal(warnings(run.page).length, 1);
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(warnings(run.page).length, 0);
 });
 
@@ -470,10 +458,10 @@ test("the warning at R2 never blocks Remove: it stays through a failed prompt an
   const cancelled = Object.assign(new Error("x"), { name: "NotAllowedError" });
   const run = await onR2({}, { auth: { failWith: () => (++attempts === 1 ? cancelled : null) } });
   run.page.press("Remove");
-  await until(() => run.page.app.textContent.includes(NO_PASSKEY), "W11");
+  await until(() => screenText(run.page).includes(NO_PASSKEY), "W11");
   assert.equal(warnings(run.page).length, 1);
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
 });
 
 test("a failed prompt shows W11 with this page's host, keeps R2 and lets Remove work again", async () => {
@@ -481,18 +469,18 @@ test("a failed prompt shows W11 with this page's host, keeps R2 and lets Remove 
     let attempts = 0;
     const run = await onR2({}, { auth: { failWith: (kind) => (++attempts === 1 ? error : null) } });
     run.page.press("Remove");
-    await until(() => run.page.app.textContent.includes(NO_PASSKEY), "W11");
-    assert.ok(run.page.app.textContent.startsWith("Remove Anna's iPad"));
+    await until(() => screenText(run.page).includes(NO_PASSKEY), "W11");
+    assert.ok(screenText(run.page).startsWith("Remove Anna's iPad"));
     assert.equal(finishes(run).length, 0);
     run.page.press("Remove");
-    await until(() => run.page.app.textContent === REMOVED, "the result");
+    await until(() => screenText(run.page) === REMOVED, "the result");
   }
 });
 
 test("a result that is not a platform passkey keeps its merged text at R2", async () => {
   const run = await onR2({}, { auth: { attachment: "cross-platform" } });
   run.page.press("Remove");
-  await until(() => run.page.app.textContent.includes(TEXT.attachment), "the attachment text");
+  await until(() => screenText(run.page).includes(TEXT.attachment), "the attachment text");
   assert.equal(finishes(run).length, 0);
   assert.ok(texts(run.page).includes("Remove"));
 });
@@ -500,9 +488,9 @@ test("a result that is not a platform passkey keeps its merged text at R2", asyn
 test("a refused finish shows W12 alone", async () => {
   const run = await onR2({ removal: () => "refuse" });
   run.page.press("Remove");
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   assert.deepEqual(texts(run.page), []);
-  assert.ok(!run.page.app.textContent.includes(REMOVED));
+  assert.ok(!screenText(run.page).includes(REMOVED));
 });
 
 test("a 200 finish answer with no recognized result shows W16 with Try again alone, and Try again with done says removed after one prompt", async () => {
@@ -512,7 +500,7 @@ test("a 200 finish answer with no recognized result shows W16 with Try again alo
     await until(() => prose(run.page) === PENDING, "W16");
     assert.deepEqual(texts(run.page), ["Try again"]);
     run.page.press("Try again");
-    await until(() => run.page.app.textContent === REMOVED, "the result");
+    await until(() => screenText(run.page) === REMOVED, "the result");
     assert.equal(run.credentials.calls.get.length, 1, JSON.stringify(raw));
     assert.equal(finishes(run).length, 2);
     assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
@@ -530,7 +518,7 @@ test("unknown shows W16 with Try again, which resends the kept response with no 
   await until(() => run.ran.settle === 2, "the page to take the second answer");
   assert.equal(prose(run.page), PENDING);
   run.page.press("Try again");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(run.credentials.calls.get.length, 1);
   assert.equal(finishes(run).length, 3);
   assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
@@ -547,7 +535,7 @@ test("a 200 answer with no recognized result on Try again leaves W16 with a Try 
     assert.equal(prose(run.page), PENDING, JSON.stringify(raw));
     assert.deepEqual(texts(run.page), ["Try again"]);
     run.page.press("Try again");
-    await until(() => run.page.app.textContent === REMOVED, "the result");
+    await until(() => screenText(run.page) === REMOVED, "the result");
     assert.equal(run.credentials.calls.get.length, 1);
     assert.equal(finishes(run).length, 3);
   }
@@ -567,7 +555,7 @@ test("a 200 finish answer with a body that can't be parsed shows W16, and Try ag
   await until(() => prose(run.page) === PENDING, "W16");
   assert.deepEqual(texts(run.page), ["Try again"]);
   run.page.press("Try again");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(run.credentials.calls.get.length, 1);
   assert.equal(finishes(run).length, 2);
   assert.deepEqual(finishes(run)[1].body, finishes(run)[0].body);
@@ -591,7 +579,7 @@ test("a network failure on finish shows W16, and Try again resends the kept resp
   assert.equal(prose(run.page), PENDING);
   assert.deepEqual(texts(run.page), ["Try again"]);
   run.page.press("Try again");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
   assert.equal(run.credentials.calls.get.length, 1);
   assert.equal(bodies.length, 3);
   assert.deepEqual(bodies, [bodies[0], bodies[0], bodies[0]]);
@@ -619,7 +607,7 @@ test("a double tap on Try again makes one call", async () => {
   again.click();
   assert.equal(finishes(run).length, 2);
   gate.resolve("done");
-  await until(() => run.page.app.textContent === REMOVED, "the result");
+  await until(() => screenText(run.page) === REMOVED, "the result");
 });
 
 test("a refusal at the retry shows W12 alone and keeps no response to resend", async () => {
@@ -628,7 +616,7 @@ test("a refusal at the retry shows W12 alone and keeps no response to resend", a
   await until(() => prose(run.page) === PENDING, "W16");
   const again = run.page.buttons()[0];
   again.click();
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   again.click();
   assert.equal(finishes(run).length, 2);
 });
@@ -643,7 +631,7 @@ const notJson = () => ({ status: 200, json: async () => JSON.parse("{\"passkeys\
 
 test("a 200 listing answer whose body isn't JSON shows W12 and no button", async () => {
   const run = await setup({}, { wrap: answering(isListing, notJson) });
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   assert.deepEqual(texts(run.page), []);
   assert.equal(run.page.clock.waiting, 0);
 });
@@ -651,7 +639,7 @@ test("a 200 listing answer whose body isn't JSON shows W12 and no button", async
 test("a 200 choice answer whose body isn't JSON shows W12 and no Remove", async () => {
   const run = await onList({}, { wrap: answering(isChoice, notJson) });
   run.page.press(ANNA);
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   assert.ok(!texts(run.page).includes("Remove"));
   assert.deepEqual(texts(run.page), []);
   assert.equal(run.page.clock.waiting, 0);
@@ -661,7 +649,7 @@ test("a 200 choice answer whose body isn't JSON shows W12 and no Remove", async 
 test("an error that isn't a refusal, thrown from the listing call of a current flow, shows W12", async () => {
   const unreadable = () => ({ get status() { throw new TypeError("no status"); } });
   const run = await setup({}, { wrap: answering(isListing, unreadable) });
-  await until(() => run.page.app.textContent === TEXT.removeRefused, "W12");
+  await until(() => screenText(run.page) === TEXT.removeRefused, "W12");
   assert.deepEqual(texts(run.page), []);
   assert.equal(run.page.clock.waiting, 0);
 });
@@ -747,7 +735,7 @@ test("a finish answer that arrives after a newer link draws nothing, keeps no re
     gate.resolve(late);
     await landed(run, "settle", before);
     assert.ok(startScreen(run.page));
-    assert.ok(!run.page.app.textContent.includes(REMOVED));
+    assert.ok(!screenText(run.page).includes(REMOVED));
     assert.equal(state(run.removal), kept, JSON.stringify(late));
     assert.equal(finishes(run).length, 1);
   }
@@ -810,7 +798,7 @@ const replacedDuringCheck = async (settle) => {
     await hold.ended;
     assert.equal(attempts, 0);
     assert.ok(startScreen(run.page));
-    assert.ok(!run.page.app.textContent.includes(W18));
+    assert.ok(!screenText(run.page).includes(W18));
     assert.equal(run.credentials.calls.get.length, 0);
     assert.equal(finishes(run).length, 0);
     assert.equal(run.stand.posts.length, posts);
@@ -898,7 +886,7 @@ test("W2 never shows for a replaced session while R1's clock runs", async () => 
   const run = await onList();
   run.page.follow(`#${SECOND}`);
   await run.page.clock.advance(SESSION_MS * 2);
-  assert.ok(!run.page.app.textContent.includes(TEXT.otherEnded));
+  assert.ok(!screenText(run.page).includes(TEXT.otherEnded));
   assert.ok(startScreen(run.page));
   assert.equal(run.stand.posts.length, 1);
 });
