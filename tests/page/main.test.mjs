@@ -1513,3 +1513,11 @@ test("Type the code again, case 7: a first enrollment refused after a newer link
   await new Promise((resolve) => setTimeout(resolve, 20)); // the button would be drawn right after the flow ends
   assert.equal(hasAgain(page), false);
 });
+
+test("Type the code again, case 8: an emptied name field and a tap on Make passkey show the name message and no button", async () => {
+  const { page } = await refusedOnce();
+  fields(page)[0].value = "";
+  page.press(MAKE);
+  assert.equal(statusOf(page), TEXT.label);
+  assert.equal(hasAgain(page), false);
+});
