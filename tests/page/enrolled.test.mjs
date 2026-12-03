@@ -144,7 +144,7 @@ test("a copy that doesn't open ends the flow before any second request", async (
   assert.equal(posts.filter((post) => post === "finish:enroll-approve").length, 1);
 });
 
-test("the secret and the keys reach no URL, log or storage, on success, on refusal and on a retry", async () => {
+test("the secret reaches no URL, log or storage write, on success, on refusal and on a retry", async () => {
   const written = [];
   const spy = { setItem: (...args) => written.push(args), getItem: () => null, removeItem() {}, clear() {} };
   const saved = { local: globalThis.localStorage, session: globalThis.sessionStorage, cookie: globalThis.document };

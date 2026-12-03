@@ -9,13 +9,15 @@
 // The assertion goes to the service in the first request of `enroll-approve`. The service answers
 // with this passkey's own copy and a one-time secret. The page opens that copy with this
 // assertion's PRF output, seals the same keys to the new passkey's key, and sends the second
-// request with the new copy and the secret. The secret, the opened keys and the second request's
-// body live in memory only. The page wipes the opened keys as soon as it has sealed the new copy.
-// It keeps the body until `done`, a refused second send, the session's 10 minutes or a newer link,
-// whichever comes first. A lost answer or "not finished" keeps the body
-// and waits for a tap (`env.tryAgain`): the tap asks the result call first, and sends the same body
-// again only after "not yet". A refused second request spends the secret, so the page drops the
-// body and asks the result call once more before it ends the enrollment.
+// request with the new copy and the secret. The page wipes the opened keys as soon as it has sealed
+// the new copy. It keeps the secret and the second request's body in memory only, until `done`, a
+// refused second send, the session's 10 minutes by its own clock or a newer link ends the flow.
+// `env.within` races each request of this part against that end, so the flow stops at once even
+// while a call is in flight, and a late answer changes nothing.
+//
+// A lost answer or "not finished" waits for a tap (`env.tryAgain`). The tap asks the result call
+// first, and sends the same body again only after "not yet". A refused second send spends the
+// secret: the page drops the body and the secret, and asks the result call once more.
 
 import { fromB64url, toB64url } from "./bytes.js";
 import { checkBinding, readEvidence, sameCredential } from "./bindcheck.js";
@@ -34,10 +36,13 @@ const ENROLL = {
 /** A request of the approving device: a refusal gets W12. */
 const send = (env, path, body) => postRefusing(env, path, body, () => new PageError("refused"));
 
+/** `call` raced against the end of the session's 10 minutes and a newer link, when the page gives `env.within`. */
+const within = (env, call) => (env.within ? env.within(call) : call);
+
 /** The second request. A refusal is `abandoned`, "not finished" is `removePending`, and a lost answer stays a `NoAnswer`. */
 async function sendCopy(env, body) {
   try {
-    const answer = await env.post(ENROLL.finish, body);
+    const answer = await within(env, env.post(ENROLL.finish, body));
     if (answer.result === "done") return;
     throw answer.result === "unknown" ? new PageError("removePending") : new Error("the service didn't finish the enrollment");
   } catch (error) {
@@ -51,9 +56,9 @@ const open = (error) => error instanceof NoAnswer || (error instanceof PageError
 /** Ask the result call once. A refusal or a lost answer comes back as a value, and any other error throws. */
 const asked = (check) => check().catch((error) => { if (error instanceof Refused) return error; throw error; });
 
-/** The secret is spent. Drop the body and ask once: `done` is success, a lost answer waits for a tap that only checks, and the rest is `abandoned`. */
+/** The secret is spent. Drop it and the body, and ask once: `done` is success, a lost answer waits for a tap that only checks, and the rest is `abandoned`. */
 async function afterRefusal(held, check) {
-  held.body = null;
+  held.body = held.secret = null;
   const answer = await asked(check);
   if (answer === "done") return null;
   return answer instanceof NoAnswer ? answer : new PageError("abandoned");
@@ -75,10 +80,7 @@ async function sendKept(env, held, check) {
 async function tap(env, held, check) {
   const answer = await asked(check);
   if (answer === "done") return null;
-  if (answer === "not-yet" && held.body) {
-    // The page's clock may have passed the 10 minutes during the check: the body is dropped, not sent.
-    return env.timeUp?.() ? new PageError("otherEnded") : sendKept(env, held, check);
-  }
+  if (answer === "not-yet" && held.body) return sendKept(env, held, check);
   if (answer instanceof NoAnswer) return answer;
   if (answer instanceof Refused && held.body) return new PageError("refused");
   return new PageError("abandoned");
@@ -86,11 +88,11 @@ async function tap(env, held, check) {
 
 /** Send the second request, then wait for a tap after each lost answer or "not finished" until the result is known. */
 async function finishCopy(env, session, kept, held) {
-  const check = () => askResult(env, session, toB64url(kept.credentialId));
+  const check = () => within(env, askResult(env, session, toB64url(kept.credentialId)));
   let failure = await sendKept(env, held, check);
   while (failure) {
     if (!env.tryAgain || !open(failure)) throw failure;
-    await env.tryAgain(failure);
+    await within(env, env.tryAgain(failure));
     failure = await tap(env, held, check);
   }
 }
@@ -142,8 +144,8 @@ async function approvingAssertion(env, begun) {
  * fingerprint and resolves true when the administrator says it matches, `approve`, which resolves
  * when the administrator taps "Approve" (its argument is the error of a failed prompt to show), and optionally `group`
  * (`"new"` or an existing group the service listed), `waitForCredential`, which makes the first
- * `credential` call, and optionally `timeUp`, which says whether the page's clock has passed the 10 minutes, and `tryAgain`, which resolves at a tap on "Try again" (its argument
- * is the failure to show) and rejects when the wait ends. Returns `{ groups }`.
+ * `credential` call, and optionally `within`, which races a call against the end of the session (it rejects with the end's error), and `tryAgain`, which resolves at a tap on "Try again" (its argument
+ * is the failure to show). Returns `{ groups }`.
  */
 export async function runEnrolled(env, session) {
   // The first call may repeat while the new device finishes its steps: `env.waitForCredential`

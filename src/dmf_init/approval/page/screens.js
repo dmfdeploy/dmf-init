@@ -199,7 +199,7 @@ export class Screens {
       this.env.approve = (failure) => this.approval(failure);
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
       this.env.tryAgain = (failure) => this.tryAgain(failure);
-      this.env.timeUp = () => this.a2Ended;
+      this.env.within = (call) => this.within(call);
       let groups;
       try {
         ({ groups } = await this.flows.runEnrolled(this.env, this.session));
@@ -227,42 +227,46 @@ export class Screens {
     });
   }
 
-  /**
-   * A2 after a lost answer or "not finished": the text of `failure` and "Try again". Resolves at the tap,
-   * which shows the wait text. The page's own clock rejects it at the 10 minutes, and a newer link at once.
-   */
+  /** A2 after a lost answer or "not finished": the text of `failure` and "Try again". Resolves at the tap, which shows the wait text. */
   tryAgain(failure) {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       if (!this.isCurrent()) throw this.replaced();
-      const { win } = this;
-      this.a2Timer ??= win.setTimeout(() => {
-        this.a2Ended = true;
-        this.a2Reject?.(new PageError("otherEnded"));
-      }, Math.max(SESSION_MS - (win.performance.now() - this.startedAt), 0));
-      if (this.a2Ended) throw new PageError("otherEnded");
-      this.a2Reject = reject;
       const tap = this.button(TEXT.tryAgainButton, () => {
-        this.a2Reject = null;
         this.show(say("a2Wait"));
         this.draw(this.approving, this.status);
         resolve();
       });
-      this.show(messageFor(failure, win.location.hostname));
+      this.show(messageFor(failure, this.win.location.hostname));
       this.draw(this.approving, tap, this.status);
     });
   }
 
-  /** Stop A2's clock. The `finally` of the A2 flow calls it however the flow ends, and so does `drop`. */
-  endA2Wait() {
-    this.win.clearTimeout(this.a2Timer);
-    this.a2Timer = this.a2Reject = null;
-    this.a2Ended = false;
+  /**
+   * Race `call` against the end of A2's session. The first call starts the page's own clock, and the
+   * race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
+   */
+  within(call) {
+    if (!this.a2End) {
+      this.a2End = new Promise((_, reject) => {
+        this.a2Stop = reject;
+        this.a2Timer = this.win.setTimeout(() => reject(new PageError("otherEnded")),
+          Math.max(SESSION_MS - (this.win.performance.now() - this.startedAt), 0));
+      });
+      this.a2End.catch(() => {}); // a loss that no call is waiting on is no unhandled rejection
+    }
+    return Promise.race([call, this.a2End]);
   }
 
-  /** A newer link replaces this session: drop every kept answer and timer. A waiting tap ends the flow, which drops the body. */
+  /** Stop A2's clock and forget its ending. The `finally` of the A2 flow calls it however the flow ends. */
+  endA2Wait() {
+    this.win.clearTimeout(this.a2Timer);
+    this.a2Timer = this.a2Stop = this.a2End = null;
+  }
+
+  /** A newer link replaces this session: the removal drops its answer, and a running A2 flow ends at once and drops its own. */
   drop() {
     this.removal.drop();
-    this.a2Reject?.(this.replaced());
+    this.a2Stop?.(this.replaced());
     this.endA2Wait();
   }
 
