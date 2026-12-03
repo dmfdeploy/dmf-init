@@ -1,4 +1,4 @@
-// The table of texts (`text.js`): its shape, the keys that the code reads, and the five texts that
+// The table of texts (`text.js`): its shape, its placeholders and `fill`, and the five texts that
 // the code used to join from parts. No test here knows a browser; each reads the table or runs the
 // code that shows a text.
 
@@ -19,7 +19,7 @@ import { until } from "./support/wait.mjs";
 
 const PAGE = new URL("../../src/dmf_init/approval/page/", import.meta.url);
 const NAMES = ["host", "characters", "label", "date"];
-// The names that the caller of each text fills. A text with no entry here has no placeholder.
+// The test's own list of the placeholder names per key, not what a caller fills. A text with no entry here has no placeholder.
 const FILLED = {
   makeLine: ["host"], nameLine: ["host"], secondPasskeyText: ["host"], noPasskeyText: ["host"],
   approveNoPasskeyText: ["host"], compareLineFirst: ["characters"], compareLineLater: ["characters"],
@@ -35,7 +35,7 @@ test("every key of the table holds a non-empty string", () => {
   }
 });
 
-test("each string of the table sits on a line of its own: one key, one string, no joining", () => {
+test("each string of the table sits on a line of its own: one key, one string, no joining, and the table has more than 60 lines", () => {
   const lines = source("text.js").split("\n");
   const body = lines.slice(lines.indexOf("export const TEXT = {") + 1, lines.indexOf("};"));
   assert.ok(body.length > 60);
@@ -89,7 +89,7 @@ const W12 = "This step was refused, and the service doesn't say why: the session
   + "can't tell. The list at the start of a removal shows which passkeys are enrolled. If this repeats, ask the "
   + "person who runs the installation.";
 
-test("the second-passkey warning shows its sentence, the one-sentence rule and the unverified count, whole", () => {
+test("the second-passkey warning shows its sentence, the one-sentence rule and the unverified count, whole, and the removal's warning holds the one sentence alone with the same icon and word", () => {
   assert.deepEqual(secondPasskeyWarning(null), {
     icon: "⚠", word: "Recommended",
     text: `Add a passkey that lives in another account. ${KEEP_TWO} The count of passkeys per account is reported by you and isn't verified.`,
