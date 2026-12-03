@@ -29,7 +29,7 @@ test("Reference line text", () => {
   assert.equal(TEXT.referenceLine, "Reference: {reference}");
 });
 
-test("messageFor gives each of the seven keys of a check its own key as the reference", () => {
+test("The reference is the key: messageFor for five PageError keys, a PageError mismatch and a plain error, and sayChecked for removeNotDone", () => {
   for (const key of CHECKED.filter((k) => k !== "mismatch" && k !== "removeNotDone")) {
     assert.equal(messageFor(new PageError(key)).reference, key, key);
   }
@@ -38,7 +38,7 @@ test("messageFor gives each of the seven keys of a check its own key as the refe
   assert.equal(sayChecked("removeNotDone").reference, "removeNotDone");
 });
 
-test("messageFor keeps the short line and the detail of a key that has a reference", () => {
+test("messageFor keeps the short line and the detail of missingOutput, attachment, binding and mismatch", () => {
   for (const key of DETAILED) {
     const message = messageFor(new PageError(key));
     assert.equal(message.line, TEXT[key], key);
@@ -46,7 +46,7 @@ test("messageFor keeps the short line and the detail of a key that has a referen
   }
 });
 
-test("a refusal of each kind, a lost answer, the clock's texts and the other keys give no reference", () => {
+test("No reference for Refused, NoAnswer, RegisterRefused, the keys refused, abandoned, failed, cancelled and secondPasskey, and the texts endedFirst and endedLater", () => {
   const errors = [new Refused("x"), new NoAnswer("x"), new RegisterRefused("x"), new PageError("refused"),
     new PageError("abandoned"), new PageError("failed"), new PageError("cancelled"), new PageError("secondPasskey")];
   for (const error of errors) {
@@ -56,7 +56,7 @@ test("a refusal of each kind, a lost answer, the clock's texts and the other key
   assert.equal(sayChecked("endedLater").reference, undefined);
 });
 
-test("a message with a detail and a reference shows one symbol: the detail first, then the reference line", async () => {
+test("binding shows one symbol: the detail first, then the reference line", async () => {
   const page = makePage([new PageError("binding")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the info symbol");
@@ -64,7 +64,7 @@ test("a message with a detail and a reference shows one symbol: the detail first
   assert.deepEqual(paragraphsOf(page), [[TEXT.bindingDetail, "Reference: binding"]]);
 });
 
-test("a message with a reference and no detail shows one symbol that holds the reference line alone", async () => {
+test("algorithm and noPrf each show one symbol that holds the reference line alone", async () => {
   for (const key of ["algorithm", "noPrf"]) {
     const page = makePage([new PageError(key)]);
     page.press("Make passkey");
@@ -80,6 +80,7 @@ test("the status paragraph holds the short line alone when the message has a ref
   await until(() => infoNodes(page).length === 1, "the info symbol");
   assert.equal(statusLine(page), TEXT.mismatch);
   assert.ok(!statusLine(page).includes("Reference"));
+  assert.deepEqual(paragraphsOf(page), [[TEXT.mismatchDetail, "Reference: mismatch"]]);
 });
 
 test("a plain error on the make screen shows the reference mismatch", async () => {
