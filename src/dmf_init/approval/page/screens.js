@@ -110,6 +110,7 @@ export class Screens {
     this.show();
     const make = this.button(TEXT.makeButton, () => {
       if (this.making) return; // a click while a flow runs starts nothing
+      again?.remove();
       try {
         checkLabel(label.value);
       } catch {
@@ -117,7 +118,6 @@ export class Screens {
         return;
       }
       this.making = true;
-      again?.remove();
       this.run(async () => {
         try {
           this.show(say("making"));
