@@ -5,6 +5,7 @@
 // the plain set below, the first an ASCII letter or digit. The service's refusal is the check
 // that counts; the page checks first so a wrong name stops before any call.
 
+import { TEXT } from "./text.js";
 import { PageError } from "./webauthn.js";
 
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ,'.-]{0,39}$/;
@@ -34,7 +35,7 @@ export function proposeLabel(userAgent, date) {
   const agent = typeof userAgent === "string" ? userAgent : "";
   const device = wordFor(DEVICES, agent);
   const browser = wordFor(BROWSERS, agent);
-  return `${device && browser ? `${device}, ${browser}` : "This device"}, ${dayAndTime(date)}`;
+  return `${device && browser ? `${device}, ${browser}` : TEXT.defaultLabelFallback}, ${dayAndTime(date)}`;
 }
 
 /** The label with its surrounding ASCII spaces (U+0020) trimmed, or a `PageError` when it breaks the rule. */

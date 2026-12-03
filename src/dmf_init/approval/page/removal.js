@@ -15,7 +15,7 @@ import { prfSalt } from "./hpke.js";
 import { deviceCheck } from "./message.js";
 import { plain, readList } from "./passkeylist.js";
 import { SESSION_MS } from "./result.js";
-import { TEXT, noPasskeyText, removeLine } from "./text.js";
+import { TEXT, fill, noPasskeyText, removeLine } from "./text.js";
 import { removalWarning } from "./warning.js";
 import { PageError, assertion } from "./webauthn.js";
 
@@ -59,7 +59,7 @@ export class Removal {
     this.phase = "list";
     this.count = entries.length;
     this.s.status.textContent = "";
-    const rows = entries.map((entry) => this.s.button(`${entry.label}, ${entry.date}`, () => this.choose(entry)));
+    const rows = entries.map((entry) => this.s.button(fill(TEXT.removeListButton, entry), () => this.choose(entry)));
     this.s.draw(this.s.el("p", TEXT.removeList), ...rows, this.s.status);
   }
 
@@ -95,12 +95,11 @@ export class Removal {
     this.s.win.clearTimeout(this.clock);
     this.phase = "confirm";
     const { label, date } = this.chosen;
-    const subject = `${label}, added ${date}`;
     this.s.status.textContent = "";
     // Case 78: the warning shows only when the list held exactly two entries, because the removal leaves one.
     const found = this.count === 2 ? removalWarning() : null;
     const warning = found ? [this.s.el("p", `${found.icon} ${found.word}: ${found.text}`, { class: "warning" })] : [];
-    this.s.draw(this.s.el("p", removeLine(subject)), ...warning, this.s.button("Remove", () => this.remove()), this.s.status);
+    this.s.draw(this.s.el("p", removeLine(label, date)), ...warning, this.s.button(TEXT.removeButton, () => this.remove()), this.s.status);
   }
 
   /**
@@ -182,7 +181,7 @@ export class Removal {
   pending() {
     this.phase = "unknown";
     this.s.show(TEXT.removePending);
-    this.s.draw(this.s.status, this.s.button("Try again", () => this.retry()));
+    this.s.draw(this.s.status, this.s.button(TEXT.tryAgainButton, () => this.retry()));
   }
 
   /** A call or a check ended with `error` while the view was in `phase`. */
