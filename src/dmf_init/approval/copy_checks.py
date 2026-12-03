@@ -28,6 +28,9 @@ class CopyCheckRefused(ValueError):
     """A check failed. The text is fixed and holds no value from the evidence."""
 
 
+UNREADABLE = "the first credential's evidence can't be read"
+
+
 def _unb64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
@@ -51,10 +54,10 @@ def _message_bytes(message: dict, credential_id: bytes, pk: bytes) -> bytes:
     return data
 
 
-def _check_assertion(bind: dict, data: bytes, cose_key: bytes, public_key: bytes) -> None:
+def _check_assertion(response: AssertionResponse, data: bytes, cose_key: bytes,
+                     public_key: bytes) -> None:
     """Check 3: the challenge, the user-verified flag (G6), the COSE key and the signature."""
-    authenticator_data = _unb64url(bind["authenticator_data"])
-    client_data = _unb64url(bind["client_data_json"])
+    authenticator_data, client_data = response.authenticator_data, response.client_data_json
     challenge = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
     try:
         sent = json.loads(client_data).get("challenge")
@@ -68,7 +71,6 @@ def _check_assertion(bind: dict, data: bytes, cose_key: bytes, public_key: bytes
     point = b"\x04" + cose_key[len(COSE_PREFIX):][:32] + cose_key[-32:]
     if point != public_key:
         _refuse(3, "the COSE key isn't the public key")
-    response = AssertionResponse(b"", client_data, authenticator_data, _unb64url(bind["signature"]))
     try:
         _check_signature(point, response)
     except Refusal:
@@ -82,11 +84,20 @@ def check_first_credential(evidence: dict[str, Any], registry_version: int) -> t
     The client calls no route for it. It compares the evidence's `registry_version` with the
     value it will send in `confirm`, and the service checks that version again under its lock.
     """
-    message, bind = evidence["bind"]["message"], evidence["bind"]
-    pk, credential_id = _unb64url(evidence["pk"]), _unb64url(evidence["credential_id"])
+    try:
+        bind = evidence["bind"]
+        message = bind["message"]
+        pk, credential_id = _unb64url(evidence["pk"]), _unb64url(evidence["credential_id"])
+        cose_key, public_key = _unb64url(evidence["cose_key"]), _unb64url(evidence["public_key"])
+        response = AssertionResponse(b"", _unb64url(bind["client_data_json"]),
+                                     _unb64url(bind["authenticator_data"]),
+                                     _unb64url(bind["signature"]))
+        message_version = message["registry_version"]
+        evidence_version = evidence["registry_version"]
+    except (KeyError, TypeError, ValueError):
+        raise CopyCheckRefused(UNREADABLE) from None
     data = _message_bytes(message, credential_id, pk)
-    _check_assertion(bind, data, _unb64url(evidence["cose_key"]),
-                     _unb64url(evidence["public_key"]))
-    if {message["registry_version"], evidence["registry_version"]} != {registry_version}:
+    _check_assertion(response, data, cose_key, public_key)
+    if message_version != registry_version or evidence_version != registry_version:
         _refuse(4, "the registry version isn't the one that confirm will send")
     return pk, credential_id
