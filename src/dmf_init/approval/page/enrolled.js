@@ -12,8 +12,11 @@
 // request with the new copy and the secret. The page wipes the opened keys as soon as it has sealed
 // the new copy. It keeps the secret and the second request's body in memory only, until `done`, a
 // refused second send, the session's 10 minutes by its own clock or a newer link ends the flow.
-// `env.within` races each request of this part against that end, so the flow stops at once even
-// while a call is in flight, and a late answer changes nothing.
+//
+// Before the second send the page checks at each step (`env.over`): after the release answer, after
+// the seal and before each second send. If the 10 minutes have passed or a newer link replaced the
+// session, it wipes what it holds and sends nothing. From the second send on, `env.within` races each
+// request against that end, so a call in flight ends the flow at once, and a late answer changes nothing.
 //
 // A lost answer or "not finished" waits for a tap (`env.tryAgain`). The tap asks the result call
 // first, and sends the same body again only after "not yet". A refused second send spends the
@@ -39,9 +42,13 @@ const send = (env, path, body) => postRefusing(env, path, body, () => new PageEr
 /** `call` raced against the end of the session's 10 minutes and a newer link, when the page gives `env.within`. */
 const within = (env, call) => (env.within ? env.within(call) : call);
 
+/** Stop at a step boundary, before the second send, when the session's 10 minutes have passed or a newer link replaced it. */
+const over = (env) => { const end = env.over?.(); if (end) throw end; };
+
 /** The second request. A refusal is `abandoned`, "not finished" is `removePending`, and a lost answer stays a `NoAnswer`. */
 async function sendCopy(env, body) {
   try {
+    over(env);
     const answer = await within(env, env.post(ENROLL.finish, body));
     if (answer.result === "done") return;
     throw answer.result === "unknown" ? new PageError("removePending") : new Error("the service didn't finish the enrollment");
@@ -109,10 +116,12 @@ async function releaseAndSeal(env, session, kept, taken, group) {
       session, step: "enroll-approve", response: taken.response });
     if (released.result !== "released") throw new Error("the service didn't release the copy");
     held.secret = released.secret;
+    over(env);
     const own = await deriveKeyPair(taken.prf);
     held.keys = await openCopy(own, fromB64url(taken.response.raw_id), fromB64url(released.copy));
     const made = await sealCopy(kept.pk, kept.credentialId, held.keys);
     held.keys.fill(0); // sealed: no retry needs the opened keys
+    over(env);
     held.body = {
       session, step: "enroll-approve", registry_version: kept.version, copy: toB64url(made),
       secret: held.secret, ...(group ? { group } : {}),
@@ -144,7 +153,7 @@ async function approvingAssertion(env, begun) {
  * fingerprint and resolves true when the administrator says it matches, `approve`, which resolves
  * when the administrator taps "Approve" (its argument is the error of a failed prompt to show), and optionally `group`
  * (`"new"` or an existing group the service listed), `waitForCredential`, which makes the first
- * `credential` call, and optionally `within`, which races a call against the end of the session (it rejects with the end's error), and `tryAgain`, which resolves at a tap on "Try again" (its argument
+ * `credential` call, and optionally `over`, which returns the error that ends the flow at a step boundary (or nothing), `within`, which races a call against the end of the session (it rejects with the end's error), and `tryAgain`, which resolves at a tap on "Try again" (its argument
  * is the failure to show). Returns `{ groups }`.
  */
 export async function runEnrolled(env, session) {

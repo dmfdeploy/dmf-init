@@ -33,9 +33,9 @@ const status = (page) => statusLine(page);
 /**
  * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
  * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
- * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, and `holdSecond` one that each second request waits for.
+ * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, `holdSecond` one that each second request waits for, and `holdRelease` one that the release request waits for.
  */
-async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond } = {}) {
+async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease } = {}) {
   const page = fakePage(`#${SESSION}.approve`);
   const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
   const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
@@ -47,6 +47,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   const stand = newDeviceService({ credential: () => fixture.evidence.ok, approve: begun });
   const seconds = []; // the body of each second request
   const checks = []; // each result call
+  const releases = []; // each release request
   const pick = (list, n) => list[Math.min(n, list.length - 1)];
   const answer = (word) => {
     if (word === "lost") throw new TypeError("offline");
@@ -57,7 +58,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   page.win.fetch = async (url, init) => {
     const body = JSON.parse(init.body);
     if (url.endsWith("/finish") && body.step === "enroll-approve") {
-      if (!("copy" in body)) return { status: 200, json: async () => ({ result: "released", copy, secret: SECRET }) };
+      if (!("copy" in body)) { releases.push(init.body); await holdRelease; return { status: 200, json: async () => ({ result: "released", copy, secret: SECRET }) }; }
       seconds.push(init.body);
       await holdSecond;
       const word = pick(second, seconds.length - 1);
@@ -83,7 +84,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   await until(() => buttons(page).includes("They match"), "the comparison");
   page.press("They match");
   await approveA2(page);
-  return { page, seconds, checks, ended };
+  return { page, seconds, checks, releases, ended };
 }
 
 const lostScreen = (run) => until(() => status(run.page) === TEXT.noAnswer && buttons(run.page).includes(TRY), "the lost-answer text with Try again");
@@ -269,4 +270,44 @@ test("a newer link while a check has no answer ends the old flow, and a late ans
   assert.ok(screen.startsWith("What do you want to do?"));
   assert.equal(run.seconds.length, 1);
   assert.equal(run.page.clock.waiting, 0);
+});
+
+test("the 10 minutes have passed when the release answer arrives: no second request, otherEnded's text, no button", async () => {
+  const gate = held();
+  const run = await approving({ holdRelease: gate.promise });
+  await until(() => run.releases.length === 1, "the release request to be sent");
+  await run.page.clock.advance(SESSION_MS);
+  gate.resolve();
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.seconds.length, 0);
+  assert.equal(run.checks.length, 0);
+});
+
+/** Count the AES-GCM opens (the page opening this passkey's copy) while `task` runs. */
+async function countingOpens(task) {
+  const subtle = globalThis.crypto.subtle;
+  const real = subtle.decrypt.bind(subtle);
+  let opens = 0;
+  subtle.decrypt = (...args) => { opens += 1; return real(...args); };
+  try {
+    await task();
+  } finally {
+    delete subtle.decrypt;
+  }
+  return opens;
+}
+
+test("a newer link while the release request has no answer: no copy is opened, no second request is sent, and the old flow ends", async () => {
+  const gate = held();
+  const run = await approving({ holdRelease: gate.promise });
+  await until(() => run.releases.length === 1, "the release request to be sent");
+  const opens = await countingOpens(async () => {
+    run.page.follow(`#${NEWER}`);
+    gate.resolve();
+    await until(() => run.ended.length === 1, "the old flow to end");
+  });
+  assert.equal(opens, 0);
+  assert.equal(run.seconds.length, 0);
+  assert.ok(screenText(run.page).startsWith("What do you want to do?"));
 });

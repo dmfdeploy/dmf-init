@@ -200,6 +200,8 @@ export class Screens {
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
       this.env.tryAgain = (failure) => this.tryAgain(failure);
       this.env.within = (call) => this.within(call);
+      this.env.over = () => (!this.isCurrent() ? this.replaced()
+        : this.win.performance.now() - this.startedAt >= SESSION_MS ? new PageError("otherEnded") : null);
       let groups;
       try {
         ({ groups } = await this.flows.runEnrolled(this.env, this.session));
@@ -242,8 +244,8 @@ export class Screens {
   }
 
   /**
-   * Race `call` against the end of A2's session. The first call starts the page's own clock, and the
-   * race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
+   * Race `call` against the end of A2's session, for the requests from the second send on. The first call
+   * starts the page's own clock, and the race loses with `otherEnded` at the 10 minutes, or with the replaced error at a newer link.
    */
   within(call) {
     if (!this.a2End) {
@@ -263,7 +265,7 @@ export class Screens {
     this.a2Timer = this.a2Stop = this.a2End = null;
   }
 
-  /** A newer link replaces this session: the removal drops its answer, and a running A2 flow ends at once and drops its own. */
+  /** A newer link replaces this session: the removal drops its answer, and an A2 flow in `within` ends at once. An earlier A2 step ends at its next check (`env.over`). */
   drop() {
     this.removal.drop();
     this.a2Stop?.(this.replaced());
