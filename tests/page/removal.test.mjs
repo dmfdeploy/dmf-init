@@ -145,62 +145,31 @@ test("an entry is drawn from the label and the date with text only, in the servi
   assert.equal(run.page.app.find((n) => n.tag === "img").length, 0);
 });
 
-test("an entry with no label shows No label in its place, and an entry with a label shows no extra text", async () => {
-  const run = await setup({ list: () => [
-    { id: CREDENTIAL_ID, label: "Only a label", date: null }, { id: OTHER_ID, label: null, date: "2026-02-03T04:05:06Z" },
-    { id: "AAAAAAAAAAAAAAAAAAAAAA", label: "Odd date", date: "12 Nov 2026" }] });
-  await until(() => texts(run.page).length === 3, "R1's entries");
-  assert.deepEqual(texts(run.page), ["Only a label", "No label, 3 Feb 2026", "Odd date"]);
+test("an entry without a label, without a date, or with a date outside the service's form refuses the whole listing: W12 and no button", async () => {
+  const good = { id: OTHER_ID, label: "Work", date: "2026-02-03T04:05:06Z" };
+  const odd = "AAAAAAAAAAAAAAAAAAAAAA";
+  const bad = {
+    "no label": { id: odd, date: "2026-11-05T00:00:00Z" },
+    "null label": { id: odd, label: null, date: "2026-11-05T00:00:00Z" },
+    "empty label": { id: odd, label: "", date: "2026-11-05T00:00:00Z" },
+    "no date": { id: odd, label: "Phone" },
+    "null date": { id: odd, label: "Phone", date: null },
+    "date in another form": { id: odd, label: "Phone", date: "12 Nov 2026" },
+  };
+  for (const [name, entry] of Object.entries(bad)) {
+    const run = await setup({ list: () => ({ raw: { passkeys: [good, entry, PASSKEYS[0]] } }) });
+    await until(() => run.page.app.textContent === TEXT.removeRefused, `W12 for ${name}`);
+    assert.deepEqual(texts(run.page), [], name);
+    assert.deepEqual(choices(run), [], name);
+  }
 });
 
-const ALIKE = "Some passkeys here read the same. This page can't remove those, because it can't show which is which.";
-const plainTexts = (page) => page.app.children.filter((c) => c.tag === "p" && c.textContent !== "").map((c) => c.textContent);
-const noCredentialSent = (run) => assert.deepEqual(choices(run), []);
-
-test("two entries with no label and no date, and one with an empty label, read the same: no button for the pair, the sentence once", async () => {
-  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: null, date: null }, { id: OTHER_ID, label: "", date: null }] });
-  await until(() => plainTexts(run.page).includes(ALIKE), "R1's sentence");
-  assert.deepEqual(texts(run.page), []);
-  assert.deepEqual(plainTexts(run.page), [LIST_LINE, "No label", "No label", ALIKE]);
-  run.page.app.find((n) => n.tag === "p").forEach((n) => assert.equal(n.listeners?.click ?? undefined, undefined));
-  noCredentialSent(run);
-});
-
-test("a pair that reads the same next to a third entry that differs: the third keeps its button and reaches R2, the pair have none", async () => {
-  const run = await setup({ list: () => [
-    { id: OTHER_ID, label: null, date: null }, PASSKEYS[0], { id: "AAAAAAAAAAAAAAAAAAAAAA", label: null, date: null }] });
-  await until(() => plainTexts(run.page).includes(ALIKE), "R1's sentence");
-  assert.deepEqual(texts(run.page), [ANNA]);
-  assert.deepEqual(plainTexts(run.page).filter((t) => t === ALIKE), [ALIKE]);
-  assert.deepEqual(plainTexts(run.page).filter((t) => t === "No label"), ["No label", "No label"]);
-  run.page.press(ANNA);
-  await until(() => texts(run.page).includes("Remove"), "R2's button");
-  assert.deepEqual(choices(run).map((p) => p.body.credential), [CREDENTIAL_ID]);
-});
-
-test("a list of three entries that read the same shows no button and the sentence once", async () => {
-  const same = { label: "Phone", date: "2026-11-05T00:00:00Z" };
-  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, ...same }, { id: OTHER_ID, ...same }, { id: "AAAAAAAAAAAAAAAAAAAAAA", ...same }] });
-  await until(() => plainTexts(run.page).includes(ALIKE), "R1's sentence");
-  assert.deepEqual(texts(run.page), []);
-  assert.deepEqual(plainTexts(run.page), [LIST_LINE, "Phone, 5 Nov 2026", "Phone, 5 Nov 2026", "Phone, 5 Nov 2026", ALIKE]);
-  noCredentialSent(run);
-});
-
-test("two labels that differ only in a run of spaces, a browser draws them the same: no button for the pair, the sentence once", async () => {
+test("a listing of entries that all have a label and a date draws one button for each", async () => {
   const date = "2026-11-05T00:00:00Z";
-  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: "Work laptop", date }, { id: OTHER_ID, label: "Work  laptop", date }] });
-  await until(() => plainTexts(run.page).includes(ALIKE), "R1's sentence");
-  assert.deepEqual(texts(run.page), []);
-  assert.deepEqual(plainTexts(run.page).filter((t) => t === ALIKE), [ALIKE]);
-  noCredentialSent(run);
-});
-
-test("one entry with no label next to labelled entries keeps its button, and no sentence shows", async () => {
-  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: null, date: "2026-02-03T04:05:06Z" }, { id: OTHER_ID, label: "Work", date: null }] });
-  await until(() => texts(run.page).length === 2, "R1's entries");
-  assert.deepEqual(texts(run.page), ["No label, 3 Feb 2026", "Work"]);
-  assert.ok(!plainTexts(run.page).includes(ALIKE));
+  const run = await setup({ list: () => [{ id: CREDENTIAL_ID, label: "Phone", date }, { id: OTHER_ID, label: "Phone", date },
+    { id: "AAAAAAAAAAAAAAAAAAAAAA", label: "Desk", date }] });
+  await until(() => texts(run.page).length === 3, "R1's entries");
+  assert.deepEqual(texts(run.page), ["Phone, 5 Nov 2026", "Phone, 5 Nov 2026", "Desk, 5 Nov 2026"]);
 });
 
 // Everything a person's passkeys could tell: IDs, labels, and each date as the service writes it and as the page draws it.
@@ -218,7 +187,7 @@ const leaks = (page, allow = () => []) => page.app.find(() => true).flatMap((nod
   return SECRETS.filter((secret) => attributes.includes(secret) || (text.includes(secret) && !allow(node).includes(secret)))
     .map((secret) => `${node.tag} shows ${secret}`);
 });
-// R1: a button, or the plain text of an entry that reads like another, may show its own entry's label and date, and only when its whole direct text equals the entry's shown string exactly. R2: its sentence may show the chosen entry's.
+// R1: a button may show its own entry's label and date, and only when its whole direct text equals the entry's shown string exactly. R2: its sentence may show the chosen entry's.
 const ownEntry = (node) => (["button", "p"].includes(node.tag) ? ENTRIES.find(([label, date]) => directText(node) === `${label}, ${date}`) ?? [] : []);
 const chosenEntry = (node) => (node.tag === "p" && node.own.startsWith("Remove ") ? ENTRIES[0] : []);
 
@@ -258,9 +227,6 @@ test("the IDs, labels and dates reach no attribute, no text outside their allowe
       await until(() => (text ? second.page.app.textContent === text : prose(second.page) === PENDING), name);
       assert.deepEqual(leaks(second.page), [], name);
     }
-    const twins = await setup({ list: () => [PASSKEYS[0], { id: OTHER_ID, label: "Anna's iPad", date: "2026-11-12T09:30:00Z" }, PASSKEYS[1]] });
-    await until(() => plainTexts(twins.page).includes(ALIKE), "the look-alike pair");
-    assert.deepEqual(leaks(twins.page, ownEntry), [], "look-alike pair");
     const last = await setup({ list: () => [PASSKEYS[0]] });
     await until(() => last.page.app.textContent === LAST, "W13");
     assert.deepEqual(leaks(last.page), [], "W13");
@@ -334,36 +300,6 @@ test("a tap on an entry sends the session, the step and the credential ID, and s
   assert.deepEqual(texts(run.page), ["Remove"]);
   assert.equal(run.credentials.calls.get.length, 0);
   assert.equal(run.page.clock.waiting, 0);
-});
-
-const r2For = async (entry) => {
-  const run = await setup({ list: () => [entry, PASSKEYS[1]] });
-  await until(() => texts(run.page).length === 2, "R1's entries");
-  run.page.buttons()[0].click();
-  await until(() => texts(run.page).includes("Remove"), "R2's button");
-  return run;
-};
-
-test("R2 for an entry with no label and no date names the passkey with no label and invents nothing else", async () => {
-  const run = await r2For({ id: CREDENTIAL_ID, label: null, date: null });
-  assert.ok(run.page.app.textContent.startsWith("Remove the passkey with no label? If you remove it"));
-});
-
-test("R2 for an entry with no label and a date adds the date to the passkey with no label", async () => {
-  const run = await r2For({ id: CREDENTIAL_ID, label: null, date: "2026-11-12T09:30:00Z" });
-  assert.ok(run.page.app.textContent.startsWith("Remove the passkey with no label, added 12 Nov 2026? If you remove it"));
-});
-
-test("a button with no label still matches its own entry, and no ID or position shows on R1 or R2", async () => {
-  const entry = { id: CREDENTIAL_ID, label: null, date: "2026-11-12T09:30:00Z" };
-  // R1: each button may show its own entry's text, and the "No label" button its own date.
-  const own = (node) => (node.tag === "button" ? (directText(node) === "No label, 12 Nov 2026" ? ["12 Nov 2026"] : ownEntry(node)) : []);
-  const list = await setup({ list: () => [entry, PASSKEYS[1]] });
-  await until(() => texts(list.page).length === 2, "R1's entries");
-  assert.equal(texts(list.page)[0], "No label, 12 Nov 2026"); // no ID and no position
-  assert.deepEqual(leaks(list.page, own), []);
-  const r2 = await r2For(entry);
-  assert.deepEqual(leaks(r2.page, (node) => (node.tag === "p" && node.own.startsWith("Remove ") ? ["12 Nov 2026"] : [])), []);
 });
 
 test("a second tap on an entry while the choice call is open sends one call", async () => {

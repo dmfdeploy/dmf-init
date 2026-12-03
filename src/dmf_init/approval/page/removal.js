@@ -59,16 +59,8 @@ export class Removal {
     this.phase = "list";
     this.count = entries.length;
     this.s.status.textContent = "";
-    // An entry is drawn as the label and date that it shows. Entries that show the same text are
-    // plain text with no control, so that no tap can remove one of them. The others keep a button.
-    // A browser draws a run of spaces as one, so the comparison collapses them.
-    const line = (label, date) => [label || "No label", date].filter(Boolean).join(", ");
-    const shown = entries.map((entry) => line(entry.label, entry.date));
-    const read = entries.map((entry) => line(entry.label?.replace(/\s+/g, " ").trim(), entry.date));
-    const alike = read.map((text) => read.indexOf(text) !== read.lastIndexOf(text));
-    const rows = entries.map((entry, i) => (alike[i] ? this.s.el("p", shown[i]) : this.s.button(shown[i], () => this.choose(entry))));
-    const note = alike.includes(true) ? [this.s.el("p", TEXT.removeAlike)] : [];
-    this.s.draw(this.s.el("p", TEXT.removeList), ...rows, ...note, this.s.status);
+    const rows = entries.map((entry) => this.s.button(`${entry.label}, ${entry.date}`, () => this.choose(entry)));
+    this.s.draw(this.s.el("p", TEXT.removeList), ...rows, this.s.status);
   }
 
   /** The 10 minutes pass while R1 shows: W2, and nothing more is sent. */
@@ -103,7 +95,7 @@ export class Removal {
     this.s.win.clearTimeout(this.clock);
     this.phase = "confirm";
     const { label, date } = this.chosen;
-    const subject = [label || "the passkey with no label", date && `added ${date}`].filter(Boolean).join(", ");
+    const subject = `${label}, added ${date}`;
     this.s.status.textContent = "";
     // Case 78: the warning shows only when the list held exactly two entries, because the removal leaves one.
     const found = this.count === 2 ? removalWarning() : null;
