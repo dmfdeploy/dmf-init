@@ -17,13 +17,14 @@ export function shortDate(text) {
   return month && day >= 1 && day <= 31 ? `${day} ${month} ${found[1]}` : "";
 }
 
-/** The entries of the listing's answer. Anything else is treated as a refusal. */
+/** The entries of the listing's answer. Anything else is treated as a refusal, and so is one entry without a label or a date. */
 export function readList(answer) {
   const list = plain(answer) && Object.keys(answer).length === 1 ? answer.passkeys : null;
   if (!Array.isArray(list) || list.length === 0) throw new Refused("the listing has no passkeys");
   return list.map((entry) => {
-    const text = (value) => (typeof value === "string" ? value : null);
     if (!plain(entry) || !idShape(entry.id)) throw new Refused("an entry is outside its shape");
-    return { id: entry.id, label: text(entry.label) ?? "", date: shortDate(entry.date) };
+    const date = shortDate(entry.date);
+    if (typeof entry.label !== "string" || entry.label === "" || date === "") throw new Refused("an entry has no label or no date");
+    return { id: entry.id, label: entry.label, date };
   });
 }

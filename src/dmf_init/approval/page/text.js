@@ -43,7 +43,6 @@ export const TEXT = {
     + "may have been made or may still finish, and this page can't tell. Don't start a new session for the same "
     + "change while its outcome may be unknown. If another screen says the change hasn't finished, follow its text.",
   removeList: "These passkeys are enrolled. Choose the one to remove.",
-  removeAlike: "Some passkeys here read the same. This page can't remove those, because it can't show which is which.",
   removeLoading: "Loading the passkeys.",
   removing: "Removing the passkey. Keep this page open.",
   removed: "The passkey was removed.",
@@ -81,7 +80,7 @@ export const compareLine = (characters, first) => `Check that the ${first ? "ins
 export const noPasskeyText = (host) => "No passkey was used. If you cancelled, try again. If this device has no "
   + `passkey for ${host}, use a device that has one, so that you don't enroll again by mistake.`;
 
-/** R2's sentence. `subject` names the chosen entry: its label and date, or "the passkey with no label" (and its date, if any) when it has no label. */
+/** R2's sentence. `subject` names the chosen entry by its label and date. */
 export const removeLine = (subject) => `Remove ${subject}? If you remove it, it can no longer approve anything. `
   + "If it has approved a new device or an operation, it has seen the recovery keys, and removing it doesn't "
   + "change them. The next prompt asks for your screen lock.";
