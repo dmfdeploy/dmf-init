@@ -33,9 +33,9 @@ const status = (page) => statusLine(page);
 /**
  * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
  * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
- * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, `holdSecond` one that each second request waits for, and `holdRelease` one that the release request waits for.
+ * answers in order, and the last one repeats. `hold` is a promise that each result call waits for, `holdSecond` one that each second request waits for, `holdRelease` one that the release request waits for, and `holdTimer` stops the page from running any timer it sets after the comparison (the clock then passes the 10 minutes with no timer firing).
  */
-async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease } = {}) {
+async function approving({ second = ["done"], result = ["not-yet"], hold, holdSecond, holdRelease, holdTimer } = {}) {
   const page = fakePage(`#${SESSION}.approve`);
   const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
   const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
@@ -83,6 +83,7 @@ async function approving({ second = ["done"], result = ["not-yet"], hold, holdSe
   mount(page.doc, page.win, flows);
   await until(() => buttons(page).includes("They match"), "the comparison");
   page.press("They match");
+  if (holdTimer) page.win.setTimeout = () => 0; // a timer that never runs
   await approveA2(page);
   return { page, seconds, checks, releases, ended };
 }
@@ -310,4 +311,16 @@ test("a newer link while the release request has no answer: no copy is opened, n
   assert.equal(opens, 0);
   assert.equal(run.seconds.length, 0);
   assert.ok(screenText(run.page).startsWith("What do you want to do?"));
+});
+
+test("the 10 minutes pass with no timer firing, then a tap sends no result request and shows otherEnded's text with no button", async () => {
+  const run = await approving({ second: ["lost"], holdTimer: true });
+  await lostScreen(run);
+  await run.page.clock.advance(SESSION_MS);
+  assert.equal(status(run.page), TEXT.noAnswer); // nothing ran: the page has not noticed
+  tap(run);
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.checks.length, 0);
+  assert.equal(run.seconds.length, 1);
 });
