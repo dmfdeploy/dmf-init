@@ -4,8 +4,8 @@
 // below directly, through the functions after the table, or through `PROMPT`.
 //
 // A key with a `Detail` key shows the detail behind the info symbol (see `say`).
-// The screens read noPrompt and endedFirst for every screen today. A later change reads
-// noPromptConfirm and endedLater, which keep the texts they had before the wording changed.
+// A text can depend on the screen: `messageFor` picks noPrompt or noPromptConfirm, and the ended
+// screen picks endedFirst or endedLater.
 export const TEXT = {
   chooseLine: "What do you want to do?",
   noLink: "Open the link from the console or the installer.",
@@ -28,7 +28,7 @@ export const TEXT = {
   n2Wait: "Confirming. Use your fingerprint, face, or PIN when asked.",
   cancelled: "You canceled the prompt, or it timed out. Try again.",
   failed: "The passkey step failed. Try again, or use another device.",
-  noPromptConfirm: "If nothing happened, close the browser completely, open the link again and tap 'Make passkey' once more.",
+  noPromptConfirm: "The prompt didn't finish. Tap 'Confirm' to try again.",
   registerRefusedFirst: "This didn't work. Follow the installer's text, and don't start a new session until you know the result.",
   registerRefusedFirstDetail: "The code may be wrong. Someone else may have used this code first, or the session may have ended. If the installer doesn't show your 16 characters, the change may still finish.",
   registerRefusedLater: "This didn't work. Follow the approving device's text, and don't start a new session until you know the result.",
@@ -38,8 +38,10 @@ export const TEXT = {
   compareLineLater: "Check that the approving device shows these 16 characters: {characters}.",
   differ: "Cancel on the other device too, and don't confirm there. Don't start a new session until you know the result.",
   differDetail: "Someone else may have made a passkey.",
-  endedFirst: "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session.",
-  endedLater: "This session has ended, and this page can't tell whether the passkey was added. Look at the approving device, or at the installer at a first enrollment. If it says the passkey was added, you are done. If it says the change hasn't finished, follow its text and don't start a new session.",
+  endedFirst: "This session has ended. Check the installer to see if the passkey was added, and don't start a new session until you know.",
+  endedFirstDetail: "If it says the change hasn't finished, follow its text.",
+  endedLater: "This session has ended. Check the approving device to see if the passkey was added, and don't start a new session until you know.",
+  endedLaterDetail: "If it says the change hasn't finished, follow its text.",
   enrolledHere: "This passkey is enrolled. It can approve from now on.",
   waitDetails: "Waiting for the new passkey's details. Keep this page open.",
   waitDetailsDetail: "They appear after the new device finishes its steps.",
@@ -84,9 +86,10 @@ export const TEXT = {
   refusedDetail: "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation.",
   abandoned: "The service refused this step. Don't start a new session until you know the result.",
   abandonedDetail: "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation.",
-  // Nothing reads noFingerprint. link is shown for a refusal at the second Confirm step and for a lost answer at any step.
-  link: "This link can't be used. It may have expired, another device may have used it, or the passkey list may have changed. Nothing was added. Start again from the console. If this device made a passkey for this page, you can remove it from the device's passkey settings.",
-  noFingerprint: "No fingerprint is shown, because this page has no result of its own to compute it from. Cancel this enrollment and start again from the console.",
+  noAnswer: "The service didn't answer. Don't start a new session until you know the result.",
+  noAnswerDetail: "This step may or may not have worked. Check your connection.",
+  refusedConfirm: "The service refused this step. Don't start a new session until you know the result.",
+  refusedConfirmDetail: "The session may have ended, the link may be for a different step, or the passkeys may have changed. If this repeats, ask the person who runs the installation. You can remove the unused passkey in the device's passkey settings.",
 
   // Buttons, headings and labels.
   startFirstPasskey: "Set up the first passkey",
@@ -125,6 +128,7 @@ export const PROMPT = {
 
 /** The short line and the detail of `key`, with `values` filled. `detail` is undefined when the table has no `<key>Detail`. */
 export function say(key, values = {}) {
+  if (!Object.prototype.hasOwnProperty.call(TEXT, key)) throw new Error(`no text for key ${key}`);
   const detail = TEXT[`${key}Detail`];
   return { line: fill(TEXT[key], values), detail: detail === undefined ? undefined : fill(detail, values) };
 }

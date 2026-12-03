@@ -35,12 +35,16 @@ export const isPromptFailure = (error) => error instanceof PageError
 /**
  * The short line and the detail (`{ line, detail }`) of the message for `error`. `host` is the
  * page's own host name, which W17 and W11 name. `first` is true at a first enrollment, where W3
- * names the installer.
+ * names the installer. `confirm` is true on a "Confirm" screen (N1b and N2), which words a fast
+ * failed prompt as `noPromptConfirm`.
  */
-export function messageFor(error, host = "", first = false) {
+export function messageFor(error, host = "", first = false, confirm = false) {
   if (error instanceof RegisterRefused) return say(first ? "registerRefusedFirst" : "registerRefusedLater");
-  if (error instanceof Refused) return say("link");
+  if (error instanceof NoAnswer) return say("noAnswer");
+  // In the page, a plain refusal reaches here only from N2's bind requests (`newdevice.js`).
+  if (error instanceof Refused) return say("refusedConfirm");
   if (error instanceof PageError) {
+    if (confirm && error.key === "noPrompt") return say("noPromptConfirm");
     if (error.key === "secondPasskey") return say("secondPasskeyText", { host });
     if (error.key === "approveNoPasskey") return say("approveNoPasskeyText", { host });
     return say(error.key);

@@ -130,7 +130,7 @@ test("a refusal of either register request shows W3, for a first and for a later
   }
 });
 
-test("a network failure at a register request keeps the link text", async () => {
+test("a lost answer at a register request or at the bind begin shows the lost-answer text", async () => {
   for (const key of ["/v1/enroll/begin:register", "/v1/enroll/finish:register", "/v1/enroll/begin:bind"]) {
     const { env, run } = await setup();
     const real = env.post;
@@ -138,15 +138,15 @@ test("a network failure at a register request keeps the link text", async () => 
       if (`${path}:${body.step}` === key) throw new NoAnswer("no answer");
       return real(path, body);
     };
-    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, RP_ID, true).line === TEXT.link, key);
+    await assert.rejects(run(), (error) => error instanceof NoAnswer && messageFor(error, RP_ID, true).line === TEXT.noAnswer, key);
   }
 });
 
-test("pin: a refusal at the bind step still shows the link text (rows 7, 9)", async () => {
+test("a refusal at a bind step shows the refused-confirm text, for a first and for a later enrollment", async () => {
   for (const key of ["/v1/enroll/begin:bind", "/v1/enroll/finish:bind"]) {
     const { run } = await setup({}, { refuse: (called) => called === key });
-    await assert.rejects(run(), (error) => messageFor(error, RP_ID, true).line === TEXT.link
-      && messageFor(error, RP_ID, false).line === TEXT.link, key);
+    await assert.rejects(run(), (error) => messageFor(error, RP_ID, true).line === TEXT.refusedConfirm
+      && messageFor(error, RP_ID, false).line === TEXT.refusedConfirm, key);
   }
 });
 
@@ -171,11 +171,11 @@ test("pin: a register offer that fails the page's check still shows the mismatch
   assert.equal(credentials.calls.create.length, 0);
 });
 
-test("pin: no passkey at the new device's own bind prompt keeps W8's words", async () => {
+test("a fast failed prompt at the bind prompt shows the Confirm text when the screen says so, and the Make passkey text when it doesn't", async () => {
   const quick = Object.assign(new Error("x"), { name: "NotAllowedError" });
   const { run } = await setup({ failWith: (kind) => (kind === "get" ? quick : null) });
-  await assert.rejects(run(), (error) => messageFor(error, RP_ID).line === "If nothing happened, close the browser "
-    + "completely, open the link again, and tap 'Make passkey'.");
+  await assert.rejects(run(), (error) => messageFor(error, RP_ID, false, true).line === TEXT.noPromptConfirm
+    && messageFor(error, RP_ID).line === TEXT.noPrompt);
 });
 
 test("no secret leaves the page: not in a URL, and only the code in the one register body (G9, row 37)", async () => {

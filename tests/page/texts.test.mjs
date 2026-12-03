@@ -75,8 +75,11 @@ test("PROMPT's screens n1b, n2 and a2 hold exactly their sentence, button and wa
   assert.deepEqual(PROMPT.a2, { sentence: TEXT.a2Sentence, button: TEXT.a2Button, wait: TEXT.a2Wait });
 });
 
-test("endedLater holds the same text as endedFirst", () => {
-  assert.equal(TEXT.endedLater, TEXT.endedFirst);
+test("endedFirst names the installer only, endedLater names the approving device only, and they share one detail", () => {
+  assert.ok(TEXT.endedFirst.includes("the installer") && !TEXT.endedFirst.includes("approving device"));
+  assert.ok(TEXT.endedLater.includes("the approving device") && !TEXT.endedLater.includes("installer"));
+  assert.equal(typeof TEXT.endedFirstDetail, "string");
+  assert.equal(TEXT.endedLaterDetail, TEXT.endedFirstDetail);
 });
 
 test("at least 20 keys end in Detail, and every one of them has a base key with a short line", () => {
@@ -90,7 +93,13 @@ test("say fills the short line, gives the short line and the detail of a key tha
     line: "The next prompt asks for your fingerprint, face, or PIN to make a passkey for pass.example.", detail: undefined,
   });
   assert.deepEqual(say("differ"), { line: TEXT.differ, detail: TEXT.differDetail });
-  assert.throws(() => say("noSuchKey"));
+  assert.throws(() => say("noSuchKey"), /noSuchKey/);
+});
+
+test("say throws an error that names the key for an unknown key and for a name that Object inherits", () => {
+  assert.throws(() => say("noSuchKey"), (error) => error instanceof Error && error.message.includes("noSuchKey"));
+  assert.throws(() => say("toString"), (error) => error instanceof Error && error.message.includes("toString"));
+  assert.throws(() => messageFor(new PageError("noSuchKey")), (error) => error instanceof Error && error.message.includes("noSuchKey"));
 });
 
 // ---- the five texts that the code once joined from parts, whole, with the short line and the detail ----
