@@ -1,11 +1,11 @@
-"""Seal the first copy of an approver's secret to the key of a passkey (G3).
+"""Seal a copy (G3) of caller-supplied bytes to the public key of a passkey.
 
 The seal is HPKE base mode (RFC 9180): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM,
-one seal at sequence 0. It makes the same bytes as the page's `hpke.js` `sealCopy`. A copy is
-0x01, `enc` (32 bytes), then the ciphertext and the 16-byte tag. The associated data is 0x01
-followed by the credential ID.
+one seal at sequence 0. With the same inputs and the same ephemeral secret, it makes the same
+bytes as the page's `hpke.js` `sealCopy`. A copy is 0x01, `enc` (32 bytes), then the ciphertext
+and the 16-byte tag. The associated data is 0x01 followed by the credential ID.
 
-A refusal raises `SealError` with a fixed text, so no input reaches a log or a traceback.
+A refusal raises `SealError` with a fixed text that holds no input.
 """
 
 import hmac
