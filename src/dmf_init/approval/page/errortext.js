@@ -58,5 +58,5 @@ export function messageFor(error, host = "", first = false, confirm = false) {
     if (error.key === "approveNoPasskey") return say("approveNoPasskeyText", { host });
     return sayChecked(error.key);
   }
-  return sayChecked("mismatch") // any other error: W20
+  return sayChecked("mismatch"); // any other error: W20
 }
