@@ -12,6 +12,9 @@ export const infoNodes = (page) => page.app.find((n) => n.tag === "details");
 /** The detail texts on the screen, in order. */
 export const detailsOf = (page) => infoNodes(page).map((node) => node.find((n) => n.tag === "p")[0].textContent);
 
+/** Every paragraph inside each info symbol on the screen: the detail first, then the reference line. */
+export const paragraphsOf = (page) => infoNodes(page).map((node) => node.find((n) => n.tag === "p").map((p) => p.textContent));
+
 /** The text of a node without the info symbols in it: the short lines and everything else a screen says. */
 export const textWithoutInfo = (node) => (typeof node === "string" ? node
   : node.tag === "details" ? "" : node.own + node.children.map(textWithoutInfo).join(""));

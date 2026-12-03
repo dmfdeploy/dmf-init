@@ -115,14 +115,14 @@ test("a key other than Escape leaves a closed detail closed and an open detail o
 });
 
 test("a message with no detail removes the open detail of the message before it, and a later message with a detail draws a new closed one with its own detail text", async () => {
-  const page = makePage([new PageError("attachment"), new PageError("algorithm"), new PageError("missingOutput")]);
+  const page = makePage([new PageError("attachment"), new PageError("failed"), new PageError("missingOutput")]);
   page.press("Make passkey");
   await until(() => infoNodes(page).length === 1, "the first detail");
   const [first] = infoNodes(page);
   summaryOf(first).click();
   assert.equal(first.open, true);
   page.press("Make passkey");
-  await until(() => statusLine(page) === TEXT.algorithm, "the second message");
+  await until(() => statusLine(page) === TEXT.failed, "the second message");
   assert.equal(infoNodes(page).length, 0); // the message with no detail drew none, and the open one is gone
   page.press("Make passkey");
   await until(() => statusLine(page) === TEXT.missingOutput, "the third message");

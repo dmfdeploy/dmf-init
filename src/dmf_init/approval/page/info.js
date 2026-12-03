@@ -1,9 +1,9 @@
-// How a message is drawn: the short line, and behind an info symbol the detail, when the key has one.
+// How a message is drawn: the short line, and behind an info symbol the detail and the reference line, when the message has one.
 // The symbol is a native `<details>`, so a tap, a click, Enter or Space opens it and the browser
 // tells a screen reader its state. The stylesheet draws the ring and the letter. Escape closes it
 // and returns focus to the summary. A message draws a new `<details>`, so its detail starts closed.
 
-import { TEXT } from "./text.js";
+import { say, TEXT } from "./text.js";
 
 const NONE = { line: "" };
 
@@ -15,11 +15,13 @@ export function element(doc, tag, text, attributes = {}) {
 }
 
 /** The `<details>` for one detail text. Its summary holds the name that a screen reader says, and nothing else. */
-export function infoNode(doc, detail) {
+export function infoNode(doc, detail, reference) {
   const summary = element(doc, "summary", "");
   summary.append(element(doc, "span", TEXT.infoLabel, { class: "sr-only" }));
   const node = element(doc, "details", "", { class: "info" });
-  node.append(summary, element(doc, "p", detail));
+  node.append(summary);
+  if (detail) node.append(element(doc, "p", detail));
+  if (reference) node.append(element(doc, "p", say("referenceLine", { reference }).line));
   node.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !node.open) return;
     node.open = false;
@@ -28,11 +30,11 @@ export function infoNode(doc, detail) {
   return node;
 }
 
-const detailNodes = (doc, detail) => (detail ? [infoNode(doc, detail)] : []);
+const detailNodes = (doc, { detail, reference }) => (detail || reference ? [infoNode(doc, detail, reference)] : []);
 
-/** A sentence that isn't a status: its paragraph, then the info symbol when the message has a detail. */
-export function messageNodes(doc, { line, detail }) {
-  return [element(doc, "p", line), ...detailNodes(doc, detail)];
+/** A sentence that isn't a status: its paragraph, then the info symbol when the message has a detail or a reference. */
+export function messageNodes(doc, message) {
+  return [element(doc, "p", message.line), ...detailNodes(doc, message)];
 }
 
 /**
@@ -50,7 +52,7 @@ export function statusSlot(doc) {
     set(message = NONE) {
       line.textContent = message.line;
       detail?.remove();
-      [detail = null] = detailNodes(doc, message.detail);
+      [detail = null] = detailNodes(doc, message);
       if (detail) node.append(detail);
     },
   };

@@ -11,7 +11,7 @@ import { fakeCredentials, makeKey } from "./support/authenticator.mjs";
 import { fakePage } from "./support/dom.mjs";
 import { CREDENTIAL_ID, ORIGIN, OTHER_ID, PASSKEYS, RP_ID, SESSION, newDeviceService, serveFetch } from "./support/service.mjs";
 import { fromB64url, toB64url, utf8 } from "../../src/dmf_init/approval/page/bytes.js";
-import { infoNodes, screenText, textWithoutInfo } from "./support/message.mjs";
+import { infoNodes, paragraphsOf, screenText, textWithoutInfo } from "./support/message.mjs";
 import { until } from "./support/wait.mjs";
 
 const SECOND = "EBESExQVFhcYGRobHB0eHw";
@@ -387,6 +387,14 @@ test("a message that fails the device check shows W18 alone: no prompt, no finis
   assert.equal(warnings(run.page).length, 0);
 });
 
+test("W18 shows one symbol that holds the reference line removeNotDone alone", async () => {
+  const run = await onR2();
+  run.removal.chosen = { ...run.removal.chosen, id: "not base64url!" };
+  run.page.press("Remove");
+  await until(() => screenText(run.page) === W18, "W18");
+  assert.deepEqual(paragraphsOf(run.page), [["Reference: removeNotDone"]]);
+});
+
 test("a plain error before the prompt, from a credential ID that isn't base64url, shows W18 alone", async () => {
   const run = await onR2();
   run.removal.chosen = { ...run.removal.chosen, id: "not base64url!" };
@@ -483,6 +491,13 @@ test("a result that is not a platform passkey keeps its merged text at R2", asyn
   await until(() => screenText(run.page).includes(TEXT.attachment), "the attachment text");
   assert.equal(finishes(run).length, 0);
   assert.ok(texts(run.page).includes("Remove"));
+});
+
+test("a result that is not a platform passkey shows the attachment detail, then the reference line attachment", async () => {
+  const run = await onR2({}, { auth: { attachment: "cross-platform" } });
+  run.page.press("Remove");
+  await until(() => screenText(run.page).includes(TEXT.attachment), "the attachment text");
+  assert.deepEqual(paragraphsOf(run.page).at(-1), [TEXT.attachmentDetail, "Reference: attachment"]); // the last symbol: R2's own detail comes first
 });
 
 test("a refused finish shows W12 alone", async () => {
