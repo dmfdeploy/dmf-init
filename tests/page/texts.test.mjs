@@ -79,13 +79,13 @@ test("the variant key that the code doesn't pick yet holds the text of the key t
   assert.equal(TEXT.endedLater, TEXT.endedFirst);
 });
 
-test("every key that ends in Detail has a base key with a short line", () => {
+test("at least 20 keys end in Detail, and every one of them has a base key with a short line", () => {
   const details = Object.keys(TEXT).filter((key) => key.endsWith("Detail"));
   assert.ok(details.length >= 20);
   for (const key of details) assert.ok(TEXT[key.slice(0, -"Detail".length)], key);
 });
 
-test("say gives a key's short line and its detail, fills both, and gives no detail when the key has none", () => {
+test("say fills the short line, gives the short line and the detail of a key that has one, gives no detail for a key that has none, and throws on an unknown key", () => {
   assert.deepEqual(say("makeLine", { host: "pass.example" }), {
     line: "The next prompt asks for your fingerprint, face, or PIN to make a passkey for pass.example.", detail: undefined,
   });
