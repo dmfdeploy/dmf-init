@@ -199,6 +199,7 @@ export class Screens {
       this.env.approve = (failure) => this.approval(failure);
       this.env.waitForCredential = (path, body) => waitForDetails(this, path, body);
       this.env.tryAgain = (failure) => this.tryAgain(failure);
+      this.env.timeUp = () => this.a2Ended;
       let groups;
       try {
         ({ groups } = await this.flows.runEnrolled(this.env, this.session));
@@ -251,7 +252,7 @@ export class Screens {
     });
   }
 
-  /** The result is known or the link was replaced: stop A2's clock. */
+  /** Stop A2's clock. The `finally` of the A2 flow calls it however the flow ends, and so does `drop`. */
   endA2Wait() {
     this.win.clearTimeout(this.a2Timer);
     this.a2Timer = this.a2Reject = null;

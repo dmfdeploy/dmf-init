@@ -33,9 +33,9 @@ const status = (page) => statusLine(page);
 /**
  * An approving page. `second(n, body)` answers the nth second request, and `result(n)` the nth result
  * call. Each answers "done", "unknown", "refuse" or "lost" (no answer arrives). A test lists the
- * answers in order, and the last one repeats.
+ * answers in order, and the last one repeats. `hold` is a promise that each result call waits for.
  */
-async function approving({ second = ["done"], result = ["not-yet"] } = {}) {
+async function approving({ second = ["done"], result = ["not-yet"], hold } = {}) {
   const page = fakePage(`#${SESSION}.approve`);
   const prf = await sha256(concat(utf8("prf"), APPROVER, await prfSalt()));
   const copy = toB64url(await sealCopy((await deriveKeyPair(prf)).pk, APPROVER, KEYS));
@@ -64,6 +64,7 @@ async function approving({ second = ["done"], result = ["not-yet"] } = {}) {
     }
     if (url.endsWith("/result")) {
       checks.push(body);
+      await hold; // a test may hold the answer of the result calls until it lets them go
       const word = pick(result, checks.length - 1);
       return answer(word) ?? { status: 200, json: async () => ({ result: word }) };
     }
@@ -183,9 +184,7 @@ test("the answer \"not finished\" shows removePending's text and Try again, and 
 test("a tap shows the wait text while its calls run", async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const run = await approving({ second: ["lost"], result: ["done"] });
-  const real = run.page.win.fetch;
-  run.page.win.fetch = async (url, init) => { if (url.endsWith("/result")) await gate; return real(url, init); };
+  const run = await approving({ second: ["lost"], result: ["done"], hold: gate });
   await lostScreen(run);
   tap(run);
   await until(() => status(run.page) === TEXT.a2Wait, "the wait text");
@@ -221,4 +220,19 @@ test("a newer link ends the flow and sends nothing, and the old button does noth
   assert.equal(run.seconds.length, 1);
   assert.equal(run.checks.length, 0);
   assert.ok(screenText(run.page).startsWith("What do you want to do?"));
+});
+
+test("the 10 minutes pass while a check runs: a \"not yet\" sends no second request and shows otherEnded's text with no button", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const run = await approving({ second: ["lost", "done"], result: ["not-yet"], hold: gate });
+  await lostScreen(run);
+  tap(run);
+  await until(() => status(run.page) === TEXT.a2Wait && run.checks.length === 1, "the check to be sent");
+  await run.page.clock.advance(SESSION_MS);
+  release();
+  await until(() => status(run.page) === TEXT.otherEnded, "otherEnded's text");
+  assert.deepEqual(buttons(run.page), []);
+  assert.equal(run.seconds.length, 1);
+  assert.equal(run.checks.length, 1);
 });
