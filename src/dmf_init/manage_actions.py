@@ -16,6 +16,7 @@ from .orchestrate import (
     CommandStep,
     SubprocessExecutor,
 )
+from .repos import launcher_signal_args
 
 # Actions the API once accepted and now refuses by name. A client or a saved
 # page that still sends one gets this message instead of a generic "unknown".
@@ -87,6 +88,7 @@ def build_action_argv(
             str(_manage_bin(data_root, "run-playbook.sh")),
             session.env_id,
             str(candidate),
+            *launcher_signal_args(repos_root),
         ]
     if action == "upgrade-in-place":
         # The run has no TTY, so the script's own confirm prompt would end it; the

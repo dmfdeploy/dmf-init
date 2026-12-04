@@ -40,6 +40,10 @@ DEFAULT_REFS = {
 REQUIRED_INSTALL_CAPABILITIES = ("openbao-seed-in-install",)
 INSTALL_CAPABILITIES_FILE = Path("dmf-infra") / "k3s-lab-bootstrap" / "install-capabilities.txt"
 _CAPABILITY_TOKEN = re.compile(r"[a-z0-9-]+")
+# The signal file of the same checkout. The launcher passes its line to a playbook as an extra
+# variable only when the file holds that line.
+LAUNCHER_SIGNAL_FILE = Path("dmf-infra") / "k3s-lab-bootstrap" / "launcher-signal.txt"
+LAUNCHER_SIGNAL_LINE = "dmf_launcher_signal=can-enroll"
 
 
 class StaleRuntimeReposError(RuntimeError):
@@ -73,6 +77,20 @@ def missing_install_capabilities(repos_root: Path) -> list[str]:
     """
     listed = listed_install_capabilities(repos_root)
     return [cap for cap in REQUIRED_INSTALL_CAPABILITIES if cap not in listed]
+
+
+def launcher_signal_args(repos_root: Path) -> list[str]:
+    """Return the playbook arguments that tell the install the launcher can enroll.
+
+    The arguments are returned when the dmf-infra checkout's signal file holds exactly
+    ``LAUNCHER_SIGNAL_LINE``, with or without a final newline. Any other state gives ``[]``.
+    """
+    try:
+        text = (repos_root / LAUNCHER_SIGNAL_FILE).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return []
+    return ["-e", LAUNCHER_SIGNAL_LINE] if text in (LAUNCHER_SIGNAL_LINE,
+                                                    LAUNCHER_SIGNAL_LINE + "\n") else []
 
 
 def _checkout_ref(checkout: Path) -> str:
