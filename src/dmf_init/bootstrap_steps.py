@@ -21,6 +21,7 @@ from .repos import (
     RepoFetchResult,
     RepoProvenance,
     fetch_runtime_repos,
+    launcher_signal_args,
     require_install_capabilities,
 )
 from .yaml_utils import parse_yaml_scalar_anywhere
@@ -234,6 +235,7 @@ class BootstrapContext:
             str(self.repos_root / "dmf-env" / "bin" / "run-playbook.sh"),
             self.env_id,
             str(self.repos_root / "dmf-infra" / "k3s-lab-bootstrap" / playbook_rel),
+            *launcher_signal_args(self.repos_root),
         ]
         if self.bootstrap_skip_tags:
             argv.extend(["--skip-tags", ",".join(self.bootstrap_skip_tags)])
