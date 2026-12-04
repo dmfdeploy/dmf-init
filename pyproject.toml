@@ -28,6 +28,7 @@ dev = [
 
 [project.scripts]
 dmf-audit-owner = "dmf_init.audit.owner_http:main"
+dmf-approval-service = "dmf_init.approval.serve:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

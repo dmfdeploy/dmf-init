@@ -44,25 +44,6 @@ entries:
     request_count: 1
     parameters: {{}}
 """
-# The approval service has no command, so the check constructs it, as a command would.
-APPROVAL_PROGRAM = """
-import sys, threading
-from pathlib import Path
-from dmf_init.approval.service import ApprovalService, ServiceConfig
-
-root, bind = Path(sys.argv[1]), sys.argv[2]
-public, internal = int(sys.argv[3]), int(sys.argv[4])
-
-def never(*args):
-    raise RuntimeError("the smoke check reaches no owner and no token review")
-
-config = ServiceConfig(root / "state", root / "counter", root / "catalogue", root / "page",
-                       "smoke.invalid", "https://smoke.invalid",
-                       "system:serviceaccount:smoke:console", (bind, public), (bind, internal))
-service = ApprovalService(config, never, never)
-service.serve()
-threading.Event().wait()
-"""
 
 
 class SmokeFailure(Exception):
@@ -174,8 +155,18 @@ def audit_owner(image: str, root: Path, platform: str = "") -> tuple[list[str], 
 
 
 def approval_command(root: str, bind: str, public: int, internal: int) -> list[str]:
-    """The command that constructs the approval service and serves both listeners."""
-    return ["python", "-c", APPROVAL_PROGRAM, root, bind, str(public), str(internal)]
+    """The command `dmf-approval-service` with the test configuration, serving both listeners."""
+    return [
+        "dmf-approval-service",
+        "--state-dir", f"{root}/state", "--counter-dir", f"{root}/counter",
+        "--catalogue-dir", f"{root}/catalogue", "--static-dir", f"{root}/page",
+        "--rp-id", "smoke.invalid", "--origin", "https://smoke.invalid",
+        "--console-username", "system:serviceaccount:smoke:console",
+        "--public-host", bind, "--public-port", str(public),
+        "--internal-host", bind, "--internal-port", str(internal),
+        "--token-file", f"{root}/token", "--owner-token-file", f"{root}/token",
+        "--ca-file", f"{root}/ca.crt", "--owner-url", "http://smoke.invalid",
+    ]
 
 
 def approval(image: str, root: Path, platform: str = "") -> tuple[list[str], list[Probe]]:
