@@ -35,8 +35,10 @@ export function useEnrollment(runId: string | null, active: boolean, compareSign
           headers: { accept: 'application/json' },
         })
         if (flagIfUnauthorized(response) || cancelled) return
+        const next = response.status === 200 ? ((await response.json()) as EnrollmentRecord) : undefined
+        if (cancelled) return
         if (response.status === 404) setRecord(null)
-        else if (response.status === 200) setRecord((await response.json()) as EnrollmentRecord)
+        else if (next) setRecord(next)
       } catch {
         // No answer: keep the last screen.
       }
