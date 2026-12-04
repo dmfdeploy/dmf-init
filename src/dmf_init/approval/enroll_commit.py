@@ -55,6 +55,14 @@ class Committer:
             self._waiting.outcome = result
             self._waiting = None
 
+    def settle(self) -> None:
+        """Send the pending entry once, if there is one. An unknown outcome leaves it pending."""
+        if self._state.pending:
+            try:
+                self._resolve_pending()
+            except OutcomeUnknown:
+                pass
+
     def run(self, tx: Transaction) -> str:
         """Start the transaction. Returns `done` or `unknown`. Raises FlowRefused.
 

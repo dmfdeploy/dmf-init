@@ -115,6 +115,12 @@ class ApprovalState:
         """A copy of the registry."""
         return copy.deepcopy(self._registry)
 
+    @property
+    def pending(self) -> bool:
+        """Whether an entry is still pending."""
+        with self._mutex:
+            return self._pending is not None
+
     def close(self) -> None:
         """Release the volume. A call in flight finishes first. A closed object changes nothing."""
         with self._mutex:
