@@ -51,6 +51,34 @@ describe('ApprovalStep', () => {
     expect(onServiceRetry).toHaveBeenCalledTimes(1)
   })
 
+  describe('after a compare action clears the pause', () => {
+    const afterAction = (button: string) => {
+      const view = draw({ record: compare, pauseId: 'approval-compare' })
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      view.rerender(
+        <ApprovalStep record={compare} pauseId={null} enrolled={false} busy={false} onServiceRetry={view.onServiceRetry} onCompare={view.onCompare} />,
+      )
+      return view.container
+    }
+
+    it('shows no line after a cancel', () => {
+      expect(afterAction(texts.cancelButton).textContent).not.toContain(texts.confirming)
+    })
+
+    it('keeps showing the confirming line after a match', () => {
+      expect(afterAction(texts.matchButton).textContent).toContain(texts.confirming)
+    })
+
+    it('keeps showing the confirming line after try again', () => {
+      const view = draw({ record: { ...compare, notice: 'no-answer' }, pauseId: 'approval-compare' })
+      fireEvent.click(screen.getByRole('button', { name: texts.tryAgainButton }))
+      view.rerender(
+        <ApprovalStep record={compare} pauseId={null} enrolled={false} busy={false} onServiceRetry={view.onServiceRetry} onCompare={view.onCompare} />,
+      )
+      expect(view.container.textContent).toContain(texts.confirming)
+    })
+  })
+
   it('row 3: with no record and no pause it says it is getting a code', () => {
     const { container } = draw()
     expect(container.textContent).toContain(texts.starting)

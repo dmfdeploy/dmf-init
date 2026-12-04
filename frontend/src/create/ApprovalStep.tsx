@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { InfoSymbol } from '../shared/InfoSymbol'
 import type { EnrollmentRecord } from '../hooks/useEnrollment'
@@ -31,8 +32,14 @@ function Say({ id, values }: { id: TextKey; values?: Record<string, string> }) {
   return <InfoSymbol line={line} detail={detail} />
 }
 
-/** The approval passkey step's screens. It draws what it is given and holds no state. */
-export function ApprovalStep({ record, pauseId, enrolled, busy, onServiceRetry, onCompare }: ApprovalStepProps) {
+/** The approval passkey step's screens. It draws what it is given and remembers only whether the last compare action was a cancel. */
+export function ApprovalStep({ record, pauseId, enrolled, busy, onServiceRetry, onCompare: onAction }: ApprovalStepProps) {
+  const [cancelled, setCancelled] = useState(false)
+  const onCompare = (action: CompareAction) => {
+    setCancelled(action === 'cancel')
+    onAction(action)
+  }
+
   if (enrolled) return <Say id="enrolled" />
 
   const atCompare = pauseId === 'approval-compare' && record?.stage === 'compare'
@@ -73,7 +80,7 @@ export function ApprovalStep({ record, pauseId, enrolled, busy, onServiceRetry, 
         </div>
       )}
 
-      {pauseId === null && record?.stage === 'compare' && <p>{texts.confirming}</p>}
+      {pauseId === null && record?.stage === 'compare' && !cancelled && <p>{texts.confirming}</p>}
 
       {atCompare && notice && (
         <>
