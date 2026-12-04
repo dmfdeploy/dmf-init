@@ -1,8 +1,9 @@
-type StatusState = 'pending' | 'running' | 'ok' | 'error'
+type StatusState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
 const dotClassMap: Record<StatusState, string> = {
   running: 'bg-accent',
   ok: 'bg-emerald-400',
+  skipped: 'bg-muted',
   error: 'bg-red-400',
   pending: 'bg-slate-600',
 }
@@ -10,6 +11,7 @@ const dotClassMap: Record<StatusState, string> = {
 const labelMap: Record<StatusState, string> = {
   running: 'Running',
   ok: 'Done',
+  skipped: 'Skipped',
   error: 'Error',
   pending: 'Pending',
 }
