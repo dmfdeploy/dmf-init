@@ -102,6 +102,23 @@ describe('useEnrollment', () => {
     expect(result.current).toEqual(OTHER)
   })
 
+  it('returns no record in the render that receives a new compare signal', async () => {
+    answers = [ok(RECORD), ok(OTHER)]
+    const seen: (typeof RECORD | null)[] = []
+    const { rerender } = renderHook(({ n }) => {
+      const value = useEnrollment('r1', true, n)
+      seen.push(value as typeof RECORD | null)
+      return value
+    }, { initialProps: { n: 0 } })
+    await tick(0)
+    expect(seen[seen.length - 1]).toEqual(RECORD)
+    const before = seen.length
+    rerender({ n: 1 })
+    expect(seen[before]).toBeNull()
+    await tick(0)
+    expect(seen[seen.length - 1]).toEqual(OTHER)
+  })
+
   it('stops the timer at unmount', async () => {
     answers = [ok(RECORD)]
     const { unmount } = renderHook(() => useEnrollment('r1', true, 0))
