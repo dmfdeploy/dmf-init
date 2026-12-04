@@ -15,6 +15,9 @@ from .redaction import redact_text
 
 SETUP_REQUEST_PAUSE_ID = "setup-request"
 SETUP_REQUEST_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+SERVICE_WAIT_PAUSE_ID = "approval-service-wait"
+COMPARE_PAUSE_ID = "approval-compare"
+COMPARE_ACTIONS = frozenset({"match", "cancel", "again"})
 
 
 @dataclass(frozen=True)
@@ -39,7 +42,34 @@ class PauseStep:
     payload_fn: Callable[[BootstrapRun], dict[str, Any]] | None = None
 
 
-Step = CommandStep | CheckpointStep | PauseStep
+@dataclass(frozen=True)
+class TaskOutcome:
+    """How a task step ended without failing: status `ok` or `skipped`, and a fixed reason word."""
+
+    status: str
+    reason: str
+
+
+class TaskFailed(Exception):
+    """A task step's own ending with an error. `reason` is a fixed word, and it is all the run
+    reports."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class TaskStep:
+    """A step that runs a function in the worker. The function may pause the run on each id of
+    `pause_ids` through `BootstrapRun.pause`, as often as it needs."""
+
+    id: str
+    run: Callable[[BootstrapRun], TaskOutcome]
+    pause_ids: tuple[str, ...] = ()
+
+
+Step = CommandStep | CheckpointStep | PauseStep | TaskStep
 
 
 class CommandExecutor(Protocol):
@@ -111,6 +141,10 @@ class BootstrapRun:
     # because the graph order depends on it, so a retry in another mode could
     # slice past a step that never ran. None means unknown.
     setup_request_gate: bool | None = None
+    # What a running task step shares with the server. The worker sets it to None when the step
+    # ends, whatever the ending.
+    task_data: Any = field(default=None, repr=False)
+    repeatable_pauses: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
         self.pauses = {
@@ -118,6 +152,9 @@ class BootstrapRun:
             for step in self.steps
             if isinstance(step, PauseStep)
         }
+        task_pauses = [i for s in self.steps if isinstance(s, TaskStep) for i in s.pause_ids]
+        self.pauses.update({pause_id: threading.Event() for pause_id in task_pauses})
+        self.repeatable_pauses = frozenset(task_pauses)
 
     def __repr__(self) -> str:
         return (
@@ -154,6 +191,7 @@ class BootstrapRun:
         with self.cond:
             self.passphrase = None
             self.secrets.clear()
+            self.task_data = None
 
     def is_waiting_on(self, pause_id: str) -> bool:
         with self.cond:
@@ -166,17 +204,86 @@ class BootstrapRun:
             pause_event = self.pauses[pause_id]
             if pause_event.is_set():
                 raise ValueError(f"pause already resumed: {pause_id}")
-            if pause_id == SETUP_REQUEST_PAUSE_ID:
-                if (
-                    not isinstance(payload, dict)
-                    or set(payload) != {"request_id"}
-                    or not isinstance(payload.get("request_id"), str)
-                    or not SETUP_REQUEST_ID_RE.fullmatch(payload["request_id"])
-                ):
-                    raise ValueError("a valid setup request id is required")
+            _check_payload(pause_id, payload)
+            if pause_id in self.repeatable_pauses and self.waiting_pause != pause_id:
+                raise ValueError(f"the run is not waiting on '{pause_id}'")
             self.pause_payloads[pause_id] = payload or {}
             pause_event.set()
             self.cond.notify_all()
+
+    def pause(
+        self,
+        pause_id: str,
+        title: str,
+        payload: dict[str, Any],
+        timeout: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Pause the run until a resume or the timeout. Return the resume's payload, or None at
+        the timeout. A pause of a task step can repeat: its event is cleared after each wait."""
+        with self.cond:
+            self.waiting_pause = pause_id
+        self.emit({"event": "pause", "pause_id": pause_id, "title": title, "payload": payload})
+        event = self.pauses[pause_id]
+        event.wait(timeout)
+        with self.cond:
+            self.waiting_pause = None
+            answered = event.is_set()
+            repeatable = pause_id in self.repeatable_pauses
+            if repeatable:
+                answer = self.pause_payloads.pop(pause_id, {}) if answered else None
+                event.clear()
+            else:
+                answer = self.pause_payloads.get(pause_id, {}) if answered else None
+        self.emit({"event": "resume", "pause_id": pause_id})
+        return answer
+
+
+def _check_payload(pause_id: str, payload: dict[str, Any] | None) -> None:
+    if pause_id == SETUP_REQUEST_PAUSE_ID:
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"request_id"}
+            or not isinstance(payload.get("request_id"), str)
+            or not SETUP_REQUEST_ID_RE.fullmatch(payload["request_id"])
+        ):
+            raise ValueError("a valid setup request id is required")
+    elif pause_id == SERVICE_WAIT_PAUSE_ID:
+        if payload:
+            raise ValueError("this pause takes no payload")
+    elif pause_id == COMPARE_PAUSE_ID and (
+        not isinstance(payload, dict)
+        or set(payload) != {"action"}
+        or not isinstance(payload["action"], str)
+        or payload["action"] not in COMPARE_ACTIONS
+    ):
+        raise ValueError("this pause takes one action: match, cancel or again")
+
+
+def _run_task(run: BootstrapRun, step: TaskStep) -> bool:
+    """Run a task step and report its ending with fixed words. Return False when it ended the
+    run with an error. An exception the step didn't turn into `TaskFailed` is reported by its
+    class name alone."""
+    status, reason, exception = "error", "task-stopped", None
+    try:
+        outcome = step.run(run)
+        status, reason = outcome.status, outcome.reason
+    except TaskFailed as failed:
+        reason = failed.reason
+    except Exception as exc:
+        exception = type(exc).__name__
+    finally:
+        with run.cond:
+            run.task_data = None
+    run.emit({"event": "step_complete", "step": step.id, "status": status, "reason": reason})
+    if status != "error":
+        return True
+    run.failed_step_id = step.id
+    failure = {"event": "error", "step": step.id, "error": reason}
+    if exception:
+        failure["exception"] = exception
+    run.emit(failure, terminal=True)
+    run.wipe_secrets()
+    return False
 
 
 def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
@@ -193,6 +300,8 @@ def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
                 kind = "command"
             elif isinstance(step, CheckpointStep):
                 kind = "checkpoint"
+            elif isinstance(step, TaskStep):
+                kind = "task"
             else:
                 kind = "pause"
             run.emit(
@@ -243,26 +352,15 @@ def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
                         run.wipe_secrets()
                         return
                     run.emit({"event": "step_complete", "step": step.id, "status": "ok"})
+            elif isinstance(step, TaskStep):
+                if not _run_task(run, step):
+                    return
             elif isinstance(step, CheckpointStep):
                 info = run.checkpoint_fn(run, step.n) if run.checkpoint_fn else {}
                 run.emit({"event": "checkpoint", "n": step.n, **info})
                 run.emit({"event": "step_complete", "step": step.id, "status": "ok"})
             else:
-                payload = step.payload_fn(run) if step.payload_fn else {}
-                with run.cond:
-                    run.waiting_pause = step.id
-                run.emit(
-                    {
-                        "event": "pause",
-                        "pause_id": step.id,
-                        "title": step.title,
-                        "payload": payload,
-                    }
-                )
-                run.pauses[step.id].wait()
-                with run.cond:
-                    run.waiting_pause = None
-                run.emit({"event": "resume", "pause_id": step.id})
+                run.pause(step.id, step.title, step.payload_fn(run) if step.payload_fn else {})
                 run.emit({"event": "step_complete", "step": step.id, "status": "ok"})
         checkpoints = [step.n for step in run.steps if isinstance(step, CheckpointStep)]
         run.emit(
