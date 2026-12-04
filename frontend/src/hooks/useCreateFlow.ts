@@ -25,6 +25,8 @@ export type ActivePause =
   | { pause_id: 'initial-passkey'; title: string; payload: Record<string, unknown> }
   | { pause_id: 'setup-request'; title: string; payload: Record<string, unknown> }
   | { pause_id: 'checkpoint-2-export-gate'; title: string; payload: Record<string, unknown> }
+  | { pause_id: 'approval-service-wait'; title: string; payload: Record<string, unknown> }
+  | { pause_id: 'approval-compare'; title: string; payload: Record<string, unknown> }
 
 type TerminalState =
   | { kind: 'complete'; runId: string; checkpoints: number[] }
@@ -36,6 +38,8 @@ type CreateState = {
   runId: string | null
   steps: string[]
   stepStatuses: Record<string, StepState>
+  /** The reason word of a step's ending, when the stream sent one. */
+  stepReasons: Record<string, string>
   currentStep: string | null
   checkpoints: BootstrapCheckpoint[]
   activePause: ActivePause | null
@@ -46,7 +50,7 @@ type CreateAction =
   | { type: 'start' }
   | { type: 'run_started'; runId: string; steps: string[] }
   | { type: 'step_start'; step: string }
-  | { type: 'step_complete'; step: string; status: 'ok' | 'skipped' | 'error' }
+  | { type: 'step_complete'; step: string; status: 'ok' | 'skipped' | 'error'; reason?: string }
   | { type: 'checkpoint'; n: number; artifact_name: string }
   | { type: 'pause'; pause: ActivePause }
   | { type: 'resume' }
@@ -94,6 +98,7 @@ function createReducer(state: CreateState, action: CreateAction): CreateState {
         runId: null,
         steps: [],
         stepStatuses: {},
+        stepReasons: {},
         currentStep: null,
         checkpoints: [],
         activePause: null,
@@ -108,6 +113,7 @@ function createReducer(state: CreateState, action: CreateAction): CreateState {
         stepStatuses: Object.fromEntries(
           action.steps.map((s) => [s, 'pending'] as const),
         ),
+        stepReasons: {},
         currentStep: null,
         activePause: null,
         terminal: null,
@@ -130,6 +136,9 @@ function createReducer(state: CreateState, action: CreateAction): CreateState {
           ...state.stepStatuses,
           [action.step]: action.status,
         },
+        stepReasons: action.reason
+          ? { ...state.stepReasons, [action.step]: action.reason }
+          : state.stepReasons,
       }
 
     case 'checkpoint':
@@ -178,6 +187,7 @@ export function useCreateFlow() {
     runId: null,
     steps: [],
     stepStatuses: {},
+    stepReasons: {},
     currentStep: null,
     checkpoints: [],
     activePause: null,
@@ -215,8 +225,8 @@ export function useCreateFlow() {
           break
         }
         case 'step_complete': {
-          const e = event as { step: string; status: 'ok' | 'skipped' | 'error' }
-          dispatch({ type: 'step_complete', step: e.step, status: e.status })
+          const e = event as { step: string; status: 'ok' | 'skipped' | 'error'; reason?: string }
+          dispatch({ type: 'step_complete', step: e.step, status: e.status, reason: e.reason })
           break
         }
         case 'checkpoint': {
