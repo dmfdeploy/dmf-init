@@ -23,7 +23,6 @@ from .orchestrate import (
     CommandStep,
     PauseStep,
     Step,
-    TaskFailed,
     TaskOutcome,
     TaskStep,
 )
@@ -719,15 +718,16 @@ APPROVAL_CAPABILITY = "approval-page"
 
 
 def run_approval_step(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
-    """Skip when the dmf-infra checkout doesn't list the approval page. Otherwise run the step
-    over the install's node, with the page's name from the inventory."""
+    """Skip with no SSH call when the approval page is missing. That covers both states: the
+    checkout lacks approval-page, or the inventory has no page name. Otherwise run the step over
+    the install's node."""
     if not install_capability_listed(ctx.repos_root, APPROVAL_CAPABILITY):
         return TaskOutcome("skipped", "approval-page-missing")
     page_name = parse_yaml_scalar_anywhere(
         _inventory_group_vars_dir(ctx), "dmf_approval_page_name"
     )
     if not page_name:
-        raise TaskFailed("approval-page-name-missing")
+        return TaskOutcome("skipped", "approval-page-missing")
     client = node_client(lambda argv, **kw: _run_openbao_ssh(ctx, argv, **kw))
     return run_first_step(run, client, page_name, time.monotonic, time.sleep)
 
