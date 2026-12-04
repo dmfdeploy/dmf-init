@@ -46,21 +46,32 @@ class StaleRuntimeReposError(RuntimeError):
     """The cached dmf-infra checkout lacks a capability dmf-init requires."""
 
 
-def missing_install_capabilities(repos_root: Path) -> list[str]:
-    """Return the required capabilities the dmf-infra checkout does not list.
+def listed_install_capabilities(repos_root: Path) -> set[str]:
+    """Return the capabilities the dmf-infra checkout lists.
 
-    A missing or unreadable file counts as missing every capability. Blank lines
-    and lines that start with ``#`` are ignored; any other line is one capability.
+    A missing or unreadable file lists none. Blank lines and lines that start with ``#`` are
+    ignored; any other line is one capability when it matches ``[a-z0-9-]+``.
     """
     try:
         text = (repos_root / INSTALL_CAPABILITIES_FILE).read_text(encoding="utf-8")
     except (OSError, ValueError):
-        return list(REQUIRED_INSTALL_CAPABILITIES)
-    listed = set()
-    for line in text.splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and _CAPABILITY_TOKEN.fullmatch(line):
-            listed.add(line)
+        return set()
+    lines = (line.strip() for line in text.splitlines())
+    return {line for line in lines
+            if line and not line.startswith("#") and _CAPABILITY_TOKEN.fullmatch(line)}
+
+
+def install_capability_listed(repos_root: Path, name: str) -> bool:
+    """Say whether the dmf-infra checkout lists the capability `name`."""
+    return name in listed_install_capabilities(repos_root)
+
+
+def missing_install_capabilities(repos_root: Path) -> list[str]:
+    """Return the required capabilities the dmf-infra checkout does not list.
+
+    A missing or unreadable file counts as missing every capability.
+    """
+    listed = listed_install_capabilities(repos_root)
     return [cap for cap in REQUIRED_INSTALL_CAPABILITIES if cap not in listed]
 
 
