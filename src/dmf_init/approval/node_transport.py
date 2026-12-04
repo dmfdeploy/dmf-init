@@ -4,8 +4,10 @@ The installer sends one program to the node over SSH. The program reads one JSON
 input, asks the cluster for a short-lived service-account token, forwards the service's port to
 the node's loopback address, sends one request with the token in the `Authorization` header and
 prints the status and the body on one line. The token stays inside that program: it is in no
-argument list and no output. Each failure the program checks for ends with an exit code and no
-output: 2 no token, 3 no port or no port-forward, 4 no answer or a request line it can't read.
+argument list and no output. A failed stop of the forward is ignored, and after a good answer
+the program prints the answer. Each other failure the program checks for ends with an exit code
+and no output: 2 no token, 3 no port or no port-forward, 4 no answer or a request line it can't
+read. The program starts the forward under `timeout 60`.
 """
 
 from __future__ import annotations
