@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
+from .approval.first_step import EnrollmentRecord
 from .backup import (
     BackupDecryptError,
     BackupError,
@@ -1230,6 +1231,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             confirmed=int(payload.get("confirmed", 0) or 0),
             required=int(payload.get("required", 0) or 0),
         ).model_dump())
+
+    @app.get(
+        "/api/bootstrap/enrollment/{run_id}",
+        include_in_schema=False,
+        dependencies=[Depends(require_session)],
+    )
+    async def bootstrap_enrollment_status(run_id: str) -> JSONResponse:
+        with app.state.bootstrap_lock:
+            run = app.state.bootstrap_runs.get(run_id)
+        record = run.task_data if run is not None else None
+        if not isinstance(record, EnrollmentRecord):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="no enrollment",
+                headers={"Cache-Control": "no-store"},
+            )
+        return JSONResponse(record.view(), headers={"Cache-Control": "no-store"})
 
     @app.post(
         "/api/bootstrap/doctor",
