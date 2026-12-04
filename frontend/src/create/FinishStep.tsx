@@ -1,8 +1,4 @@
 import type { PackageBundle } from '../shared/usePackageBundle'
-import { InfoSymbol } from '../shared/InfoSymbol'
-import { say, texts } from '../texts'
-
-const WARNING_ICON = '⚠'
 
 type BootstrapCheckpoint = {
   n: number
@@ -14,10 +10,9 @@ type FinishStepProps = {
   terminal: { kind: 'complete'; runId: string; checkpoints: number[] } | { kind: 'error'; error?: string } | null
   onRevalidate: () => void
   bundle: PackageBundle
-  approvalEnrolled?: boolean
 }
 
-export function FinishStep({ checkpoints, terminal, onRevalidate, bundle, approvalEnrolled = false }: FinishStepProps) {
+export function FinishStep({ checkpoints, terminal, onRevalidate, bundle }: FinishStepProps) {
   const isComplete = terminal?.kind === 'complete'
   const isError = terminal?.kind === 'error'
   // "Safe to delete" requires the saved bundle to be the LATEST backup — a
@@ -98,18 +93,6 @@ export function FinishStep({ checkpoints, terminal, onRevalidate, bundle, approv
               {bundle.error}
             </div>
           )}
-        </section>
-      )}
-
-      {isComplete && approvalEnrolled && (
-        <section className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-          <p className="text-xs uppercase tracking-[0.2em] text-amber-300">
-            <span aria-hidden="true">{WARNING_ICON} </span>
-            {texts.warningWord}
-          </p>
-          <div className="mt-1 text-sm text-text">
-            <InfoSymbol {...say('warning')} />
-          </div>
         </section>
       )}
 
