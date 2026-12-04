@@ -1,5 +1,6 @@
-"""The installer's client against a stand-in service that answers a given status (row D11,
-part 1b). The stand-in's bodies hold text that no error may repeat."""
+"""The installer's client against a stand-in that answers a given status (row D11, parts 1b and
+2b1), once through a fake transport and once through the HTTP transport of the test support. The
+stand-in's bodies hold text that no error may repeat."""
 
 import json
 import logging
@@ -7,6 +8,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from bootstrap_http_support import http_transport
 
 from dmf_init.approval.bootstrap_client import (
     BootstrapClient,
@@ -36,21 +38,54 @@ class StandIn(BaseHTTPRequestHandler):
         """Log nothing."""
 
 
-@pytest.fixture
-def stand_in(tmp_path):
-    server = HTTPServer(("127.0.0.1", 0), StandIn)
-    server.seen, server.bodies, server.answer = [], [], (200, {})
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    token = tmp_path / "token"
-    token.write_text(TOKEN)
-    server.client = BootstrapClient(f"http://127.0.0.1:{server.server_address[1]}", token)
-    server.token_file = token
-    yield server
-    server.shutdown()
-    server.server_close()
+class FakeTransport:
+    """The client's transport, answering `answer` and recording each call."""
+
+    def __init__(self) -> None:
+        self.seen, self.bodies, self.answer = [], [], (200, {})
+        self.client = BootstrapClient(self)
+
+    def __call__(self, route, body):
+        self.seen.append(route)
+        self.bodies.append(body)
+        status, answer = self.answer
+        return status, answer
+
+    def stop(self) -> None:
+        self.answer = (0, None)
 
 
-CALLS = {"start": lambda c: c.start(), "credential": lambda c: c.credential("s"),
+class HttpStandIn:
+    def __init__(self, tmp_path) -> None:
+        self.server = HTTPServer(("127.0.0.1", 0), StandIn)
+        self.server.seen, self.server.bodies, self.server.answer = [], [], (200, {})
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.token_file = tmp_path / "token"
+        self.token_file.write_text(TOKEN)
+        url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.client = BootstrapClient(http_transport(url, self.token_file))
+        self.url = url
+
+    bodies = property(lambda self: self.server.bodies)
+    seen = property(lambda self: [path for path, _ in self.server.seen])
+    answer = property(lambda self: self.server.answer,
+                      lambda self, value: setattr(self.server, "answer", value))
+
+    def stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture(params=["fake transport", "http transport"])
+def stand_in(request, tmp_path):
+    stand = FakeTransport() if request.param == "fake transport" else HttpStandIn(tmp_path)
+    yield stand
+    if isinstance(stand, HttpStandIn):
+        stand.stop()
+
+
+CALLS = {"capabilities": lambda c: c.capabilities(), "start": lambda c: c.start(),
+         "credential": lambda c: c.credential("s"), "result": lambda c: c.result("s"),
          "confirm": lambda c: c.confirm("s", "f", 0, "c")}
 
 
@@ -80,12 +115,14 @@ def test_an_unknown_outcome_from_another_route_is_refused(stand_in):
         stand_in.client.credential("s")
 
 
-def test_the_second_call_sends_the_new_token(stand_in):
-    stand_in.answer = (202, {"result": "unknown"})
-    stand_in.client.confirm("s", "f", 0, "c")
-    stand_in.token_file.write_text("new-token\n")
-    stand_in.client.confirm("s", "f", 0, "c")
-    assert [auth for _, auth in stand_in.seen] == [f"Bearer {TOKEN}", "Bearer new-token"]
+def test_the_http_transport_sends_the_new_token_on_the_second_call(tmp_path):
+    stand = HttpStandIn(tmp_path)
+    stand.answer = (202, {"result": "unknown"})
+    stand.client.confirm("s", "f", 0, "c")
+    stand.token_file.write_text("new-token\n")
+    stand.client.confirm("s", "f", 0, "c")
+    assert [auth for _, auth in stand.server.seen] == [f"Bearer {TOKEN}", "Bearer new-token"]
+    stand.stop()
 
 
 def test_the_group_is_sent_only_when_given(stand_in):
@@ -96,7 +133,41 @@ def test_the_group_is_sent_only_when_given(stand_in):
 
 
 def test_no_service_is_an_unusable_answer(stand_in):
-    stand_in.shutdown()
-    stand_in.server_close()
+    stand_in.stop()
     with pytest.raises(Unusable):
         stand_in.client.start()
+
+
+def test_capabilities_returns_the_list_and_sends_an_empty_body_to_its_route(stand_in):
+    stand_in.answer = (200, {"version": 1, "capabilities": ["first-enrollment"]})
+    assert stand_in.client.capabilities() == ["first-enrollment"]
+    assert (stand_in.seen, stand_in.bodies) == (["/v1/capabilities"], [{}])
+
+
+@pytest.mark.parametrize("answer", [
+    {"version": 1}, {"capabilities": []}, {"version": 1, "capabilities": "first-enrollment"},
+    {"version": 1, "capabilities": [1]}, {"version": 1, "capabilities": [], "extra": 1}])
+def test_capabilities_refuses_an_answer_of_the_wrong_form(stand_in, answer):
+    stand_in.answer = (200, answer)
+    with pytest.raises(Unusable):
+        stand_in.client.capabilities()
+
+
+@pytest.mark.parametrize("word", ["done", "pending"])
+def test_result_returns_done_and_pending_and_sends_the_session(stand_in, word):
+    stand_in.answer = (200, {"result": word})
+    assert stand_in.client.result("s") == word
+    assert (stand_in.seen, stand_in.bodies) == (["/v1/bootstrap/result"], [{"session": "s"}])
+
+
+@pytest.mark.parametrize("answer", [{"result": "done", "extra": 1}, {"result": "maybe"}, {}])
+def test_result_refuses_an_extra_key_a_wrong_word_and_an_empty_answer(stand_in, answer):
+    stand_in.answer = (200, answer)
+    with pytest.raises(Unusable):
+        stand_in.client.result("s")
+
+
+def test_result_raises_unknown_session_for_404(stand_in):
+    stand_in.answer = (404, {"error": BODY_TEXT})
+    with pytest.raises(UnknownSession):
+        stand_in.client.result("s")
