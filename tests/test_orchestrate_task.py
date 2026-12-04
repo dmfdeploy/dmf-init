@@ -108,6 +108,15 @@ def test_task_data_is_none_after_each_ending(task, status, reason):
     assert run.task_data is None
 
 
+def test_a_task_failure_that_names_an_exception_class_reports_the_class_only():
+    def task(run):
+        raise TaskFailed("check-stopped", "KeyError")
+
+    run, worker = start(task)
+    assert finish(run, worker)[-1] == {"event": "error", "step": "task", "error": "check-stopped",
+                                       "exception": "KeyError"}
+
+
 def test_wipe_secrets_clears_task_data():
     run = BootstrapRun(run_id="run-w", steps=[])
     run.task_data = "held"

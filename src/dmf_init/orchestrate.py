@@ -51,12 +51,12 @@ class TaskOutcome:
 
 
 class TaskFailed(Exception):
-    """A task step's own ending with an error. `reason` is a fixed word, and it is all the run
-    reports."""
+    """A task step's own ending with an error. `reason` is a fixed word. `exception` is the class
+    name of an exception the step turned into this ending, and it is all the run reports of it."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, exception: str | None = None) -> None:
         super().__init__(reason)
-        self.reason = reason
+        self.reason, self.exception = reason, exception
 
 
 @dataclass(frozen=True)
@@ -268,7 +268,7 @@ def _run_task(run: BootstrapRun, step: TaskStep) -> bool:
         outcome = step.run(run)
         status, reason = outcome.status, outcome.reason
     except TaskFailed as failed:
-        reason = failed.reason
+        reason, exception = failed.reason, failed.exception
     except Exception as exc:
         exception = type(exc).__name__
     finally:
