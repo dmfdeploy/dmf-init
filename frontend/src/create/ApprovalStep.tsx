@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { InfoSymbol } from '../shared/InfoSymbol'
 import type { EnrollmentRecord } from '../hooks/useEnrollment'
-import { say, texts, type TextKey } from '../texts'
+import { fill, say, texts, type TextKey } from '../texts'
 
 export type ApprovalPauseId = 'approval-service-wait' | 'approval-compare'
 export type CompareAction = 'match' | 'cancel' | 'again'
@@ -51,7 +51,7 @@ export function ApprovalStep({ record, pauseId, enrolled, busy, onServiceRetry, 
 
       {pauseId === 'approval-service-wait' && (
         <>
-          <Say id="reportMissing" values={{ button: texts.checkAgainButton }} />
+          <InfoSymbol line={fill(texts.reportMissing, { button: texts.checkAgainButton })} />
           <div>
             <button type="button" disabled={busy} onClick={onServiceRetry} className={BUTTON}>
               {texts.checkAgainButton}
