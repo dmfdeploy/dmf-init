@@ -39,9 +39,13 @@ token = out(KC + ["create", "token", "approval-installer", *NS,
                   "--audience", "approval-service", "--duration", "600s"], 2)
 port = out(KC + ["get", "svc", "approval-service-internal", *NS,
                  "-o", "jsonpath={.spec.ports[0].port}"], 3)
-fwd = subprocess.Popen(["sudo", "-n", "timeout", "60", *KC[2:], "port-forward", *NS,
-                        "--address", "127.0.0.1", "svc/approval-service-internal", ":" + port],
-                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+try:
+    fwd = subprocess.Popen(["sudo", "-n", "timeout", "60", *KC[2:], "port-forward", *NS,
+                            "--address", "127.0.0.1", "svc/approval-service-internal",
+                            ":" + port],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+except (OSError, subprocess.SubprocessError):
+    sys.exit(3)
 try:
     match = re.match(r"Forwarding from 127\.0\.0\.1:(\d+)", fwd.stdout.readline())
     if not match:
