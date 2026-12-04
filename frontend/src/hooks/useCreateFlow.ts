@@ -84,9 +84,10 @@ function determinePhase(state: CreateState): CreatePhase {
 
   // We're in the Connect region only once the FIRST pause (workstation) has
   // begun. Before that, the still-pending pause steps must not pull us out of
-  // Install during pre-seed…configure.
+  // Install during pre-seed…configure. A sliced run has no workstation step,
+  // so the running approval step starts the region too: it waits for the code.
   const workstationStarted = st['workstation'] === 'running' || st['workstation'] === 'ok'
-  if (workstationStarted) return 'connect'
+  if (workstationStarted || st['approval-first-passkey'] === 'running') return 'connect'
 
   return 'installing'
 }
