@@ -100,7 +100,7 @@ def test_the_compare_stage_has_the_fingerprint_and_the_notice(parts, clock):
                     "notice": "not-finished", "fingerprint": PRINT}
 
 
-def test_the_answer_is_not_stored(parts, clock):
+def test_the_answers_carry_cache_control_no_store(parts, clock):
     app, client = parts
     add_run(app, record_with(clock))
     assert client.get("/api/bootstrap/enrollment/r1").headers["Cache-Control"] == "no-store"

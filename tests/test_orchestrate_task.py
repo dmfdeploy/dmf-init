@@ -202,7 +202,7 @@ def test_the_wait_pause_takes_an_empty_payload_and_refuses_a_field():
     wait_for(lambda: pauses(run))
     with pytest.raises(ValueError, match="no payload"):
         run.resume(SERVICE_WAIT_PAUSE_ID, {"action": "match"})
-    run.resume(SERVICE_WAIT_PAUSE_ID, None)
+    run.resume(SERVICE_WAIT_PAUSE_ID, {})
     finish(run, worker)
 
 
