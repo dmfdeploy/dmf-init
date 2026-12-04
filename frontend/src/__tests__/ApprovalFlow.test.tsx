@@ -10,6 +10,7 @@ const STEPS = ['pre-seed', 'workstation', 'approval-first-passkey', 'passkey', '
 const WAITING = { stage: 'waiting', link: LINK, code: CODE, seconds_left: 500, notice: 'none' }
 const COMPARE = { stage: 'compare', link: LINK, code: CODE, seconds_left: 400, notice: 'none', fingerprint: FP }
 
+let hold: Promise<Response> | null
 let route: { status: number; body: object }
 let push: (events: object[]) => Promise<void>
 let posts: { url: string; body: Record<string, unknown> }[]
@@ -17,6 +18,7 @@ let posts: { url: string; body: Record<string, unknown> }[]
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   route = { status: 404, body: { detail: 'no enrollment' } }
+  hold = null
   posts = []
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   const encoder = new TextEncoder()
@@ -36,7 +38,7 @@ beforeEach(() => {
       posts.push({ url, body: JSON.parse(String(init?.body)) })
       return new Response('{}', { status: 200 })
     }
-    if (url === '/api/bootstrap/enrollment/r1') return new Response(JSON.stringify(route.body), { status: route.status })
+    if (url === '/api/bootstrap/enrollment/r1') return hold ?? new Response(JSON.stringify(route.body), { status: route.status })
     if (url.startsWith('/api/bootstrap/stream/')) {
       return new Response(new ReadableStream<Uint8Array>({ start: (c) => { controller = c } }), { status: 200 })
     }
@@ -110,6 +112,37 @@ describe('approval screens in App', () => {
     await push([{ event: 'resume' }, { event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
     fireEvent.click(screen.getByRole('button', { name: texts.cancelButton }))
     expect(posts[1].body.payload).toEqual({ action: 'cancel' })
+  })
+
+  it('offers no match or cancel from the old record when a new compare pause arrives', async () => {
+    const PAUSE = { event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }
+    await startRun()
+    route = { status: 200, body: COMPARE }
+    await push([PAUSE])
+    expect(screen.getByRole('button', { name: texts.matchButton })).toBeTruthy()
+    hold = new Promise<Response>(() => {})
+    await push([{ event: 'resume' }, PAUSE])
+    expect(screen.queryByRole('button', { name: texts.matchButton })).toBeNull()
+    expect(screen.queryByRole('button', { name: texts.cancelButton })).toBeNull()
+  })
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('FAKE DOWN'))],
+    ['answers 500', () => Promise.resolve(new Response('FAKE', { status: 500 }))],
+  ])('offers no match or cancel when the fresh read %s', async (_name, answer) => {
+    const PAUSE = { event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }
+    await startRun()
+    route = { status: 200, body: COMPARE }
+    await push([PAUSE])
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/bootstrap/enrollment/r1' ? answer() : original(url, init),
+    )
+    await push([{ event: 'resume' }, PAUSE])
+    await poll()
+    expect(screen.queryByRole('button', { name: texts.matchButton })).toBeNull()
+    expect(screen.queryByRole('button', { name: texts.cancelButton })).toBeNull()
   })
 
   it('shows the I3 line above the next pause once the step enrolled', async () => {

@@ -15,7 +15,7 @@ const POLL_MS = 3000
 
 /**
  * Reads the enrollment record at once, then every 3 seconds, while `active`.
- * A change of `compareSignal` reads again at once. A 404 gives `null`; a failed
+ * A change of `compareSignal` drops the answer and reads again at once. A 404 gives `null`; a failed
  * call keeps the last answer. The answer lives only in this hook's state and is
  * dropped when `active` turns false or the component unmounts.
  */
@@ -27,6 +27,7 @@ export function useEnrollment(runId: string | null, active: boolean, compareSign
       setRecord(null)
       return
     }
+    setRecord(null)
     let cancelled = false
     const read = async () => {
       try {
