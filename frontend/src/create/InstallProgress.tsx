@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Disclosure } from '../shared/Disclosure'
 import { LogConsole, type LogEntry } from '../shared/LogConsole'
 
-type StepState = 'pending' | 'running' | 'ok' | 'error'
+type StepState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
 type BootstrapCheckpoint = {
   n: number
@@ -150,7 +150,9 @@ export function InstallProgress({
   }, [logs, currentStep])
 
   // Completed step count for honest progress
-  const completedCount = Object.values(stepStatuses).filter((s) => s === 'ok').length
+  const completedCount = Object.values(stepStatuses).filter(
+    (s) => s === 'ok' || s === 'skipped',
+  ).length
   const totalSteps = steps.length
   const progressPct = totalSteps > 0 ? Math.round((completedCount / totalSteps) * 100) : 0
 

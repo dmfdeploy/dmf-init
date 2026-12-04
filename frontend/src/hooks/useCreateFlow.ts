@@ -12,7 +12,7 @@ export type CreatePhase =
   | 'validating'
 
 // ─── Step / event types (from bootstrap stream) ─────────────────────────────
-type StepState = 'pending' | 'running' | 'ok' | 'error'
+type StepState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
 type BootstrapCheckpoint = {
   n: number
@@ -46,7 +46,7 @@ type CreateAction =
   | { type: 'start' }
   | { type: 'run_started'; runId: string; steps: string[] }
   | { type: 'step_start'; step: string }
-  | { type: 'step_complete'; step: string; status: 'ok' | 'error' }
+  | { type: 'step_complete'; step: string; status: 'ok' | 'skipped' | 'error' }
   | { type: 'checkpoint'; n: number; artifact_name: string }
   | { type: 'pause'; pause: ActivePause }
   | { type: 'resume' }
@@ -215,7 +215,7 @@ export function useCreateFlow() {
           break
         }
         case 'step_complete': {
-          const e = event as { step: string; status: 'ok' | 'error' }
+          const e = event as { step: string; status: 'ok' | 'skipped' | 'error' }
           dispatch({ type: 'step_complete', step: e.step, status: e.status })
           break
         }
