@@ -3,7 +3,7 @@ import { Disclosure } from '../shared/Disclosure'
 import { InfoSymbol } from '../shared/InfoSymbol'
 import { LogConsole, type LogEntry } from '../shared/LogConsole'
 import { fill, say, texts } from '../texts'
-import { endingKey } from './endingText'
+import { ending as endingFor } from './endingText'
 
 type StepState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
@@ -101,7 +101,8 @@ export function InstallProgress({
 }: InstallProgressProps) {
   const [installStart, setInstallStart] = useState<number | null>(null)
   const retryLabel = terminal?.step ? fill(texts.retryButton, { step: stepDisplayName(terminal.step) }) : ''
-  const key = terminal?.step === 'approval-first-passkey' && terminal.error ? endingKey(terminal.error) : undefined
+  const known = terminal?.step === 'approval-first-passkey' && terminal.error ? endingFor(terminal.error) : undefined
+  const key = known?.key
   const ending = key && say(key, { button: retryLabel })
   const elapsed = useElapsed(installStart)
 
@@ -313,7 +314,7 @@ export function InstallProgress({
             <div className="mt-1.5 text-sm text-red-100">
               <InfoSymbol
                 line={ending.line}
-                detail={ending.detail}
+                detail={known?.detail ? ending.detail : undefined}
                 reference={key === 'checkStopped' ? 'checkStopped' : undefined}
               />
             </div>
