@@ -1,5 +1,5 @@
 """The install's first approval passkey step, one test for each row of the case table
-(row D11, part 2b2). Row 1, the skip, is in `tests/test_approval_install_step.py`."""
+(row D11, part 2b2). Row 1, the skip, is not in this file."""
 
 import json
 import threading
@@ -416,7 +416,7 @@ def run_in_engine(client, answers, **options):
     return run
 
 
-def test_row_25(evidence):  # any ending: the record and the run's secrets are gone
+def test_row_25(evidence):  # a complete and an error ending: no record, no secrets left
     for answers, final in (([MATCH], "complete"), ([CANCEL], "error")):
         run = run_in_engine(script(evidence), answers)
         assert run.events[-1]["event"] == final
@@ -506,3 +506,12 @@ def test_row_22_a_done_confirmation_after_the_deadline_is_enrolled(evidence):
     clock, client = Clock(), script(evidence, confirm=[DONE])
     slow_call(client, "confirm", 1, 600, clock)
     assert ending(client, FakeRun(MATCH), clock) == "enrolled"
+
+
+@pytest.mark.parametrize("error", [REFUSED, LOST])  # a 409, and the first lost answer
+def test_row_12_a_credential_call_that_returns_after_the_deadline_starts_no_wait(evidence, error):
+    clock, client = Clock(), script(evidence, credential=[error])
+    slow_call(client, "credential", 1, 600, clock)
+    assert ending(client, FakeRun(), clock) == "session-ended"
+    assert clock.slept == []
+    assert client.names().count("credential") == 1
