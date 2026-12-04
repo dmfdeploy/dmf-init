@@ -23,6 +23,7 @@ from .orchestrate import (
     CommandStep,
     PauseStep,
     Step,
+    TaskFailed,
     TaskOutcome,
     TaskStep,
 )
@@ -718,6 +719,17 @@ APPROVAL_CAPABILITY = "approval-page"
 
 
 def run_approval_step(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
+    """Run the approval step. An exception the step doesn't handle itself ends it as
+    `check-stopped` with the exception's class name; a `TaskFailed` passes through."""
+    try:
+        return _approval_outcome(ctx, run)
+    except TaskFailed:
+        raise
+    except Exception as exc:
+        raise TaskFailed("check-stopped", type(exc).__name__) from None
+
+
+def _approval_outcome(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
     """Skip with no SSH call when the approval page is missing. That covers both states: the
     checkout lacks approval-page, or the inventory has no page name. Otherwise run the step over
     the install's node."""

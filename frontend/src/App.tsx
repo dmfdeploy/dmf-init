@@ -352,7 +352,7 @@ export default function App() {
   }
 
   // Sidebar sub-items for the active rail phase.
-  const PAUSE_IDS = ['workstation', 'passkey', 'initial-passkey', 'setup-request']
+  const PAUSE_IDS = ['workstation', 'approval-first-passkey', 'passkey', 'initial-passkey', 'setup-request']
   const wizardPages = ['Identity', 'Target node', 'Security', 'Review & Deploy']
   const subItems: Record<string, RailSubItem[]> = {
     configure: wizardPages.map((label, i) => ({
