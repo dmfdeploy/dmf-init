@@ -2,6 +2,7 @@
 2b1), once through a fake transport and once through the HTTP transport of the test support. The
 stand-in's bodies hold text that no error may repeat."""
 
+import dataclasses
 import json
 import logging
 import threading
@@ -138,11 +139,29 @@ def test_no_service_is_an_unusable_answer(stand_in):
         stand_in.client.start()
 
 
-def test_capabilities_returns_the_list_and_sends_an_empty_body_to_its_route(stand_in):
+@pytest.mark.parametrize("value", ["none", "pending", "enrolled"])
+def test_capabilities_returns_the_names_and_the_field_and_sends_an_empty_body_to_its_route(
+        stand_in, value):
     stand_in.answer = (200, {"version": 1, "capabilities": ["first-enrollment"],
-                             "first_passkey": "none"})
-    assert stand_in.client.capabilities() == ["first-enrollment"]
+                             "first_passkey": value})
+    answer = stand_in.client.capabilities()
+    assert (tuple(answer.names), answer.first_passkey) == (("first-enrollment",), value)
     assert (stand_in.seen, stand_in.bodies) == (["/v1/capabilities"], [{}])
+
+
+@pytest.mark.parametrize("value", ["done", "", "None", "ENROLLED", None, 1, True, ["none"], {}])
+def test_capabilities_refuses_a_field_that_is_not_one_of_the_three_words(stand_in, value):
+    stand_in.answer = (200, {"version": 1, "capabilities": ["first-enrollment"],
+                             "first_passkey": value})
+    with pytest.raises(Unusable):
+        stand_in.client.capabilities()
+
+
+def test_the_capabilities_record_is_frozen(stand_in):
+    stand_in.answer = (200, {"version": 1, "capabilities": [], "first_passkey": "none"})
+    answer = stand_in.client.capabilities()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        answer.first_passkey = "enrolled"  # type: ignore[misc]
 
 
 @pytest.mark.parametrize("answer", [

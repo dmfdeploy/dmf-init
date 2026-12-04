@@ -3,7 +3,10 @@
 The step starts a first enrollment on the service, shows the link and the code through
 `EnrollmentRecord`, waits for the device, checks the evidence, pauses for the person's comparison
 of 16 characters and sends the confirmation. It reports each ending to the engine as a
-`TaskOutcome` or a `TaskFailed` with a fixed reason word, and it emits no log line.
+`TaskOutcome` or a `TaskFailed` with a fixed reason word. It asks the service for the field
+`first_passkey` before it starts, after a refused start and after a first confirmation that the
+service refuses with 409. It emits one fixed log line for each path to an ending before it
+reports the ending.
 """
 
 from __future__ import annotations
@@ -24,19 +27,25 @@ from .approve_flow import b64url
 from .bootstrap_client import (
     BootstrapClient,
     BootstrapError,
+    Capabilities,
     NotAuthorized,
     Refused,
     UnknownSession,
 )
-from .copy_checks import check_first_credential
+from .copy_checks import CopyCheckRefused, check_first_credential
 from .copy_seal import SealError, seal_copy
 from .fingerprint import fingerprint
 from .first_link import first_link
 from .node_transport import NodeTransport, Runner
 
+APPROVAL_STEP_ID = "approval-first-passkey"
 NO_NOTICE = "none"
 INTERVAL_SECONDS = 5
 LIFETIME_SECONDS = 600
+ENROLLED_LINE = "the service reports that an approval passkey is enrolled"
+SESSION_ENDED_LINE = "the 10 minutes of the session ended"
+UNKNOWN_RESULT_LINE = "the installer didn't learn the result of the confirmation"
+PENDING_LINE = "the service reports a change without an answer"
 # Decision 152 item 3(a): the copy holds test bytes. The step never reads the install's key file.
 TEST_PLAINTEXT = b"first passkey copy: test bytes"
 
@@ -65,6 +74,19 @@ class EnrollmentRecord:
         if self.stage == "compare" and self.fingerprint is not None:
             answer["fingerprint"] = self.fingerprint
         return answer
+
+
+class _AlreadyEnrolled(Exception):
+    """The service reports an enrolled passkey. `execute` turns it into the ending `enrolled`."""
+
+
+def log_line(run: BootstrapRun, line: str) -> None:
+    """Write one fixed line to the run's log. A line never holds a value from the service."""
+    run.emit({"event": "log", "step": APPROVAL_STEP_ID, "line": line})
+
+
+def unexpected_line(exc: Exception) -> str:
+    return f"the step stopped on an unexpected error of class {type(exc).__name__}"
 
 
 def node_client(run_remote: Runner) -> BootstrapClient:
@@ -104,28 +126,66 @@ class FirstEnrollment:
             return self._decide()
         except TaskFailed:
             raise
+        except _AlreadyEnrolled:
+            log_line(self.run, ENROLLED_LINE)
+            return TaskOutcome("ok", "enrolled")
         except Exception as exc:
             word = "ended-after-unknown" if self.sent else "check-stopped"
+            log_line(self.run, UNKNOWN_RESULT_LINE if self.sent else unexpected_line(exc))
             raise TaskFailed(word, type(exc).__name__) from None
+
+    def _fail(self, word: str, line: str) -> TaskFailed:
+        """Write `line`, then return the ending for the caller to raise."""
+        log_line(self.run, line)
+        return TaskFailed(word)
+
+    def _refused(self, call: str) -> TaskFailed:
+        return self._fail("refused-before-confirm", f"the service refused the {call} call")
+
+    def _no_answer(self, call: str) -> TaskFailed:
+        return self._fail("no-answer-before-confirm",
+                          f"the service gave no usable answer to the {call} call")
+
+    def _by_field(self, first_passkey: str) -> None:
+        """End the step when the field says `enrolled` or `pending`. `none` returns."""
+        if first_passkey == "enrolled":
+            raise _AlreadyEnrolled
+        if first_passkey == "pending":
+            raise self._fail("change-pending", PENDING_LINE)
+
+    def _refusal_ending(self, word: str, line: str) -> TaskFailed:
+        """Ask the capability route once more before the step ends on a refused `start` or on a
+        409 of the first confirmation. `enrolled` and `pending` end it in their own words. `none`
+        and a read that fails keep `word`."""
+        try:
+            first_passkey = self.client.capabilities().first_passkey
+        except Exception:
+            return self._fail(word, line)
+        self._by_field(first_passkey)
+        return self._fail(word, line)
 
     def _wait_for_service(self) -> None:
         while True:
+            answer: Capabilities | None = None
             try:
-                if "first-enrollment" in self.client.capabilities():
-                    return
+                answer = self.client.capabilities()
             except (NotAuthorized, Refused):
-                raise TaskFailed("refused-before-confirm") from None
+                raise self._refused("capabilities") from None
             except BootstrapError:
                 pass
+            if answer is not None and "first-enrollment" in answer.names:
+                self._by_field(answer.first_passkey)
+                return
             self.run.pause(SERVICE_WAIT_PAUSE_ID, SERVICE_WAIT_PAUSE_ID, {})
 
     def _start(self) -> None:
         try:
             started = self.client.start()
         except (NotAuthorized, Refused):
-            raise TaskFailed("refused-before-confirm") from None
+            raise self._refusal_ending("refused-before-confirm",
+                                       "the service refused the start call") from None
         except BootstrapError:
-            raise TaskFailed("no-answer-before-confirm") from None
+            raise self._no_answer("start") from None
         self.run.add_secret(started.code)
         self.run.add_secret(started.session)
         self.session = started.session
@@ -142,16 +202,16 @@ class FirstEnrollment:
             except UnknownSession:
                 raise self._unknown_session() from None
             except NotAuthorized:
-                raise TaskFailed("refused-before-confirm") from None
+                raise self._refused("credential") from None
             except Refused:
                 lost = 0
             except BootstrapError:
                 lost += 1
                 if lost == 2:
-                    raise TaskFailed("no-answer-before-confirm") from None
+                    raise self._no_answer("credential") from None
             self._check_time()  # the call can return after the deadline
             self.sleep(INTERVAL_SECONDS)
-        raise TaskFailed("session-ended")
+        raise self._fail("session-ended", SESSION_ENDED_LINE)
 
     def _verify(self, evidence: dict) -> None:
         try:
@@ -162,17 +222,24 @@ class FirstEnrollment:
             text = evidence["public_key"]
             point = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
             self.shown = fingerprint(self.keys[1], point, self.session)
+        except CopyCheckRefused as exc:
+            raise self._fail("check-stopped", str(exc)) from None
         except (ValueError, KeyError, TypeError):
-            raise TaskFailed("check-stopped") from None
+            raise self._fail("check-stopped", "the installer couldn't read the service's answer"
+                             ) from None
         self.record.fingerprint, self.record.stage = self.shown, "compare"
 
     def _ended(self) -> TaskFailed:
-        return TaskFailed("ended-after-unknown" if self.sent else "session-ended")
+        if self.sent:
+            return self._fail("ended-after-unknown", UNKNOWN_RESULT_LINE)
+        return self._fail("session-ended", SESSION_ENDED_LINE)
 
     def _unknown_session(self) -> TaskFailed:
         """The ending for a 404 before any confirmation was applied. The clock is read after the
         answer, and the deadline itself counts as passed."""
-        return TaskFailed("session-ended" if self.clock() >= self.deadline else "record-ended")
+        if self.clock() >= self.deadline:
+            return self._fail("session-ended", SESSION_ENDED_LINE)
+        return self._fail("record-ended", "the service no longer knew the record")
 
     def _check_time(self) -> None:
         """End the step when the clock is at the deadline or past it. The deadline itself counts
@@ -192,20 +259,21 @@ class FirstEnrollment:
         while True:
             action = self._pause()
             if action == "cancel" and not self.sent:  # after a send the outcome may be unknown
-                raise TaskFailed("cancelled")
+                raise self._fail("cancelled", "the person canceled before the confirmation")
             self._check_time()  # an answer can arrive after the pause's own timeout
             if action != ("again" if self.sent else "match"):
                 continue
             step = self._press() if self.sent else self._first_send()
             if step == "done":
+                log_line(self.run, ENROLLED_LINE)
                 return TaskOutcome("ok", "enrolled")
             self.record.notice = step
 
     def _first_send(self) -> str:
         try:
             self.copy = b64url(seal_copy(*self.keys, TEST_PLAINTEXT))
-        except SealError:
-            raise TaskFailed("check-stopped") from None
+        except SealError as exc:
+            raise self._fail("check-stopped", unexpected_line(exc)) from None
         self._check_time()  # sealing takes time, and no confirmation has gone out yet
         self.sent = True
         try:
@@ -213,9 +281,10 @@ class FirstEnrollment:
         except UnknownSession:
             raise self._unknown_session() from None
         except NotAuthorized:
-            raise TaskFailed("refused-before-confirm") from None
+            raise self._refused("confirm") from None
         except Refused:
-            raise TaskFailed("confirm-refused-first") from None
+            raise self._refusal_ending("confirm-refused-first",
+                                       "the service refused the first confirmation") from None
         except BootstrapError:
             return self._settle("no-answer")
         return "done" if outcome.result == "done" else self._settle("not-finished")
@@ -236,11 +305,12 @@ class FirstEnrollment:
         try:
             outcome = self.client.confirm(self.session, self.shown, self.version, self.copy)
         except UnknownSession:
-            raise TaskFailed("ended-after-unknown") from None
+            raise self._fail("ended-after-unknown", UNKNOWN_RESULT_LINE) from None
         except (NotAuthorized, Refused):
             if self._result() == "done":
                 return "done"
-            raise TaskFailed("confirm-refused-repeat") from None
+            raise self._fail("confirm-refused-repeat",
+                             "the service refused a repeated confirmation") from None
         except BootstrapError:
             return "no-answer"
         return "done" if outcome.result == "done" else "not-finished"
@@ -252,6 +322,6 @@ class FirstEnrollment:
         try:
             return self.client.result(self.session)
         except UnknownSession:
-            raise TaskFailed("ended-after-unknown") from None
+            raise self._fail("ended-after-unknown", UNKNOWN_RESULT_LINE) from None
         except BootstrapError:
             return None

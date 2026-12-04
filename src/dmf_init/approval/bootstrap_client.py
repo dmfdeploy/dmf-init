@@ -15,6 +15,7 @@ from typing import Any
 Transport = Callable[[str, dict], tuple[int, dict | None]]  # a status of 0: no usable answer
 EVIDENCE_KEYS = {"session", "registry_version", "credential_id", "public_key", "cose_key", "pk",
                  "bind"}
+FIRST_PASSKEY_VALUES = ("none", "pending", "enrolled")
 
 
 class BootstrapError(Exception):
@@ -52,6 +53,14 @@ class BootstrapRecord:
 
 
 @dataclass(frozen=True)
+class Capabilities:
+    """The capability names and `first_passkey`: `none`, `pending` or `enrolled`."""
+
+    names: tuple[str, ...]
+    first_passkey: str
+
+
+@dataclass(frozen=True)
 class ConfirmOutcome:
     """`done` with the new registry version, or `unknown` while the audit owner hasn't answered.
     The client doesn't resend: the caller decides."""
@@ -64,13 +73,14 @@ class BootstrapClient:
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
 
-    def capabilities(self) -> list[str]:
+    def capabilities(self) -> Capabilities:
         status, answer = self._post("/v1/capabilities", {})
         if (status != 200 or set(answer) != {"version", "capabilities", "first_passkey"}
                 or not isinstance(answer["capabilities"], list)
-                or not all(isinstance(name, str) for name in answer["capabilities"])):
+                or not all(isinstance(name, str) for name in answer["capabilities"])
+                or answer["first_passkey"] not in FIRST_PASSKEY_VALUES):
             raise Unusable("the service's capabilities answer has the wrong form")
-        return answer["capabilities"]
+        return Capabilities(tuple(answer["capabilities"]), answer["first_passkey"])
 
     def start(self) -> BootstrapRecord:
         status, answer = self._post("/v1/bootstrap", {})
