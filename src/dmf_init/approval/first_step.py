@@ -165,13 +165,21 @@ class FirstEnrollment:
             raise TaskFailed("check-stopped") from None
         self.record.fingerprint, self.record.stage = self.shown, "compare"
 
+    def _ended(self) -> TaskFailed:
+        return TaskFailed("ended-after-unknown" if self.sent else "session-ended")
+
+    def _check_time(self) -> None:
+        """End the step when the clock is at the deadline or past it. The deadline itself counts
+        as passed, here and in `_evidence`."""
+        if self.clock() >= self.deadline:
+            raise self._ended()
+
     def _pause(self) -> str:
-        left = self.deadline - self.clock()
-        answer = None
-        if left > 0:
-            answer = self.run.pause(COMPARE_PAUSE_ID, COMPARE_PAUSE_ID, {}, timeout=left)
+        self._check_time()
+        answer = self.run.pause(COMPARE_PAUSE_ID, COMPARE_PAUSE_ID, {},
+                                timeout=self.deadline - self.clock())
         if answer is None:
-            raise TaskFailed("ended-after-unknown" if self.sent else "session-ended")
+            raise self._ended()
         return answer["action"]
 
     def _decide(self) -> TaskOutcome:
@@ -179,6 +187,7 @@ class FirstEnrollment:
             action = self._pause()
             if action == "cancel":
                 raise TaskFailed("cancelled")
+            self._check_time()  # an answer can arrive after the pause's own timeout
             if action != ("again" if self.sent else "match"):
                 continue
             step = self._press() if self.sent else self._first_send()
@@ -216,6 +225,7 @@ class FirstEnrollment:
         return "done" if answer == "done" else self._resend()
 
     def _resend(self) -> str:
+        self._check_time()
         try:
             outcome = self.client.confirm(self.session, self.shown, self.version, self.copy)
         except UnknownSession:
@@ -229,7 +239,9 @@ class FirstEnrollment:
         return "done" if outcome.result == "done" else "not-finished"
 
     def _result(self) -> str | None:
-        """Ask the service once: `done`, `pending`, or None when no usable answer came."""
+        """Ask the service once: `done`, `pending`, or None when no usable answer came. A call
+        that comes after the deadline ends the step first."""
+        self._check_time()
         try:
             return self.client.result(self.session)
         except UnknownSession:
