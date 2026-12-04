@@ -51,6 +51,7 @@ type CreateState = {
 type CreateAction =
   | { type: 'start' }
   | { type: 'run_started'; runId: string; steps: string[] }
+  | { type: 'earlier'; reasons: Record<string, string> }
   | { type: 'step_start'; step: string }
   | { type: 'step_complete'; step: string; status: 'ok' | 'skipped' | 'error'; reason?: string }
   | { type: 'checkpoint'; n: number; artifact_name: string }
@@ -121,6 +122,9 @@ function createReducer(state: CreateState, action: CreateAction): CreateState {
         activePause: null,
         terminal: null,
       }
+
+    case 'earlier':
+      return { ...state, stepReasons: { ...state.stepReasons, ...action.reasons } }
 
     case 'step_start':
       return {
@@ -226,6 +230,11 @@ export function useCreateFlow() {
         case 'run_start': {
           const e = event as { run_id: string; steps: string[] }
           dispatch({ type: 'run_started', runId: e.run_id, steps: e.steps })
+          break
+        }
+        case 'earlier': {
+          const e = event as { reasons: Record<string, string> }
+          dispatch({ type: 'earlier', reasons: e.reasons })
           break
         }
         case 'step_start': {

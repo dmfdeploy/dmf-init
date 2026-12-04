@@ -145,6 +145,16 @@ class BootstrapRun:
     # ends, whatever the ending.
     task_data: Any = field(default=None, repr=False)
     repeatable_pauses: frozenset[str] = field(init=False)
+    # Endings (step id to reason word) that an earlier run of the same env handed on.
+    earlier: dict[str, str] = field(default_factory=dict)
+
+    def step_reasons(self) -> dict[str, str]:
+        """The handed-on endings joined with this run's own. An own ending wins."""
+        with self.cond:
+            own = [e for e in self.events if e.get("event") == "step_complete"]
+        joined = dict(self.earlier)
+        joined.update({e["step"]: e["reason"] for e in own if e.get("reason")})
+        return joined
 
     def __post_init__(self) -> None:
         self.pauses = {
@@ -286,6 +296,14 @@ def _run_task(run: BootstrapRun, step: TaskStep) -> bool:
     return False
 
 
+def _emit_earlier(run: BootstrapRun) -> None:
+    """Send the handed-on endings for steps this run does not hold, as one event."""
+    ids = {step.id for step in run.steps}
+    reasons = {k: v for k, v in run.earlier.items() if k not in ids}
+    if reasons:
+        run.emit({"event": "earlier", "reasons": reasons})
+
+
 def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
     try:
         run.emit(
@@ -295,6 +313,7 @@ def run_worker(run: BootstrapRun) -> None:  # noqa: C901, PLR0912, PLR0915
                 "steps": [step.id for step in run.steps],
             }
         )
+        _emit_earlier(run)
         for index, step in enumerate(run.steps):
             if isinstance(step, CommandStep):
                 kind = "command"

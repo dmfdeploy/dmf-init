@@ -462,6 +462,16 @@ def _load_resume_cursor(data_root: Path, env_id: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _cursor_step_reasons(cursor: dict[str, Any]) -> dict[str, str]:
+    """The step endings a cursor holds, or an empty map unless every key and value is text."""
+    reasons = cursor.get("step_reasons")
+    if isinstance(reasons, dict) and all(
+        isinstance(k, str) and isinstance(v, str) and v for k, v in reasons.items()
+    ):
+        return reasons
+    return {}
+
+
 def make_resume_journal_fn(ctx: BootstrapContext) -> Callable[[BootstrapRun], None]:
     """Build a journal_fn that persists the resume cursor when a run goes terminal.
 
@@ -483,6 +493,7 @@ def make_resume_journal_fn(ctx: BootstrapContext) -> Callable[[BootstrapRun], No
             "setup_request_gate": run.setup_request_gate,
             "final_status": run.final_status,
             "finished_at": run.finished_at,
+            "step_reasons": run.step_reasons(),
         }
         cursor_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = cursor_path.with_name(cursor_path.name + ".tmp")
@@ -894,6 +905,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
 
         env_id: str | None = None
         failed_step_id: str | None = None
+        earlier: dict[str, str] = {}
 
         # Path A — live in-memory run (within run_ttl_seconds). Authoritative:
         # a found run dictates the outcome (incl. the not-failed 409 guard).
@@ -925,6 +937,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                         if ev.get("event") == "error" and ev.get("step"):
                             failed_step_id = ev["step"]
                             break
+                earlier = run.step_reasons()
 
         # Path B — disk-backed cursor (run GC'd or lost to a --rm restart). The
         # env survives on disk; the persisted cursor supplies the failed step.
@@ -946,6 +959,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                     )
                 env_id = payload.env_id
                 failed_step_id = cursor.get("failed_step_id")
+                earlier = _cursor_step_reasons(cursor)
 
         if env_id is None:
             raise HTTPException(
@@ -1073,6 +1087,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 checkpoint_fn=make_checkpoint_fn(ctx),
                 journal_fn=make_resume_journal_fn(ctx),
                 setup_request_gate=settings.setup_request_gate,
+                earlier=earlier,
             )
             seed_openbao_redactions(retry_run, ctx)
             _register_and_spawn(env_id, retry_run, _clear_active)

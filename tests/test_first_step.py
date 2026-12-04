@@ -430,7 +430,8 @@ def test_the_resume_cursor_after_a_failed_step_holds_the_fixed_fields_only(evide
                         journal_fn=make_resume_journal_fn(ctx))
     text = _resume_cursor_path(tmp_path, "e1").read_text()
     assert set(json.loads(text)) == {"schema_version", "env_id", "run_id", "failed_step_id",
-                                     "setup_request_gate", "final_status", "finished_at"}
+                                     "setup_request_gate", "final_status", "finished_at",
+                                     "step_reasons"}
     assert json.loads(text)["failed_step_id"] == "approval"
     assert run.failed_step_id == "approval"
     for secret in (evidence[0].code, evidence[0].session):
