@@ -313,6 +313,66 @@ def test_row_22(evidence):  # a 404 at any ask, or the clock while the outcome i
     assert client.names().count("result") == 1
 
 
+class LapseRun(FakeRun):
+    """A run whose pause takes `lapse` seconds on the clock before it returns the answer."""
+
+    def __init__(self, clock, lapse, *answers) -> None:
+        super().__init__(*answers)
+        self.clock, self.lapse = clock, lapse
+
+    def pause(self, pause_id, title, payload, timeout=None):
+        answer = super().pause(pause_id, title, payload, timeout)
+        self.clock.now += self.lapse
+        return answer
+
+
+def slow_call(client, name, nth, seconds, clock):
+    """Make the `nth` call to `name` (from 1) take `seconds` on the clock, then answer as before."""
+    inner, count = getattr(client, name), [0]
+
+    def call(*args):
+        count[0] += 1
+        late = count[0] == nth
+        try:
+            return inner(*args)
+        finally:
+            if late:
+                clock.now += seconds
+
+    setattr(client, name, call)
+
+
+@pytest.mark.parametrize("lapse", [601, 600])  # past the deadline, and exactly at it
+def test_row_12_a_match_after_the_deadline_sends_nothing(evidence, lapse):
+    clock, client = Clock(), script(evidence)
+    run = LapseRun(clock, lapse, MATCH)
+    assert ending(client, run, clock) == "session-ended"
+    assert "confirm" not in client.names()
+
+
+def test_row_22_a_confirmation_that_returns_after_the_deadline_asks_nothing(evidence):
+    clock, client = Clock(), script(evidence, confirm=[UNKNOWN], result=["done"])
+    slow_call(client, "confirm", 1, 600, clock)
+    assert ending(client, FakeRun(MATCH), clock) == "ended-after-unknown"
+    assert "result" not in client.names()
+
+
+def test_row_22_a_pending_answer_after_the_deadline_sends_no_second_confirmation(evidence):
+    clock = Clock()
+    client = script(evidence, confirm=[UNKNOWN], result=["pending"])
+    slow_call(client, "result", 2, 600, clock)
+    assert ending(client, FakeRun(MATCH, AGAIN), clock) == "ended-after-unknown"
+    assert client.names().count("confirm") == 1
+
+
+def test_row_22_a_refusal_after_the_deadline_asks_nothing_more(evidence):
+    clock = Clock()
+    client = script(evidence, confirm=[UNKNOWN, REFUSED], result=["pending"])
+    slow_call(client, "confirm", 2, 600, clock)
+    assert ending(client, FakeRun(MATCH, AGAIN), clock) == "ended-after-unknown"
+    assert client.names().count("result") == 2
+
+
 def test_row_23(evidence):  # the resend is refused: one more ask, never a third in the press
     for refusal in (REFUSED, NOT_AUTH):
         client = script(evidence, confirm=[UNKNOWN, refusal], result=["pending"])
