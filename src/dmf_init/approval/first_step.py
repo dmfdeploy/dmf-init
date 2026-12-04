@@ -200,6 +200,7 @@ class FirstEnrollment:
             self.copy = b64url(seal_copy(*self.keys, TEST_PLAINTEXT))
         except SealError:
             raise TaskFailed("check-stopped") from None
+        self._check_time()  # sealing takes time, and no confirmation has gone out yet
         self.sent = True
         try:
             outcome = self.client.confirm(self.session, self.shown, self.version, self.copy)
