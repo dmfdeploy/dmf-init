@@ -3,6 +3,8 @@ import { QRCodeSVG } from 'qrcode.react'
 import { CaInstall, type CaCertPayload } from '../ui'
 import { Disclosure } from '../shared/Disclosure'
 import type { ActivePause } from '../hooks/useCreateFlow'
+import type { EnrollmentRecord } from '../hooks/useEnrollment'
+import { ApprovalStep, type ApprovalPauseId, type CompareAction } from './ApprovalStep'
 
 type HostsMapPayload = {
   entries: string[]
@@ -41,7 +43,14 @@ type ConnectStepProps = {
   runId: string
   pollPasskey: (runId: string) => Promise<{ confirmed: number; required: number } | null>
   bundleSafe?: boolean
+  approvalRecord?: EnrollmentRecord | null
+  approvalRunning?: boolean
+  approvalEnrolled?: boolean
+  onApprovalServiceRetry?: () => void
+  onApprovalCompare?: (action: CompareAction) => void
 }
+
+const APPROVAL_PAUSES: string[] = ['approval-service-wait', 'approval-compare']
 
 export function ConnectStep({
   activePause,
@@ -55,6 +64,11 @@ export function ConnectStep({
   runId,
   pollPasskey,
   bundleSafe,
+  approvalRecord = null,
+  approvalRunning = false,
+  approvalEnrolled = false,
+  onApprovalServiceRetry = () => {},
+  onApprovalCompare = () => {},
 }: ConnectStepProps) {
   const [passkeyCount, setPasskeyCount] = useState<{ confirmed: number; required: number } | null>(null)
   const [setupRequestId, setSetupRequestId] = useState('')
@@ -112,9 +126,37 @@ export function ConnectStep({
     await copyText(payload.entries.join('\n'))
   }
 
+  const approvalPause = activePause && APPROVAL_PAUSES.includes(activePause.pause_id)
+    ? (activePause.pause_id as ApprovalPauseId)
+    : null
+  const approval = (
+    <ApprovalStep
+      record={approvalRecord}
+      pauseId={approvalPause}
+      enrolled={approvalEnrolled}
+      busy={resumeBusy}
+      onServiceRetry={onApprovalServiceRetry}
+      onCompare={onApprovalCompare}
+    />
+  )
+
+  if (approvalPause || (!activePause && approvalRunning)) {
+    return (
+      <div className="mx-auto grid max-w-3xl gap-3">
+        {approval}
+        {resumeError && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-sm text-red-100">
+            {resumeError}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   if (!activePause) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-16">
+        {approvalEnrolled && approval}
         <p className="text-sm text-muted">Waiting for operator pauses…</p>
       </div>
     )
@@ -122,6 +164,7 @@ export function ConnectStep({
 
   return (
     <div className="mx-auto max-w-3xl">
+      {approvalEnrolled && <div className="mb-3">{approval}</div>}
       <section
         ref={stationRef}
         tabIndex={-1}
