@@ -19,7 +19,6 @@ from dmf_init.bootstrap_steps import (
 from dmf_init.orchestrate import (
     COMPARE_PAUSE_ID,
     SERVICE_WAIT_PAUSE_ID,
-    TaskFailed,
     TaskOutcome,
 )
 
@@ -111,10 +110,11 @@ def test_a_listed_line_runs_the_step_with_the_inventory_page_name(
     assert seen["page_name"] == PAGE_NAME
 
 
-def test_a_listed_line_without_a_page_name_fails_with_a_fixed_word(
+def test_a_listed_line_without_a_page_name_skips_with_no_ssh_call(
     tmp_path: Path, no_ssh: list[Any]
 ) -> None:
-    with pytest.raises(TaskFailed) as raised:
-        run_approval_step(_ctx(tmp_path, listed=True, page_name=None), object())  # type: ignore[arg-type]
-    assert raised.value.reason == "approval-page-name-missing"
+    outcome = run_approval_step(
+        _ctx(tmp_path, listed=True, page_name=None), object()  # type: ignore[arg-type]
+    )
+    assert outcome == TaskOutcome("skipped", "approval-page-missing")
     assert no_ssh == []
