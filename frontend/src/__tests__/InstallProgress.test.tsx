@@ -31,9 +31,24 @@ const BUTTON_SENTENCE = "The installer didn't add an approval passkey. To start 
 // [reason word, approved line or null, approved detail or null, shows the reference line].
 // A null line means the card keeps the existing paragraph.
 const ENDINGS: [string, string | null, string | null, boolean][] = [
-  ['refused-before-confirm', `The service refused this step. ${BUTTON_SENTENCE}`, null, false],
-  ['no-answer-before-confirm', `The service didn't answer. ${BUTTON_SENTENCE}`, null, false],
-  ['check-stopped', `Something went wrong, so this step stopped. ${BUTTON_SENTENCE}`, null, true],
+  [
+    'refused-before-confirm',
+    `The service refused this step. ${BUTTON_SENTENCE}`,
+    'The service refuses to start when a passkey is already enrolled, and for other reasons. The lines below this message show where it stopped.',
+    false,
+  ],
+  [
+    'no-answer-before-confirm',
+    `The service didn't answer. ${BUTTON_SENTENCE}`,
+    'Check your connection. The lines below this message show where it stopped.',
+    false,
+  ],
+  [
+    'check-stopped',
+    `Something went wrong, so this step stopped. ${BUTTON_SENTENCE}`,
+    'The installer checks every answer from the service. The lines below this message show what stopped this step.',
+    true,
+  ],
   [
     'confirm-refused-first',
     `The service refused this step. ${BUTTON_SENTENCE}`,
@@ -58,8 +73,24 @@ const ENDINGS: [string, string | null, string | null, boolean][] = [
     'The service ends a code after ten wrong tries, and when it restarts.',
     false,
   ],
-  ['confirm-refused-repeat', null, null, false],
-  ['ended-after-unknown', null, null, false],
+  [
+    'confirm-refused-repeat',
+    "The service refused this step, and the installer doesn't know the result. To check, select Retry Approval passkey.",
+    'The session may have ended, or the passkeys may have changed. Retry Approval passkey asks the service before it starts a new session.',
+    false,
+  ],
+  [
+    'ended-after-unknown',
+    "The installer couldn't learn the result of this session. To check, select Retry Approval passkey.",
+    'The service may have enrolled the approval passkey without telling the installer. Retry Approval passkey asks the service before it starts a new session.',
+    false,
+  ],
+  [
+    'change-pending',
+    "The approval passkey's enrollment hasn't finished. To check again, select Retry Approval passkey.",
+    "Until it finishes, the service can't add or remove a passkey.",
+    false,
+  ],
 ]
 
 /** The details element of the card's info symbol (the log disclosure is a different element). */

@@ -32,17 +32,19 @@ const APPROVED: Record<string, string> = {
   recordEnded: "The code stopped working before the 10 minutes ended. The installer didn't add an approval passkey. To start again, select {button}.",
   recordEndedDetail: "The service ends a code after ten wrong tries, and when it restarts.",
   checkStopped: "Something went wrong, so this step stopped. The installer didn't add an approval passkey. To start again, select {button}.",
-  checkStoppedDetail: "The installer checks every answer from the service, and one check failed. The lines below this message show which check.",
+  checkStoppedDetail: "The installer checks every answer from the service. The lines below this message show what stopped this step.",
   confirmRefusedFirst: "The service refused this step. The installer didn't add an approval passkey. To start again, select {button}.",
   confirmRefusedFirstDetail: "The service doesn't say why. The session may have ended, or the passkeys may have changed.",
-  confirmRefusedRepeat: "The service refused this step. Don't start a new session until you know the result.",
-  confirmRefusedRepeatDetail: "The session may have ended, or the passkeys may have changed.",
+  confirmRefusedRepeat: "The service refused this step, and the installer doesn't know the result. To check, select {button}.",
+  confirmRefusedRepeatDetail: "The session may have ended, or the passkeys may have changed. {button} asks the service before it starts a new session.",
   confirmUnknown: "This change hasn't finished yet. Keep this screen open and select 'Try again', and don't start a new session until you know the result.",
   confirmUnknownDetail: "Try again first asks the service for the result. If the service reports the change as done, the install goes on. If not, it may still finish, and you can't add or remove another passkey until it does.",
   noAnswerAtConfirm: "The service didn't answer. Select 'Try again' to ask for the result, and don't start a new session until you know the result.",
   noAnswerAtConfirmDetail: "Try again first asks the service for the result. This step may or may not have worked. Check your connection.",
-  endedAfterUnknown: "The 10 minutes for this session have passed. Don't start a new session until you know the result.",
-  endedAfterUnknownDetail: "The service hadn't confirmed the change when the session ended. It may be complete, or it may still finish.",
+  endedAfterUnknown: "The installer couldn't learn the result of this session. To check, select {button}.",
+  endedAfterUnknownDetail: "The service may have enrolled the approval passkey without telling the installer. {button} asks the service before it starts a new session.",
+  changePending: "The approval passkey's enrollment hasn't finished. To check again, select {button}.",
+  changePendingDetail: "Until it finishes, the service can't add or remove a passkey.",
   noAnswerAtResult: "The service didn't answer when the installer asked for the result. Select 'Try again' to ask again, and don't start a new session until you know the result.",
   noAnswerAtResultDetail: "This step may or may not have worked. Check your connection.",
   matchButton: "Yes, they match",
@@ -97,6 +99,8 @@ const KEYS = [
   'noAnswerAtConfirmDetail',
   'endedAfterUnknown',
   'endedAfterUnknownDetail',
+  'changePending',
+  'changePendingDetail',
   'noAnswerAtResult',
   'noAnswerAtResultDetail',
   'matchButton',
@@ -111,9 +115,9 @@ const KEYS = [
 ]
 
 describe('texts', () => {
-  it('holds exactly the 51 keys of the approved table', () => {
+  it('holds exactly the 53 keys of the approved table', () => {
     expect(Object.keys(texts).sort()).toEqual([...KEYS].sort())
-    expect(KEYS).toHaveLength(51)
+    expect(KEYS).toHaveLength(53)
   })
 
   it.each(KEYS)('the text of %s is the approved text, word for word', (key) => {

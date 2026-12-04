@@ -6,10 +6,13 @@ import type { TextKey } from '../texts'
  * detail only when they hold on every path that ends the step with that word.
  */
 const ENDINGS: Record<string, { key: TextKey; detail: boolean }> = {
-  'refused-before-confirm': { key: 'refusedBeforeConfirm', detail: false },
-  'no-answer-before-confirm': { key: 'noAnswerBeforeConfirm', detail: false },
-  'check-stopped': { key: 'checkStopped', detail: false },
+  'refused-before-confirm': { key: 'refusedBeforeConfirm', detail: true },
+  'no-answer-before-confirm': { key: 'noAnswerBeforeConfirm', detail: true },
+  'check-stopped': { key: 'checkStopped', detail: true },
   'confirm-refused-first': { key: 'confirmRefusedFirst', detail: true },
+  'confirm-refused-repeat': { key: 'confirmRefusedRepeat', detail: true },
+  'ended-after-unknown': { key: 'endedAfterUnknown', detail: true },
+  'change-pending': { key: 'changePending', detail: true },
   cancelled: { key: 'cancelled', detail: true },
   'session-ended': { key: 'sessionEnded', detail: true },
   'record-ended': { key: 'recordEnded', detail: true },
