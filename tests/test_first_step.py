@@ -480,3 +480,29 @@ def test_a_full_run_against_the_service_shows_no_secret_in_any_event(tmp_path):
     assert view["fingerprint"] == shown(CRED_ID, session)
     for secret in (code, session, view["fingerprint"], view["fingerprint"].replace(" ", "")):
         assert secret not in text
+
+
+def test_row_12_sealing_that_crosses_the_deadline_sends_nothing(evidence, monkeypatch):
+    clock, client = Clock(), script(evidence)
+    real_seal = first_step.seal_copy
+
+    def slow_seal(*args):
+        copy = real_seal(*args)
+        clock.now += 600
+        return copy
+
+    monkeypatch.setattr(first_step, "seal_copy", slow_seal)
+    assert ending(client, FakeRun(MATCH), clock) == "session-ended"
+    assert "confirm" not in client.names()
+
+
+def test_row_22_a_done_result_after_the_deadline_is_enrolled(evidence):
+    clock, client = Clock(), script(evidence, confirm=[UNKNOWN], result=["done"])
+    slow_call(client, "result", 1, 600, clock)
+    assert ending(client, FakeRun(MATCH), clock) == "enrolled"
+
+
+def test_row_22_a_done_confirmation_after_the_deadline_is_enrolled(evidence):
+    clock, client = Clock(), script(evidence, confirm=[DONE])
+    slow_call(client, "confirm", 1, 600, clock)
+    assert ending(client, FakeRun(MATCH), clock) == "enrolled"
