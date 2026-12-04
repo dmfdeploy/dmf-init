@@ -7,13 +7,26 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .approval.first_step import node_client, run_first_step
 from .backup import BackupManifestMeta, backup
 from .ca import LocalCaError, ca_info, ca_paths
-from .orchestrate import BootstrapRun, CheckpointStep, CommandStep, PauseStep, Step
+from .orchestrate import (
+    COMPARE_PAUSE_ID,
+    SERVICE_WAIT_PAUSE_ID,
+    BootstrapRun,
+    CheckpointStep,
+    CommandStep,
+    PauseStep,
+    Step,
+    TaskFailed,
+    TaskOutcome,
+    TaskStep,
+)
 from .repos import (
     DEFAULT_REFS,
     REPO_NAMES,
@@ -21,6 +34,7 @@ from .repos import (
     RepoFetchResult,
     RepoProvenance,
     fetch_runtime_repos,
+    install_capability_listed,
     launcher_signal_args,
     require_install_capabilities,
 )
@@ -700,6 +714,32 @@ def retired_step_message(step_id: str) -> str | None:
     )
 
 
+APPROVAL_STEP_ID = "approval-first-passkey"
+APPROVAL_CAPABILITY = "approval-page"
+
+
+def run_approval_step(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
+    """Skip when the dmf-infra checkout doesn't list the approval page. Otherwise run the step
+    over the install's node, with the page's name from the inventory."""
+    if not install_capability_listed(ctx.repos_root, APPROVAL_CAPABILITY):
+        return TaskOutcome("skipped", "approval-page-missing")
+    page_name = parse_yaml_scalar_anywhere(
+        _inventory_group_vars_dir(ctx), "dmf_approval_page_name"
+    )
+    if not page_name:
+        raise TaskFailed("approval-page-name-missing")
+    client = node_client(lambda argv, **kw: _run_openbao_ssh(ctx, argv, **kw))
+    return run_first_step(run, client, page_name, time.monotonic, time.sleep)
+
+
+def build_approval_step(ctx: BootstrapContext) -> TaskStep:
+    return TaskStep(
+        id=APPROVAL_STEP_ID,
+        run=lambda run, ctx=ctx: run_approval_step(ctx, run),
+        pause_ids=(SERVICE_WAIT_PAUSE_ID, COMPARE_PAUSE_ID),
+    )
+
+
 def build_bootstrap_steps(
     ctx: BootstrapContext, *, setup_request_gate: bool = False
 ) -> list[Step]:
@@ -732,6 +772,7 @@ def build_bootstrap_steps(
             ctx.run_playbook_argv("bootstrap-sandbox-provision-post-seed.yml"),
         ),
         *_configure_steps(ctx, setup_request_gate=setup_request_gate),
+        build_approval_step(ctx),
         PauseStep(
             id="passkey",
             title="Complete passkey enrollment",

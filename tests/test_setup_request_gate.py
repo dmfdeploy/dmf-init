@@ -83,7 +83,7 @@ def test_setting_defaults_off_and_reads_the_environment(monkeypatch: pytest.Monk
 def test_graph_without_the_gate_runs_configure_first(stub_payloads: None) -> None:
     steps = build_bootstrap_steps(_fake_ctx())
     tail = _post_configure_steps(steps)
-    assert tail[:3] == ["configure", "workstation", "passkey"]
+    assert tail[:4] == ["configure", "workstation", "approval-first-passkey", "passkey"]
     assert not GATE_IDS & {s.id for s in steps}
     configure = next(s for s in steps if s.id == "configure")
     assert configure.setup_request_pause_id is None
@@ -91,11 +91,12 @@ def test_graph_without_the_gate_runs_configure_first(stub_payloads: None) -> Non
 
 def test_graph_with_the_gate_pauses_before_configure(stub_payloads: None) -> None:
     steps = build_bootstrap_steps(_fake_ctx(), setup_request_gate=True)
-    assert _post_configure_steps(steps)[:5] == [
+    assert _post_configure_steps(steps)[:6] == [
         "workstation",
         "initial-passkey",
         "setup-request",
         "configure",
+        "approval-first-passkey",
         "passkey",
     ]
     configure = next(s for s in steps if s.id == "configure")
