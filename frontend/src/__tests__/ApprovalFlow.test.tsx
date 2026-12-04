@@ -201,4 +201,70 @@ describe('approval screens in App', () => {
     expect(text()).toContain('Active station')
     expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
   })
+
+  describe('a run that starts without the workstation step', () => {
+    const SLICE = ['approval-first-passkey', 'passkey', 'verify']
+    const SLICE_B = ['setup-request', 'approval-first-passkey', 'passkey', 'verify']
+
+    async function failApproval() {
+      await startRun()
+      await push([{ event: 'step_complete', step: 'approval-first-passkey', status: 'error', reason: 'cancelled' }])
+      await push([{ event: 'error', step: 'approval-first-passkey', error: 'cancelled' }])
+    }
+
+    it('shows the code when a retry of the approval step starts the run (rows 2 and 3)', async () => {
+      await failApproval()
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await push([
+        { event: 'run_start', run_id: 'r1', steps: SLICE },
+        { event: 'step_start', step: 'approval-first-passkey' },
+      ])
+      route = { status: 200, body: WAITING }
+      await poll()
+      expect(text()).toContain(texts.scanLine)
+      expect(text()).toContain(CODE)
+    })
+
+    it('shows the code when a retry between the pause and the approval step reaches it (row 5)', async () => {
+      await failApproval()
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await push([
+        { event: 'run_start', run_id: 'r1', steps: SLICE_B },
+        { event: 'step_start', step: 'setup-request' },
+      ])
+      expect(screen.queryByRole('navigation', { name: 'Installation steps' })).toBeTruthy()
+      expect(text()).not.toContain(texts.starting)
+      await push([
+        { event: 'step_complete', step: 'setup-request', status: 'ok' },
+        { event: 'step_start', step: 'approval-first-passkey' },
+      ])
+      route = { status: 200, body: WAITING }
+      await poll()
+      expect(text()).toContain(texts.scanLine)
+      expect(text()).toContain(CODE)
+    })
+
+    it('shows the code when a resume by env id starts at the approval step (row 15)', async () => {
+      render(<App />)
+      fireEvent.change(await screen.findByPlaceholderText('Enter the passphrase to resume'), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: /Resume from/ }))
+      await screen.findByRole('navigation', { name: 'Installation steps' })
+      await push([
+        { event: 'run_start', run_id: 'r1', steps: SLICE },
+        { event: 'step_start', step: 'approval-first-passkey' },
+      ])
+      route = { status: 200, body: WAITING }
+      await poll()
+      expect(text()).toContain(texts.scanLine)
+      expect(text()).toContain(CODE)
+    })
+
+    it('shows the install view with its Retry button, not the active station, when the approval step ends in an error', async () => {
+      await failApproval()
+      expect(text()).not.toContain('Active station')
+      expect(screen.getByRole('button', { name: /^Retry/ })).toBeTruthy()
+    })
+  })
 })
