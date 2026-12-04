@@ -15,19 +15,21 @@ const POLL_MS = 3000
 
 /**
  * Reads the enrollment record at once, then every 3 seconds, while `active`.
- * A change of `compareSignal` drops the answer and reads again at once. A 404 gives `null`; a failed
- * call keeps the last answer. The answer lives only in this hook's state and is
- * dropped when `active` turns false or the component unmounts.
+ * Each answer is stored with the `compareSignal` its read started under, and the hook
+ * returns an answer only while that signal is the current one. So the render that
+ * receives a new `compareSignal` returns `null`, and the read for the new signal
+ * follows at once. A 404 gives `null`; a failed call keeps the last answer for the current signal. The answer
+ * lives only in this hook's state and is dropped when `active` turns false or the
+ * component unmounts.
  */
 export function useEnrollment(runId: string | null, active: boolean, compareSignal: number): EnrollmentRecord | null {
-  const [record, setRecord] = useState<EnrollmentRecord | null>(null)
+  const [stored, setStored] = useState<{ record: EnrollmentRecord | null; signal: number } | null>(null)
 
   useEffect(() => {
     if (!active || !runId) {
-      setRecord(null)
+      setStored(null)
       return
     }
-    setRecord(null)
     let cancelled = false
     const read = async () => {
       try {
@@ -38,8 +40,8 @@ export function useEnrollment(runId: string | null, active: boolean, compareSign
         if (flagIfUnauthorized(response) || cancelled) return
         const next = response.status === 200 ? ((await response.json()) as EnrollmentRecord) : undefined
         if (cancelled) return
-        if (response.status === 404) setRecord(null)
-        else if (next) setRecord(next)
+        if (response.status === 404) setStored({ record: null, signal: compareSignal })
+        else if (next) setStored({ record: next, signal: compareSignal })
       } catch {
         // No answer: keep the last screen.
       }
@@ -52,5 +54,5 @@ export function useEnrollment(runId: string | null, active: boolean, compareSign
     }
   }, [runId, active, compareSignal])
 
-  return active ? record : null
+  return active && stored && stored.signal === compareSignal ? stored.record : null
 }
