@@ -7,7 +7,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const css = readFileSync(new URL("../../src/dmf_init/approval/page/page.css", import.meta.url), "utf8");
-const rule = (selector) => new RegExp(`^${selector.replace(/[.>]/g, "\\$&")} \\{([^}]*)\\}`, "m").exec(css)?.[1] ?? "";
+// The text between `{` and the next `}` on the line that starts with the selector and ` {`, or "".
+const rule = (selector) => {
+  const start = `${selector} {`;
+  const line = css.split("\n").find((l) => l.startsWith(start));
+  return line === undefined ? "" : line.slice(start.length).split("}")[0];
+};
 
 test("the summary is at least 2.75rem wide", () => {
   assert.ok(parseFloat(/width: ([\d.]+)rem/.exec(rule(".info > summary"))[1]) >= 2.75);
