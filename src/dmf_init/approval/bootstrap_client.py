@@ -1,20 +1,18 @@
-"""The installer's client for the service's three first-enrollment routes (decision 98, G9).
+"""The installer's client for the service's first-enrollment routes (decision 98, G9).
 
-It calls `/v1/bootstrap`, `/v1/bootstrap/credential` and `/v1/bootstrap/confirm` on the internal
-listener and no other route. The token file is read on each call and held nowhere. The client
-logs nothing, and no error text holds a response body, the token or the one-time code.
+It calls `/v1/capabilities`, `/v1/bootstrap`, `/v1/bootstrap/credential`, `/v1/bootstrap/confirm`
+and `/v1/bootstrap/result` on the internal listener and no other route. It sends each request
+through a transport and holds no token and no address. The client logs nothing, and no error
+text holds a response body, the token or the one-time code.
 """
 
 from __future__ import annotations
 
-import json
-import urllib.error
-import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-TIMEOUT_SECONDS = 10
+Transport = Callable[[str, dict], tuple[int, dict | None]]  # a status of 0: no usable answer
 EVIDENCE_KEYS = {"session", "registry_version", "credential_id", "public_key", "cose_key", "pk",
                  "bind"}
 
@@ -63,9 +61,16 @@ class ConfirmOutcome:
 
 
 class BootstrapClient:
-    def __init__(self, base_url: str, token_file: Path) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._token_file = Path(token_file)
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def capabilities(self) -> list[str]:
+        status, answer = self._post("/v1/capabilities", {})
+        if (status != 200 or set(answer) != {"version", "capabilities"}
+                or not isinstance(answer["capabilities"], list)
+                or not all(isinstance(name, str) for name in answer["capabilities"])):
+            raise Unusable("the service's capabilities answer has the wrong form")
+        return answer["capabilities"]
 
     def start(self) -> BootstrapRecord:
         status, answer = self._post("/v1/bootstrap", {})
@@ -96,22 +101,19 @@ class BootstrapClient:
             raise Unusable("the service's confirm answer has the wrong form")
         return ConfirmOutcome("done", answer["registry_version"])
 
+    def result(self, session: str) -> str:
+        """Ask whether the enrollment finished: `done` or `pending`."""
+        status, answer = self._post("/v1/bootstrap/result", {"session": session})
+        if (status != 200 or set(answer) != {"result"}
+                or answer["result"] not in ("done", "pending")):
+            raise Unusable("the service's result answer has the wrong form")
+        return answer["result"]
+
     def _post(self, route: str, body: dict) -> tuple[int, dict]:
-        """Return the status and the parsed answer. A status the callers can't use raises."""
-        token = self._token_file.read_text().strip()  # read on each call, so rotation just works
-        request = urllib.request.Request(
-            self._base_url + route, data=json.dumps(body).encode(), method="POST",
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-        failed = None
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                status, answer = response.status, json.load(response)
-        except urllib.error.HTTPError as error:  # its body stays unread
-            failed = error.code
-        except (OSError, ValueError):
-            failed = 0
-        if failed is not None:
-            error_type, text = FIXED.get(failed, (Unusable, "the service gave no usable answer"))
+        """Return the status and the answer. A status the callers can't use raises."""
+        status, answer = self._transport(route, body)
+        if status not in (200, 202):
+            error_type, text = FIXED.get(status, (Unusable, "the service gave no usable answer"))
             raise error_type(text)
         if not isinstance(answer, dict):
             raise Unusable("the service's answer has the wrong form")

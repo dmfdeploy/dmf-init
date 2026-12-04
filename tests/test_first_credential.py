@@ -9,10 +9,10 @@ import json
 import logging
 import re
 from pathlib import Path
-from urllib.parse import urlparse
 
 import pytest
 from approval_service_support import ok
+from bootstrap_http_support import http_transport
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from enroll_support import COPY, Enroller, shown
@@ -39,7 +39,7 @@ def h(tmp_path):
 def client(h, tmp_path):
     token = tmp_path / "installer-token"
     token.write_text("installer\n")
-    return BootstrapClient(f"http://127.0.0.1:{h.internal_port}", token)
+    return BootstrapClient(http_transport(f"http://127.0.0.1:{h.internal_port}", token))
 
 
 @pytest.fixture
@@ -65,15 +65,17 @@ def signed_again(bind: dict, authenticator_data: bytes, client_data_json: bytes)
     bind["signature"] = b64url(sign(authenticator_data, client_data_json))
 
 
-def test_a_first_enrollment_through_the_client_and_the_checks(h, client, tmp_path, monkeypatch):
+def test_a_first_enrollment_through_the_client_and_the_checks(h, tmp_path):
     paths = []
-    real = bootstrap_client.urllib.request.urlopen
+    token = tmp_path / "installer-token"
+    token.write_text("installer\n")
+    real = http_transport(f"http://127.0.0.1:{h.internal_port}", token)
 
-    def recording(request, **options):
-        paths.append(urlparse(request.full_url).path)
-        return real(request, **options)
+    def recording(route, body):
+        paths.append(route)
+        return real(route, body)
 
-    monkeypatch.setattr(bootstrap_client.urllib.request, "urlopen", recording)
+    client = BootstrapClient(recording)
     record = client.start()
     h.bound(record.session, code=record.code)
     answer = client.credential(record.session)
