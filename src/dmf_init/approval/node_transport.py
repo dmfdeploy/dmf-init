@@ -4,8 +4,8 @@ The installer sends one program to the node over SSH. The program reads one JSON
 input, asks the cluster for a short-lived service-account token, forwards the service's port to
 the node's loopback address, sends one request with the token in the `Authorization` header and
 prints the status and the body on one line. The token stays inside that program: it is in no
-argument list and no output. The program catches its own errors and exits with a code, so
-no traceback prints. Exit code 2 means no token, 3 no port-forward, 4 no answer.
+argument list and no output. Each failure the program checks for ends with an exit code and no
+output: 2 no token, 3 no port or no port-forward, 4 no answer or a request line it can't read.
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ try:
         sys.exit(4)
     print(resp.status, answer)
 finally:
-    fwd.terminate()
+    try:
+        fwd.terminate()
+    except OSError:
+        pass
 '''
 
 Runner = Callable[..., subprocess.CompletedProcess]
