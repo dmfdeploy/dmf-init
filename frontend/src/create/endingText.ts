@@ -10,6 +10,9 @@ const ENDINGS: Record<string, { key: TextKey; detail: boolean }> = {
   'no-answer-before-confirm': { key: 'noAnswerBeforeConfirm', detail: false },
   'check-stopped': { key: 'checkStopped', detail: false },
   'confirm-refused-first': { key: 'confirmRefusedFirst', detail: true },
+  cancelled: { key: 'cancelled', detail: true },
+  'session-ended': { key: 'sessionEnded', detail: true },
+  'record-ended': { key: 'recordEnded', detail: true },
 }
 
 /** The key of the line for `word` and whether its detail shows, or undefined for a word with no approved line. */

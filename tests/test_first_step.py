@@ -250,7 +250,7 @@ def test_row_16(evidence):
 
 
 def test_row_17(evidence):
-    assert ending(script(evidence, confirm=[NO]), FakeRun(MATCH)) == "session-ended"
+    assert ending(script(evidence, confirm=[NO]), FakeRun(MATCH)) == "record-ended"
     assert ending(script(evidence, confirm=[NOT_AUTH]), FakeRun(MATCH)) == "refused-before-confirm"
 
 
@@ -263,12 +263,12 @@ def test_row_18(evidence):  # no final answer: one result question now, then the
     assert ending(client, FakeRun(MATCH)) == "enrolled"
     assert client.names().count("result") == 1
     pending = script(evidence, confirm=[UNKNOWN], result=["pending"])
-    run = FakeRun(MATCH, CANCEL)
-    assert ending(pending, run) == "cancelled"
+    run = FakeRun(MATCH, CANCEL, None)
+    assert ending(pending, run) == "ended-after-unknown"
     assert pause_notices(run)[-1] == "not-finished"
     lost = script(evidence, confirm=[LOST], result=[LOST])
-    run = FakeRun(MATCH, CANCEL)
-    assert ending(lost, run) == "cancelled"
+    run = FakeRun(MATCH, CANCEL, None)
+    assert ending(lost, run) == "ended-after-unknown"
     assert pause_notices(run)[-1] == "no-answer"
     assert ending(script(evidence, confirm=[UNKNOWN], result=[NO]), FakeRun(MATCH)) \
         == "ended-after-unknown"
@@ -285,8 +285,8 @@ def test_row_19(evidence):  # again: ask result; done or 404 ends, no answer pau
     gone = script(evidence, confirm=[UNKNOWN], result=["pending", NO])
     assert ending(gone, FakeRun(MATCH, AGAIN)) == "ended-after-unknown"
     quiet = script(evidence, confirm=[UNKNOWN], result=["pending", LOST])
-    run = FakeRun(MATCH, AGAIN, CANCEL)
-    assert ending(quiet, run) == "cancelled"
+    run = FakeRun(MATCH, AGAIN, CANCEL, None)
+    assert ending(quiet, run) == "ended-after-unknown"
     assert pause_notices(run)[-1] == "no-answer-result"
     assert quiet.names().count("confirm") == 1
 
@@ -299,8 +299,8 @@ def test_row_20(evidence):
 def test_row_21(evidence):  # the resend gives 202 or no answer: pause again, no second result ask
     for answer, notice in ((UNKNOWN, "not-finished"), (LOST, "no-answer")):
         client = script(evidence, confirm=[UNKNOWN, answer], result=["pending"])
-        run = FakeRun(MATCH, AGAIN, CANCEL)
-        assert ending(client, run) == "cancelled"
+        run = FakeRun(MATCH, AGAIN, CANCEL, None)
+        assert ending(client, run) == "ended-after-unknown"
         assert pause_notices(run)[-1] == notice
         assert client.names().count("result") == 2
 
@@ -515,3 +515,57 @@ def test_row_12_a_credential_call_that_returns_after_the_deadline_starts_no_wait
     assert ending(client, FakeRun(), clock) == "session-ended"
     assert clock.slept == []
     assert client.names().count("credential") == 1
+
+
+def test_a_cancel_after_the_first_send_is_ignored_and_the_step_ends_at_the_deadline(evidence):
+    client = script(evidence, confirm=[UNKNOWN], result=["pending"])
+    run = FakeRun(MATCH, CANCEL, None)
+    assert ending(client, run) == "ended-after-unknown"
+    assert len(run.pauses) == 3  # the cancel only brought the pause back
+    assert client.names().count("confirm") == 1
+    assert client.names().count("result") == 1
+
+
+def test_a_cancel_before_the_first_confirmation_still_ends_cancelled(evidence):  # pin: no send yet
+    client = script(evidence)
+    assert ending(client, FakeRun(CANCEL)) == "cancelled"
+    assert "confirm" not in client.names()
+
+
+def test_a_404_at_the_first_confirmation_before_the_deadline_ends_record_ended(evidence):
+    client = script(evidence, confirm=[NO])
+    assert ending(client, FakeRun(MATCH)) == "record-ended"
+    assert "result" not in client.names()
+
+
+@pytest.mark.parametrize("lapse, word", [(599, "record-ended"), (600, "session-ended"),
+                                         (601, "session-ended")])
+def test_a_404_at_the_first_confirmation_ends_by_the_clock_read_after_the_answer(
+        evidence, lapse, word):
+    clock, client = Clock(), script(evidence, confirm=[NO])
+    slow_call(client, "confirm", 1, lapse, clock)  # deadline is 600 seconds after the start
+    assert ending(client, FakeRun(MATCH), clock) == word
+
+
+@pytest.mark.parametrize("lapse", [600, 601])  # exactly at the deadline, and past it
+def test_a_404_at_a_read_of_the_evidence_at_or_after_the_deadline_ends_session_ended(
+        evidence, lapse):
+    clock, client = Clock(), script(evidence, credential=[NO])
+    slow_call(client, "credential", 1, lapse, clock)
+    assert ending(client, FakeRun(), clock) == "session-ended"
+
+
+def test_a_404_at_a_read_of_the_evidence_before_the_deadline_still_ends_record_ended(evidence):
+    clock, client = Clock(), script(evidence, credential=[NO])  # pin: one second before
+    slow_call(client, "credential", 1, 599, clock)
+    assert ending(client, FakeRun(), clock) == "record-ended"
+
+
+def test_a_404_at_the_repeated_confirmation_still_ends_ended_after_unknown(evidence):  # pin
+    client = script(evidence, confirm=[UNKNOWN, NO], result=["pending"])
+    assert ending(client, FakeRun(MATCH, AGAIN)) == "ended-after-unknown"
+
+
+def test_a_404_at_the_result_read_before_the_deadline_still_ends_ended_after_unknown(evidence):
+    client = script(evidence, confirm=[UNKNOWN], result=[NO])  # pin: the clock has not moved
+    assert ending(client, FakeRun(MATCH)) == "ended-after-unknown"

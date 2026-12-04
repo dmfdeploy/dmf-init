@@ -140,7 +140,7 @@ class FirstEnrollment:
             try:
                 return self.client.credential(self.session)
             except UnknownSession:
-                raise TaskFailed("record-ended") from None
+                raise self._unknown_session() from None
             except NotAuthorized:
                 raise TaskFailed("refused-before-confirm") from None
             except Refused:
@@ -169,6 +169,11 @@ class FirstEnrollment:
     def _ended(self) -> TaskFailed:
         return TaskFailed("ended-after-unknown" if self.sent else "session-ended")
 
+    def _unknown_session(self) -> TaskFailed:
+        """The ending for a 404 before any confirmation was applied. The clock is read after the
+        answer, and the deadline itself counts as passed."""
+        return TaskFailed("session-ended" if self.clock() >= self.deadline else "record-ended")
+
     def _check_time(self) -> None:
         """End the step when the clock is at the deadline or past it. The deadline itself counts
         as passed, here and in `_evidence`."""
@@ -186,7 +191,7 @@ class FirstEnrollment:
     def _decide(self) -> TaskOutcome:
         while True:
             action = self._pause()
-            if action == "cancel":
+            if action == "cancel" and not self.sent:  # after a send the outcome may be unknown
                 raise TaskFailed("cancelled")
             self._check_time()  # an answer can arrive after the pause's own timeout
             if action != ("again" if self.sent else "match"):
@@ -206,7 +211,7 @@ class FirstEnrollment:
         try:
             outcome = self.client.confirm(self.session, self.shown, self.version, self.copy)
         except UnknownSession:
-            raise TaskFailed("session-ended") from None
+            raise self._unknown_session() from None
         except NotAuthorized:
             raise TaskFailed("refused-before-confirm") from None
         except Refused:

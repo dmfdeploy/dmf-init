@@ -40,9 +40,24 @@ const ENDINGS: [string, string | null, string | null, boolean][] = [
     "The service doesn't say why. The session may have ended, or the passkeys may have changed.",
     false,
   ],
-  ['cancelled', null, null, false],
-  ['session-ended', null, null, false],
-  ['record-ended', null, null, false],
+  [
+    'cancelled',
+    "You canceled, so the install stopped. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.",
+    "Your device may keep an unused passkey for this address. You can remove it in the device's passkey settings.",
+    false,
+  ],
+  [
+    'session-ended',
+    `The 10 minutes for this session have passed. ${BUTTON_SENTENCE}`,
+    "Your device may keep an unused passkey for this address. You can remove it in the device's passkey settings.",
+    false,
+  ],
+  [
+    'record-ended',
+    `The code stopped working before the 10 minutes ended. ${BUTTON_SENTENCE}`,
+    'The service ends a code after ten wrong tries, and when it restarts.',
+    false,
+  ],
   ['confirm-refused-repeat', null, null, false],
   ['ended-after-unknown', null, null, false],
 ]
