@@ -1,17 +1,18 @@
 import type { TextKey } from '../texts'
 
-/** The reason word of an ending of the approval step, and the key of its text. */
-const ENDING_KEYS: Record<string, TextKey> = {
-  'cancelled': 'cancelled',
-  'refused-before-confirm': 'refusedBeforeConfirm',
-  'no-answer-before-confirm': 'noAnswerBeforeConfirm',
-  'session-ended': 'sessionEnded',
-  'record-ended': 'recordEnded',
-  'check-stopped': 'checkStopped',
-  'confirm-refused-first': 'confirmRefusedFirst',
+/**
+ * The reason words of the approval step that show an approved line, with the
+ * key of the line and whether its detail shows too. A word shows its line and
+ * detail only when they hold on every path that ends the step with that word.
+ */
+const ENDINGS: Record<string, { key: TextKey; detail: boolean }> = {
+  'refused-before-confirm': { key: 'refusedBeforeConfirm', detail: false },
+  'no-answer-before-confirm': { key: 'noAnswerBeforeConfirm', detail: false },
+  'check-stopped': { key: 'checkStopped', detail: false },
+  'confirm-refused-first': { key: 'confirmRefusedFirst', detail: true },
 }
 
-/** The key of the text for `word`, or undefined for a word with no approved text. */
-export function endingKey(word: string): TextKey | undefined {
-  return Object.prototype.hasOwnProperty.call(ENDING_KEYS, word) ? ENDING_KEYS[word] : undefined
+/** The key of the line for `word` and whether its detail shows, or undefined for a word with no approved line. */
+export function ending(word: string): { key: TextKey; detail: boolean } | undefined {
+  return Object.prototype.hasOwnProperty.call(ENDINGS, word) ? ENDINGS[word] : undefined
 }

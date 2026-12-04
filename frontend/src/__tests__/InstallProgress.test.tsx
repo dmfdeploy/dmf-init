@@ -26,22 +26,25 @@ describe('InstallProgress', () => {
   })
 })
 
-// [reason word, line with {button} filled, detail], copied word for word from the approved table.
-const ENDINGS: [string, string, string][] = [
-  // row 15
-  ["cancelled", "You canceled, so the install stopped. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "Your device may keep an unused passkey for this address. You can remove it in the device's passkey settings."],
-  // row 18
-  ["refused-before-confirm", "The service refused this step. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The service refuses to start when a passkey is already enrolled, and for other reasons. The lines below this message show where it stopped."],
-  // row 19
-  ["no-answer-before-confirm", "The service didn't answer. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "Check your connection. The lines below this message show where it stopped."],
-  // row 20
-  ["session-ended", "The 10 minutes for this session have passed. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "Your device may keep an unused passkey for this address. You can remove it in the device's passkey settings."],
-  // row 21
-  ["record-ended", "The code stopped working before the 10 minutes ended. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The service ends a code after ten wrong tries, and when it restarts."],
-  // row 22
-  ["check-stopped", "Something went wrong, so this step stopped. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The installer checks every answer from the service, and one check failed. The lines below this message show which check."],
-  // row 23
-  ["confirm-refused-first", "The service refused this step. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The service doesn't say why. The session may have ended, or the passkeys may have changed."],
+const BUTTON_SENTENCE = "The installer didn't add an approval passkey. To start again, select Retry Approval passkey."
+
+// [reason word, approved line or null, approved detail or null, shows the reference line].
+// A null line means the card keeps the existing paragraph.
+const ENDINGS: [string, string | null, string | null, boolean][] = [
+  ['refused-before-confirm', `The service refused this step. ${BUTTON_SENTENCE}`, null, false],
+  ['no-answer-before-confirm', `The service didn't answer. ${BUTTON_SENTENCE}`, null, false],
+  ['check-stopped', `Something went wrong, so this step stopped. ${BUTTON_SENTENCE}`, null, true],
+  [
+    'confirm-refused-first',
+    `The service refused this step. ${BUTTON_SENTENCE}`,
+    "The service doesn't say why. The session may have ended, or the passkeys may have changed.",
+    false,
+  ],
+  ['cancelled', null, null, false],
+  ['session-ended', null, null, false],
+  ['record-ended', null, null, false],
+  ['confirm-refused-repeat', null, null, false],
+  ['ended-after-unknown', null, null, false],
 ]
 
 /** The details element of the card's info symbol (the log disclosure is a different element). */
@@ -76,20 +79,28 @@ describe('InstallProgress stop card for the approval step', () => {
       ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList
   })
 
-  it.each(ENDINGS)('for %s shows the approved line and, once opened, the approved detail', (word, line, detail) => {
+  it.each(ENDINGS)('for %s shows the expected text', (word, line, detail, reference) => {
     stopCard('approval-first-passkey', word)
+    expect(screen.getByRole('button', { name: 'Retry Approval passkey' })).toBeTruthy()
+    if (line === null) {
+      expect(screen.getByText(`Step Approval passkey: ${word}`)).toBeTruthy()
+      expect(screen.queryByText(texts.infoLabel)).toBeNull()
+      return
+    }
     expect(screen.getByText(line)).toBeTruthy()
-    expect(openSymbol().textContent).toContain(detail)
-  })
-
-  it.each(ENDINGS)('for %s shows no raw word', (word) => {
-    stopCard('approval-first-passkey', word)
     expect(document.body.textContent).not.toContain(word)
-  })
-
-  it.each(ENDINGS)('for %s shows the reference line only for check-stopped', (word) => {
-    stopCard('approval-first-passkey', word)
-    expect(openSymbol().textContent?.includes('Reference: checkStopped')).toBe(word === 'check-stopped')
+    if (detail === null && !reference) {
+      expect(screen.queryByText(texts.infoLabel)).toBeNull()
+      return
+    }
+    const opened = openSymbol().textContent ?? ''
+    if (detail === null) {
+      expect(opened).not.toContain('The installer checks every answer')
+      expect(opened).not.toContain('The lines below this message')
+    } else {
+      expect(opened).toContain(detail)
+    }
+    expect(opened.includes('Reference: checkStopped')).toBe(reference)
   })
 
   it('puts the reference line last in the opened detail of check-stopped', () => {
@@ -107,17 +118,6 @@ describe('InstallProgress stop card for the approval step', () => {
     stopCard('approval-first-passkey', 'task-stopped')
     expect(screen.getByText('Step Approval passkey: task-stopped')).toBeTruthy()
     expect(screen.queryByText(texts.infoLabel)).toBeNull()
-  })
-
-  it.each([
-    ['confirm-refused-repeat', texts.confirmRefusedRepeat],
-    ['ended-after-unknown', texts.endedAfterUnknown],
-  ])('keeps the existing paragraph and Retry for %s, an ending with an unknown outcome', (word, approved) => {
-    stopCard('approval-first-passkey', word)
-    expect(screen.getByText(`Step Approval passkey: ${word}`)).toBeTruthy()
-    expect(screen.queryByText(approved)).toBeNull()
-    expect(screen.queryByText(texts.infoLabel)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Retry Approval passkey' })).toBeTruthy()
   })
 
   it('keeps the raw paragraph for a word of another step', () => {
