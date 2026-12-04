@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { useCreateFlow } from '../hooks/useCreateFlow'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function flowWithRun() {
   const hook = renderHook(() => useCreateFlow())
@@ -36,5 +39,31 @@ describe('useCreateFlow', () => {
     const { hook, send } = flowWithRun()
     send({ event: 'pause', pause_id: id, title: id, payload: {} })
     expect(hook.result.current.state.activePause?.pause_id).toBe(id)
+  })
+
+  // The POST for a pause answers after the stream has delivered the next pause.
+  async function answerAfterNextPause(firstId: string, nextId: string) {
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    const { hook, send } = flowWithRun()
+    send({ event: 'pause', pause_id: firstId, title: firstId, payload: {} })
+    let done: Promise<void> = Promise.resolve()
+    act(() => { done = hook.result.current.resumePause('r1', firstId) })
+    if (nextId) send({ event: 'pause', pause_id: nextId, title: nextId, payload: {} })
+    await act(async () => {
+      answer(new Response('{}', { status: 200 }))
+      await done
+    })
+    return hook
+  }
+
+  it.each(['approval-service-wait', 'approval-compare'])('keeps a new %s pause when the answer for the one before it comes late', async (id) => {
+    const hook = await answerAfterNextPause(id, id)
+    expect(hook.result.current.state.activePause?.pause_id).toBe(id)
+  })
+
+  it.each(['passkey', 'workstation'])('clears the %s pause when its answer is ok and no new pause came', async (id) => {
+    const hook = await answerAfterNextPause(id, '')
+    expect(hook.result.current.state.activePause).toBeNull()
   })
 })

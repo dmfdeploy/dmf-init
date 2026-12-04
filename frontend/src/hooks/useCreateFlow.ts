@@ -1,4 +1,4 @@
-import { useCallback, useReducer, useState } from 'react'
+import { useCallback, useReducer, useRef, useState } from 'react'
 import { describeFetchError } from '../shared/errors'
 import { flagIfUnauthorized, isSessionExpired } from '../shared/sessionExpiry'
 
@@ -43,6 +43,8 @@ type CreateState = {
   currentStep: string | null
   checkpoints: BootstrapCheckpoint[]
   activePause: ActivePause | null
+  /** Grows with each pause event, so a late answer can tell which pause it resumed. */
+  pauseSeq: number
   terminal: TerminalState | null
 }
 
@@ -53,7 +55,7 @@ type CreateAction =
   | { type: 'step_complete'; step: string; status: 'ok' | 'skipped' | 'error'; reason?: string }
   | { type: 'checkpoint'; n: number; artifact_name: string }
   | { type: 'pause'; pause: ActivePause }
-  | { type: 'resume' }
+  | { type: 'resume'; seq?: number }
   | { type: 'error'; step?: string; error: string; hint?: string }
   | { type: 'complete'; runId: string; checkpoints: number[] }
 
@@ -155,9 +157,12 @@ function createReducer(state: CreateState, action: CreateAction): CreateState {
       return {
         ...state,
         activePause: action.pause,
+        pauseSeq: state.pauseSeq + 1,
       }
 
     case 'resume':
+      // An answer to a POST names the pause it resumed. A newer pause stays.
+      if (action.seq !== undefined && action.seq !== state.pauseSeq) return state
       return {
         ...state,
         activePause: null,
@@ -191,8 +196,11 @@ export function useCreateFlow() {
     currentStep: null,
     checkpoints: [],
     activePause: null,
+    pauseSeq: 0,
     terminal: null,
   })
+  const pauseSeqRef = useRef(0)
+  pauseSeqRef.current = state.pauseSeq
 
   // Passkey polling state
   const [passkeyChecking, setPasskeyChecking] = useState(false)
@@ -315,6 +323,7 @@ export function useCreateFlow() {
     async (runId: string, pauseId: string, pausePayload?: Record<string, unknown>) => {
       setResumeBusy(true)
       setResumeError(null)
+      const seq = pauseSeqRef.current
       try {
         const response = await fetch('/api/bootstrap/resume', {
           method: 'POST',
@@ -327,7 +336,7 @@ export function useCreateFlow() {
         // (e.g. the export gate refusing until the bundle is saved, or an
         // already-resumed pause) must surface, not silently hide the station.
         if (!response.ok) throw new Error(await response.text())
-        dispatch({ type: 'resume' })
+        dispatch({ type: 'resume', seq })
       } catch (error) {
         setResumeError(error instanceof Error ? error.message : String(error))
       } finally {
