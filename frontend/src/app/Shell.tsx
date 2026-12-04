@@ -63,6 +63,7 @@ function dotColor(status: string): string {
   switch (status) {
     case 'ok': return 'bg-emerald-400'
     case 'running': return 'bg-accent animate-pulse motion-reduce:animate-none'
+    case 'skipped': return 'bg-muted'
     case 'error': return 'bg-red-400'
     default: return 'bg-slate-600'
   }
@@ -72,6 +73,7 @@ function labelFor(status: string): string {
   switch (status) {
     case 'ok': return 'Done'
     case 'running': return 'Active'
+    case 'skipped': return 'Skipped'
     case 'error': return 'Error'
     default: return 'Pending'
   }

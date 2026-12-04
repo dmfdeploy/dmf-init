@@ -19,6 +19,7 @@ from dmf_init.bootstrap_steps import (
 from dmf_init.orchestrate import (
     COMPARE_PAUSE_ID,
     SERVICE_WAIT_PAUSE_ID,
+    TaskFailed,
     TaskOutcome,
 )
 
@@ -118,3 +119,29 @@ def test_a_listed_line_without_a_page_name_skips_with_no_ssh_call(
     )
     assert outcome == TaskOutcome("skipped", "approval-page-missing")
     assert no_ssh == []
+
+
+def test_a_capability_read_that_raises_ends_the_step_as_check_stopped_with_the_class_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(repos_root: Any, capability: str) -> bool:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(bootstrap_steps, "install_capability_listed", unreadable)
+    with pytest.raises(TaskFailed) as raised:
+        run_approval_step(_ctx(tmp_path, listed=True), object())  # type: ignore[arg-type]
+    assert (raised.value.reason, raised.value.exception) == ("check-stopped", "OSError")
+
+
+def test_a_task_failed_from_the_first_step_passes_through_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = TaskFailed("service-gone", "ValueError")
+
+    def fails(*args: Any, **kwargs: Any) -> TaskOutcome:
+        raise original
+
+    monkeypatch.setattr(bootstrap_steps, "run_first_step", fails)
+    with pytest.raises(TaskFailed) as raised:
+        run_approval_step(_ctx(tmp_path, listed=True), object())  # type: ignore[arg-type]
+    assert raised.value is original
