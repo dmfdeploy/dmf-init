@@ -66,7 +66,7 @@ class BootstrapClient:
 
     def capabilities(self) -> list[str]:
         status, answer = self._post("/v1/capabilities", {})
-        if (status != 200 or set(answer) != {"version", "capabilities"}
+        if (status != 200 or set(answer) != {"version", "capabilities", "first_passkey"}
                 or not isinstance(answer["capabilities"], list)
                 or not all(isinstance(name, str) for name in answer["capabilities"])):
             raise Unusable("the service's capabilities answer has the wrong form")

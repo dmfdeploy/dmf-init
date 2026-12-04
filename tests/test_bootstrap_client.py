@@ -139,15 +139,20 @@ def test_no_service_is_an_unusable_answer(stand_in):
 
 
 def test_capabilities_returns_the_list_and_sends_an_empty_body_to_its_route(stand_in):
-    stand_in.answer = (200, {"version": 1, "capabilities": ["first-enrollment"]})
+    stand_in.answer = (200, {"version": 1, "capabilities": ["first-enrollment"],
+                             "first_passkey": "none"})
     assert stand_in.client.capabilities() == ["first-enrollment"]
     assert (stand_in.seen, stand_in.bodies) == (["/v1/capabilities"], [{}])
 
 
 @pytest.mark.parametrize("answer", [
-    {"version": 1}, {"capabilities": []}, {"version": 1, "capabilities": "first-enrollment"},
-    {"version": 1, "capabilities": [1]}, {"version": 1, "capabilities": [], "extra": 1}])
-def test_capabilities_refuses_an_answer_of_the_wrong_form(stand_in, answer):
+    {"version": 1, "capabilities": []},
+    {"capabilities": [], "first_passkey": "none"}, {"version": 1, "first_passkey": "none"},
+    {"version": 1, "capabilities": "first-enrollment", "first_passkey": "none"},
+    {"version": 1, "capabilities": [1], "first_passkey": "none"},
+    {"version": 1, "capabilities": [], "first_passkey": "none", "extra": 1}])
+def test_capabilities_refuses_an_answer_that_is_not_exactly_the_three_keys_with_a_list_of_names(
+        stand_in, answer):
     stand_in.answer = (200, answer)
     with pytest.raises(Unusable):
         stand_in.client.capabilities()
