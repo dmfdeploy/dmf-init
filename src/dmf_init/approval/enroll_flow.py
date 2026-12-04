@@ -164,6 +164,34 @@ class EnrollFlow(FlowCore):
                 raise FlowRefused("credential")
             return {"result": "not-yet"}
 
+    def bootstrap_result(self, session_id: str) -> dict[str, Any]:
+        """The installer's result question (decision 154, row D7f): has this enrollment finished?
+
+        `done` means the registry holds the session's credential at this call. A live first
+        enrollment answers `pending` in every stage until then. A live session of another kind,
+        an unknown session and a retained one whose credential has left the registry get
+        `FlowRefused("unknown")`. The registry is read once at each call and nothing is kept.
+        This doesn't use `_live`, which refuses a session that is no longer live, so a finished and
+        retained first enrollment would get a refusal instead of `done`. A retained entry holds no
+        kind, so a retained later enrollment answers `done` here.
+        """
+        with self._lock:
+            enr = self._flows.get(session_id)
+            live = self._table.named(session_id) is not None and enr is not None
+            if live and enr.kind != "bootstrap":
+                raise FlowRefused("unknown")
+            if live:
+                expected = enr.pending.credential_id if enr.pending is not None else None
+            else:
+                kept = self._table.retained(session_id)
+                expected = kept.credential_id if kept is not None else None
+            registry, _ = registry_view(self._state.registry())
+            if expected is not None and expected in registry.entries:
+                return {"result": "done"}
+            if live:
+                return {"result": "pending"}
+            raise FlowRefused("unknown")
+
     # ---- the installer's calls ----
 
     def evidence(self, session_id: str) -> dict[str, Any]:

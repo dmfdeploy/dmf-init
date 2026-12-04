@@ -20,6 +20,10 @@ The rules come from these sections of the build plan:
 answers the service's version and its capability list. It takes the installer's identity, and
 only that identity gets the report.
 
+"Pull requests", row D7f, and decision 154: `POST /v1/bootstrap/result` takes the session and
+nothing else, for the installer's identity only. It answers `done` or `pending` for a first
+enrollment, and `404` for an ended or unknown session.
+
 The review runs before the body is read, so a call without the right identity gets `401` and
 no parse. `/healthz` is a fixed `200` with no review. The console's name has no default.
 The caller supplies no actor: the body holds `entry` and `params` and nothing else. The
@@ -45,7 +49,7 @@ FIRST_ENROLLMENT = "first-enrollment"  # the capability name in the report
 # Each POST route: the method that serves it. Only `/v1/sessions` takes the console's identity.
 ROUTES = {"/v1/sessions": "_create", "/v1/bootstrap": "_bootstrap",
           "/v1/bootstrap/credential": "_credential", "/v1/bootstrap/confirm": "_confirm",
-          "/v1/capabilities": "_capabilities"}
+          "/v1/capabilities": "_capabilities", "/v1/bootstrap/result": "_result"}
 
 
 class InternalHandler(BaseHTTPRequestHandler):
@@ -125,6 +129,12 @@ class InternalHandler(BaseHTTPRequestHandler):
         if set(request) != {"session"} or not isinstance(request["session"], str):
             raise BadRequest("the body names a session and nothing else")
         return self.server.enrollment.evidence(request["session"])
+
+    def _result(self, request: dict) -> dict:
+        """The installer asks whether its first enrollment has finished (decision 154)."""
+        if set(request) != {"session"} or not isinstance(request["session"], str):
+            raise BadRequest("the body names a session and nothing else")
+        return self.server.enrollment.bootstrap_result(request["session"])
 
     def _confirm(self, request: dict) -> dict:
         """The installer confirms the fingerprint and posts the first copy in one call."""
