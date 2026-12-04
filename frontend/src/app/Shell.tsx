@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import type { CreatePhase } from '../hooks/useCreateFlow'
 import { BundleDownload } from '../shared/BundleDownload'
+import { InfoSymbol } from '../shared/InfoSymbol'
 import type { PackageBundle } from '../shared/usePackageBundle'
+import { texts } from '../texts'
 
 const CREATE_STEPS = [
   { key: 'configure', label: 'Configure' },
@@ -14,6 +16,9 @@ export type RailSubItem = {
   key: string
   label: string
   status: string
+  /** A visible line under the label, with an optional detail behind the info symbol. */
+  line?: string
+  detail?: string
 }
 
 type ShellProps = {
@@ -73,7 +78,7 @@ function labelFor(status: string): string {
   switch (status) {
     case 'ok': return 'Done'
     case 'running': return 'Active'
-    case 'skipped': return 'Skipped'
+    case 'skipped': return texts.skippedLabel
     case 'error': return 'Error'
     default: return 'Pending'
   }
@@ -115,7 +120,7 @@ function StepRail({ steps, activeKey, statuses, subItems }: {
                   <li
                     key={sub.key}
                     className={[
-                      'flex items-center gap-2 py-1 text-xs',
+                      'flex flex-wrap items-center gap-2 py-1 text-xs',
                       sub.status === 'running' ? 'text-text' : 'text-muted',
                     ].join(' ')}
                   >
@@ -125,6 +130,11 @@ function StepRail({ steps, activeKey, statuses, subItems }: {
                     />
                     <span className="truncate">{sub.label}</span>
                     <span className="sr-only">{labelFor(sub.status)}</span>
+                    {sub.line && (
+                      <div className="basis-full">
+                        <InfoSymbol line={sub.line} detail={sub.detail} />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

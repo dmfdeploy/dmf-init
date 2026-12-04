@@ -1,3 +1,5 @@
+import { texts } from '../texts'
+
 type StatusState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
 const dotClassMap: Record<StatusState, string> = {
@@ -11,7 +13,7 @@ const dotClassMap: Record<StatusState, string> = {
 const labelMap: Record<StatusState, string> = {
   running: 'Running',
   ok: 'Done',
-  skipped: 'Skipped',
+  skipped: texts.skippedLabel,
   error: 'Error',
   pending: 'Pending',
 }
