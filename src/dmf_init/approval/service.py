@@ -1,7 +1,7 @@
 """The approval service: both listeners over one state, one session table and one flow.
 
-It starts nothing by itself and no caller wires it yet (slice D builds the pieces, and D12
-turns the page on). `ApprovalService` takes what a process needs, opens the state volume and
+It starts nothing by itself; the command `dmf-approval-service` (in `serve.py`) starts it.
+`ApprovalService` takes what a process needs, opens the state volume and
 the counter, loads the catalogue and binds the two listeners. It raises, and serves nothing, if
 another process holds a volume, the audit owner hasn't answered a pending entry (D3), or the
 catalogue is refused (D2).
