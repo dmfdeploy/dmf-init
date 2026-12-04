@@ -1,17 +1,16 @@
-"""Pin the fixed texts of the copy checks.
+"""Pin a convention of the copy check texts.
 
-`first_step.py` writes `str(exc)` of a `CopyCheckRefused` into a log line, so the text of every
-refusal has to stay a fixed string with no value from the evidence. The tests read the source
-with `ast` and check:
+`first_step.py` writes `str(exc)` of a `CopyCheckRefused` into a log line. The tests read
+`copy_checks.py` with `ast` and check one convention: every `CopyCheckRefused` there is built as the
+direct operand of a `raise`, from fixed text. That text is a `_refuse` call with literals, or
+`UNREADABLE`, or a str literal. The other files under `src/dmf_init` only import the exception by
+name or catch it.
 
-- each `_refuse` call in `copy_checks.py` takes an int literal and a str literal;
-- `_refuse` raises one f-string of `number` and `what`;
-- each direct construction of `CopyCheckRefused` there takes `UNREADABLE` or a str literal;
-- `UNREADABLE`, `_refuse` and `CopyCheckRefused` are each bound once, by a str constant, a `def`
-  and a `class`, and are only called, or caught, in that file;
-- the other files under `src/dmf_init` only import `CopyCheckRefused` by its name or catch it.
-
-The tests don't follow `getattr` or names held in strings.
+The tests guard against an honest mistake, and don't defend against deliberate evasion. They don't
+cover lookups by string or reflection (`getattr`, `globals()`, `__dict__`), changes at run time from
+other modules, a generic `except` that catches the raised exception and changes it, subclasses
+defined elsewhere, changes to the catch and log path in `first_step.py`, or code outside
+`src/dmf_init`.
 """
 
 from __future__ import annotations
@@ -92,15 +91,11 @@ def test_direct_raises_use_unreadable_or_a_str_literal() -> None:
         assert ok, f"line {call.lineno}: {EXCEPTION} takes UNREADABLE or a str literal"
 
 
-def test_refuse_only_raises_one_f_string_of_number_and_what() -> None:
+def test_refuse_raises_the_fixed_f_string() -> None:
+    expected = ast.parse(
+        'raise CopyCheckRefused(f"check {number} of the first credential failed: {what}")').body[0]
     body = _refuse_function(_module()).body
-    assert len(body) == 1 and isinstance(body[0], ast.Raise)
-    call = body[0].exc
-    assert isinstance(call, ast.Call) and _calls(call, EXCEPTION) == [call]
-    assert len(call.args) == 1 and not call.keywords and isinstance(call.args[0], ast.JoinedStr)
-    holes = [v.value for v in call.args[0].values if isinstance(v, ast.FormattedValue)]
-    assert all(isinstance(h, ast.Name) for h in holes)
-    assert {h.id for h in holes} == {"number", "what"}
+    assert len(body) == 1 and ast.dump(body[0]) == ast.dump(expected)
 
 
 def test_the_module_holds_at_least_nine_refuse_calls_and_a_direct_raise() -> None:
@@ -120,15 +115,60 @@ def test_the_three_names_are_each_bound_once_by_the_expected_statement() -> None
     assert len(classes) == 1 and _bindings(tree, EXCEPTION) == classes
 
 
-def test_inside_copy_checks_the_names_are_only_called_or_caught() -> None:
+def _parents(tree: ast.Module) -> dict[int, ast.AST]:
+    return {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+
+def _loads(tree: ast.Module, name: str) -> list[ast.Name]:
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name
+            and isinstance(n.ctx, ast.Load)]
+
+
+def _is_raised_exception_call(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
+    """A `CopyCheckRefused(...)` call that is the `exc` of a `raise` with no cause but `None`."""
+    raised = parents.get(id(node))
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == EXCEPTION and isinstance(raised, ast.Raise)
+            and raised.exc is node and (raised.cause is None or _is_none(raised.cause)))
+
+
+def _is_none(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def test_every_copy_check_refused_is_the_operand_of_a_raise_with_no_cause() -> None:
     tree = _module()
-    calls = [c.func for c in ast.walk(tree) if isinstance(c, ast.Call)]
-    uses = {EXCEPTION: calls + _caught_types(tree), "_refuse": calls}
-    for name, allowed in uses.items():
-        loads = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name
-                 and isinstance(n.ctx, ast.Load)]
-        for node in loads:
-            assert _is_one_of(node, allowed), f"line {node.lineno}: {name} used loosely"
+    parents = _parents(tree)
+    for node in _loads(tree, EXCEPTION):
+        call = parents[id(node)]
+        assert _is_raised_exception_call(call, parents) and call.func is node, (
+            f"line {node.lineno}: {EXCEPTION} is built outside a plain raise")
+    assert not [t for t in _caught_types(tree) if isinstance(t, ast.Name) and t.id == EXCEPTION]
+
+
+def test_refuse_is_only_called() -> None:
+    tree = _module()
+    parents = _parents(tree)
+    for node in _loads(tree, "_refuse"):
+        call = parents[id(node)]
+        assert isinstance(call, ast.Call) and call.func is node, f"line {node.lineno}: not a call"
+
+
+def test_unreadable_is_only_the_argument_of_a_raised_copy_check_refused() -> None:
+    tree = _module()
+    parents = _parents(tree)
+    for node in _loads(tree, "UNREADABLE"):
+        call = parents[id(node)]
+        assert _is_raised_exception_call(call, parents) and call.args == [node], (
+            f"line {node.lineno}: UNREADABLE is used outside a raised {EXCEPTION}")
+
+
+def test_the_exception_class_is_a_bare_value_error_with_only_a_docstring() -> None:
+    cls = next(n for n in _module().body if isinstance(n, ast.ClassDef) and n.name == EXCEPTION)
+    assert [ast.dump(b) for b in cls.bases] == [ast.dump(ast.Name("ValueError", ast.Load()))]
+    assert not cls.decorator_list and not cls.keywords
+    assert len(cls.body) == 1 and isinstance(cls.body[0], ast.Expr)
+    assert _is_constant(cls.body[0].value, str)
 
 
 def test_other_files_only_import_the_exception_by_name_or_catch_it() -> None:
