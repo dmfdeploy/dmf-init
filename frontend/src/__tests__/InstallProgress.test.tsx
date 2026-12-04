@@ -42,10 +42,6 @@ const ENDINGS: [string, string, string][] = [
   ["check-stopped", "Something went wrong, so this step stopped. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The installer checks every answer from the service, and one check failed. The lines below this message show which check."],
   // row 23
   ["confirm-refused-first", "The service refused this step. The installer didn't add an approval passkey. To start again, select Retry Approval passkey.", "The service doesn't say why. The session may have ended, or the passkeys may have changed."],
-  // row 23b
-  ["confirm-refused-repeat", "The service refused this step. Don't start a new session until you know the result.", "The session may have ended, or the passkeys may have changed."],
-  // row 26
-  ["ended-after-unknown", "The 10 minutes for this session have passed. Don't start a new session until you know the result.", "The service hadn't confirmed the change when the session ended. It may be complete, or it may still finish."],
 ]
 
 /** The details element of the card's info symbol (the log disclosure is a different element). */
@@ -111,6 +107,17 @@ describe('InstallProgress stop card for the approval step', () => {
     stopCard('approval-first-passkey', 'task-stopped')
     expect(screen.getByText('Step Approval passkey: task-stopped')).toBeTruthy()
     expect(screen.queryByText(texts.infoLabel)).toBeNull()
+  })
+
+  it.each([
+    ['confirm-refused-repeat', texts.confirmRefusedRepeat],
+    ['ended-after-unknown', texts.endedAfterUnknown],
+  ])('keeps the existing paragraph and Retry for %s, an ending with an unknown outcome', (word, approved) => {
+    stopCard('approval-first-passkey', word)
+    expect(screen.getByText(`Step Approval passkey: ${word}`)).toBeTruthy()
+    expect(screen.queryByText(approved)).toBeNull()
+    expect(screen.queryByText(texts.infoLabel)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry Approval passkey' })).toBeTruthy()
   })
 
   it('keeps the raw paragraph for a word of another step', () => {

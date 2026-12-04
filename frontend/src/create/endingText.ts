@@ -9,8 +9,6 @@ const ENDING_KEYS: Record<string, TextKey> = {
   'record-ended': 'recordEnded',
   'check-stopped': 'checkStopped',
   'confirm-refused-first': 'confirmRefusedFirst',
-  'confirm-refused-repeat': 'confirmRefusedRepeat',
-  'ended-after-unknown': 'endedAfterUnknown',
 }
 
 /** The key of the text for `word`, or undefined for a word with no approved text. */
