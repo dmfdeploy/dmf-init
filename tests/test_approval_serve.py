@@ -3,6 +3,8 @@
 import http.client
 import importlib.util
 import json
+import os
+import socket
 import sys
 import tomllib
 from pathlib import Path
@@ -119,6 +121,67 @@ def test_a_second_start_over_the_same_state_directory_refuses_with_a_fixed_text(
     with pytest.raises(SystemExit) as stopped:
         serve.build(flags(tmp_path, counter="other"), review_as(INSTALLER), FakeOwner())
     assert str(stopped.value) == serve.REFUSAL
+
+
+def refused(tmp_path, argv):
+    with pytest.raises(SystemExit) as stopped:
+        serve.build(argv, review_as(INSTALLER), FakeOwner())
+    assert str(stopped.value) == serve.REFUSAL
+    assert str(tmp_path) not in str(stopped.value)
+
+
+needs_user = pytest.mark.skipif(
+    os.geteuid() == 0, reason="root ignores directory permissions, so nothing is unwritable")
+
+
+def test_a_missing_state_directory_refuses_with_the_fixed_text(tmp_path):
+    argv = flags(tmp_path)
+    (tmp_path / "state").rmdir()
+    refused(tmp_path, argv)
+
+
+@needs_user
+def test_an_unwritable_state_directory_refuses_with_the_fixed_text(tmp_path):
+    argv = flags(tmp_path)
+    (tmp_path / "state").chmod(0o500)
+    try:
+        refused(tmp_path, argv)
+    finally:
+        (tmp_path / "state").chmod(0o700)
+
+
+def test_a_state_path_that_is_a_file_refuses_with_the_fixed_text(tmp_path):
+    argv = flags(tmp_path)
+    (tmp_path / "state").rmdir()
+    (tmp_path / "state").write_text("not a directory")
+    refused(tmp_path, argv)
+
+
+@needs_user
+def test_an_unwritable_counter_directory_refuses_with_the_fixed_text(tmp_path):
+    argv = flags(tmp_path)
+    (tmp_path / "counter").mkdir(mode=0o500)
+    try:
+        refused(tmp_path, argv)
+    finally:
+        (tmp_path / "counter").chmod(0o700)
+
+
+def test_a_counter_path_that_is_a_file_refuses_with_the_fixed_text(tmp_path):
+    argv = flags(tmp_path)
+    (tmp_path / "counter").write_text("not a directory")
+    refused(tmp_path, argv)
+
+
+def test_a_public_address_in_use_raises_an_oserror_that_is_not_a_refusal(tmp_path):
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = str(taken.getsockname()[1])
+        argv = flags(tmp_path, "--public-port", port)
+        with pytest.raises(OSError) as raised:
+            serve.build(argv, review_as(INSTALLER), FakeOwner())
+    assert not isinstance(raised.value, SystemExit)
 
 
 def test_no_flag_name_holds_executor_or_operation():
