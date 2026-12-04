@@ -14,6 +14,7 @@ import { useEventStream } from './hooks/useEventStream'
 import ManageView from './ManageView'
 import { readNdjson } from './ndjson'
 import { describeFetchError } from './shared/errors'
+import { say } from './texts'
 
 type CreateNewBackupResponse = {
   env_id: string
@@ -373,6 +374,11 @@ export default function App() {
         key: s,
         label: stepDisplayName(s),
         status: createState.stepStatuses[s] ?? 'pending',
+        ...(s === 'approval-first-passkey' &&
+        createState.stepStatuses[s] === 'skipped' &&
+        createState.stepReasons[s] === 'approval-page-missing'
+          ? say('skipped')
+          : {}),
       })),
   }
 

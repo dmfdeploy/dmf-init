@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Disclosure } from '../shared/Disclosure'
+import { InfoSymbol } from '../shared/InfoSymbol'
 import { LogConsole, type LogEntry } from '../shared/LogConsole'
+import { fill, say, texts } from '../texts'
+import { endingKey } from './endingText'
 
 type StepState = 'pending' | 'running' | 'ok' | 'skipped' | 'error'
 
@@ -34,6 +37,7 @@ export function stepDisplayName(step: string): string {
     'passkey': 'Passkey',
     'verify': 'Verify',
     'checkpoint-3': 'Checkpoint #3',
+    'approval-first-passkey': texts.stepName,
   }
   return names[step] ?? step
 }
@@ -96,6 +100,9 @@ export function InstallProgress({
   retryBusy,
 }: InstallProgressProps) {
   const [installStart, setInstallStart] = useState<number | null>(null)
+  const retryLabel = terminal?.step ? fill(texts.retryButton, { step: stepDisplayName(terminal.step) }) : ''
+  const key = terminal?.step === 'approval-first-passkey' && terminal.error ? endingKey(terminal.error) : undefined
+  const ending = key && say(key, { button: retryLabel })
   const elapsed = useElapsed(installStart)
 
   // Track install start: when first step becomes running
@@ -302,10 +309,20 @@ export function InstallProgress({
         <div className="w-full max-w-lg rounded-lg border border-red-500/30 bg-red-500/10 p-4">
           <p className="text-xs uppercase tracking-[0.2em] text-red-200">Error</p>
           <h3 className="mt-1 text-lg font-semibold text-text">Bootstrap stopped.</h3>
-          <p className="mt-1.5 text-sm text-red-100">
-            {terminal.step ? `Step ${stepDisplayName(terminal.step)}: ` : ''}
-            {terminal.error}
-          </p>
+          {ending ? (
+            <div className="mt-1.5 text-sm text-red-100">
+              <InfoSymbol
+                line={ending.line}
+                detail={ending.detail}
+                reference={key === 'checkStopped' ? 'checkStopped' : undefined}
+              />
+            </div>
+          ) : (
+            <p className="mt-1.5 text-sm text-red-100">
+              {terminal.step ? `Step ${stepDisplayName(terminal.step)}: ` : ''}
+              {terminal.error}
+            </p>
+          )}
           {terminal.hint && (
             <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-bg/80 p-2 text-xs leading-5 text-muted">
               {terminal.hint}
@@ -325,7 +342,7 @@ export function InstallProgress({
                 disabled={retryBusy}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg transition-colors hover:bg-accent/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {retryBusy ? 'Retrying…' : `Retry ${stepDisplayName(terminal.step)}`}
+                {retryBusy ? 'Retrying…' : retryLabel}
               </button>
             </div>
           )}
