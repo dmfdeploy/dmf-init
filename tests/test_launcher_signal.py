@@ -87,3 +87,11 @@ def test_the_manage_rerun_command_has_the_signal_after_the_playbook_only_with_th
     assert without == [str(script), "env-a", str(playbook)]
     put(repos, LAUNCHER_SIGNAL_FILE, LINE + "\n")
     assert build_action_argv(session, tmp_path, "rerun-playbook", params) == [*without, *SIGNAL]
+
+
+@pytest.mark.parametrize("ending", [b"\r", b"\r\n", b"\n\r", b"\r\r"])
+def test_the_reader_gives_nothing_for_a_line_that_ends_in_a_carriage_return(tmp_path, ending):
+    path = tmp_path / LAUNCHER_SIGNAL_FILE
+    path.parent.mkdir(parents=True)
+    path.write_bytes(LINE.encode() + ending)
+    assert launcher_signal_args(tmp_path) == []

@@ -83,14 +83,15 @@ def launcher_signal_args(repos_root: Path) -> list[str]:
     """Return the playbook arguments that tell the install the launcher can enroll.
 
     The arguments are returned when the dmf-infra checkout's signal file holds exactly
-    ``LAUNCHER_SIGNAL_LINE``, with or without a final newline. Any other state gives ``[]``.
+    ``LAUNCHER_SIGNAL_LINE``, with or without one final line feed byte. A carriage return, a
+    second line, other bytes, a missing file or an unreadable file give ``[]``.
     """
     try:
-        text = (repos_root / LAUNCHER_SIGNAL_FILE).read_text(encoding="utf-8")
-    except (OSError, ValueError):
+        content = (repos_root / LAUNCHER_SIGNAL_FILE).read_bytes()
+    except OSError:
         return []
-    return ["-e", LAUNCHER_SIGNAL_LINE] if text in (LAUNCHER_SIGNAL_LINE,
-                                                    LAUNCHER_SIGNAL_LINE + "\n") else []
+    line = LAUNCHER_SIGNAL_LINE.encode()
+    return ["-e", LAUNCHER_SIGNAL_LINE] if content in (line, line + b"\n") else []
 
 
 def _checkout_ref(checkout: Path) -> str:
