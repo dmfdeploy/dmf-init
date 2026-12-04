@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import App from '../App'
+import { say, texts } from '../texts'
+
+const LINK = 'https://approval.example.test/#FAKESESSION.first'
+const CODE = 'ABCD2345'
+const FP = 'FAKE FAKE FAKE FAKE'
+const STEPS = ['pre-seed', 'workstation', 'approval-first-passkey', 'passkey', 'verify']
+const WAITING = { stage: 'waiting', link: LINK, code: CODE, seconds_left: 500, notice: 'none' }
+const COMPARE = { stage: 'compare', link: LINK, code: CODE, seconds_left: 400, notice: 'none', fingerprint: FP }
+
+let route: { status: number; body: object }
+let push: (events: object[]) => Promise<void>
+let posts: { url: string; body: Record<string, unknown> }[]
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  route = { status: 404, body: { detail: 'no enrollment' } }
+  posts = []
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+  push = async (events) => {
+    await act(async () => {
+      for (let i = 0; i < 100 && !controller; i++) await new Promise((r) => setTimeout(r, 10))
+      controller?.enqueue(encoder.encode(events.map((e) => JSON.stringify(e)).join('\n') + '\n'))
+      await new Promise((r) => setTimeout(r, 20))
+    })
+  }
+  const resumable = { env_id: 'e1', profile: null, active: false, resumable: true, failed_step_id: null, finished_at: null }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/envs') return new Response(JSON.stringify({ envs: [resumable] }), { status: 200 })
+    if (url === '/api/bootstrap/retry') return new Response(JSON.stringify({ run_id: 'r1' }), { status: 200 })
+    if (url === '/api/bootstrap/resume') {
+      posts.push({ url, body: JSON.parse(String(init?.body)) })
+      return new Response('{}', { status: 200 })
+    }
+    if (url === '/api/bootstrap/enrollment/r1') return new Response(JSON.stringify(route.body), { status: route.status })
+    if (url.startsWith('/api/bootstrap/stream/')) {
+      return new Response(new ReadableStream<Uint8Array>({ start: (c) => { controller = c } }), { status: 200 })
+    }
+    return new Response('{}', { status: 200 })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+async function startRun() {
+  render(<App />)
+  fireEvent.change(await screen.findByPlaceholderText('Enter the passphrase to resume'), { target: { value: 'pw' } })
+  fireEvent.click(screen.getByRole('button', { name: /Resume from/ }))
+  await screen.findByRole('navigation', { name: 'Installation steps' })
+  await push([
+    { event: 'run_start', run_id: 'r1', steps: STEPS },
+    { event: 'step_start', step: 'workstation' },
+    { event: 'step_complete', step: 'workstation', status: 'ok' },
+    { event: 'step_start', step: 'approval-first-passkey' },
+  ])
+}
+
+const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+const text = () => document.body.textContent ?? ''
+
+describe('approval screens in App', () => {
+  it('draws each screen in order and posts the answer of each button', async () => {
+    await startRun()
+    expect(text()).toContain(texts.starting)
+
+    await push([{ event: 'pause', pause_id: 'approval-service-wait', title: 'approval-service-wait', payload: {} }])
+    expect(text()).toContain(say('reportMissing', { button: texts.checkAgainButton }).line)
+    expect(text()).not.toContain('Active station')
+
+    fireEvent.click(screen.getByRole('button', { name: texts.checkAgainButton }))
+    await push([{ event: 'resume' }])
+    expect(posts).toEqual([{ url: '/api/bootstrap/resume', body: { run_id: 'r1', pause_id: 'approval-service-wait', payload: null } }])
+    expect(text()).toContain(texts.starting)
+
+    route = { status: 200, body: WAITING }
+    await poll()
+    expect(text()).toContain(texts.scanLine)
+    expect(text()).toContain(LINK)
+    expect(text()).toContain(CODE)
+
+    route = { status: 200, body: COMPARE }
+    await push([{ event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
+    expect(text()).toContain(texts.compareLine)
+    expect(text()).toContain(FP)
+    expect(text()).not.toContain(CODE)
+
+    fireEvent.click(screen.getByRole('button', { name: texts.matchButton }))
+    await push([{ event: 'resume' }])
+    expect(posts[1].body).toEqual({ run_id: 'r1', pause_id: 'approval-compare', payload: { action: 'match' } })
+    expect(text()).toContain(texts.confirming)
+  })
+
+  it('posts cancel and again as the payload of the compare pause', async () => {
+    await startRun()
+    route = { status: 200, body: { ...COMPARE, notice: 'no-answer' } }
+    await push([{ event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
+    expect(text()).toContain(say('noAnswerAtConfirm').line)
+    fireEvent.click(screen.getByRole('button', { name: texts.tryAgainButton }))
+    expect(posts[0].body.payload).toEqual({ action: 'again' })
+    await push([{ event: 'resume' }, { event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
+    route = { status: 200, body: COMPARE }
+    await push([{ event: 'resume' }, { event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
+    fireEvent.click(screen.getByRole('button', { name: texts.cancelButton }))
+    expect(posts[1].body.payload).toEqual({ action: 'cancel' })
+  })
+
+  it('shows the I3 line above the next pause once the step enrolled', async () => {
+    await startRun()
+    route = { status: 200, body: COMPARE }
+    await push([{ event: 'pause', pause_id: 'approval-compare', title: 'approval-compare', payload: {} }])
+    route = { status: 404, body: {} }
+    await push([
+      { event: 'resume' },
+      { event: 'step_complete', step: 'approval-first-passkey', status: 'ok', reason: 'enrolled' },
+      { event: 'pause', pause_id: 'passkey', title: 'Passkey', payload: { enrollment_url: '', confirmed: 0, required: 1, hint: 'FAKE HINT' } },
+    ])
+    expect(text()).toContain(texts.enrolled)
+    expect(text()).toContain('FAKE HINT')
+    expect(text()).not.toContain(FP)
+  })
+
+  it('stops reading the route after the step ends', async () => {
+    await startRun()
+    await push([{ event: 'step_complete', step: 'approval-first-passkey', status: 'error', reason: 'cancelled' }])
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>
+    const reads = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/bootstrap/enrollment/')).length
+    const before = reads()
+    await poll()
+    expect(reads()).toBe(before)
+  })
+
+  it('shows the refusal of a resume in the red box and keeps the screen', async () => {
+    await startRun()
+    await push([{ event: 'pause', pause_id: 'approval-service-wait', title: 'approval-service-wait', payload: {} }])
+    ;(fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) =>
+      url === '/api/bootstrap/resume' ? new Response('FAKE REFUSAL', { status: 409 }) : new Response('{}', { status: 200 }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: texts.checkAgainButton }))
+    await push([])
+    expect(text()).toContain('FAKE REFUSAL')
+    expect(text()).toContain(say('reportMissing', { button: texts.checkAgainButton }).line)
+  })
+
+  it('keeps no answer of the route in storage', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await startRun()
+    route = { status: 200, body: WAITING }
+    await poll()
+    expect(text()).toContain(CODE)
+    expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it('draws the older pauses as before, with the station heading and the Continue button', async () => {
+    await startRun()
+    await push([{ event: 'pause', pause_id: 'setup-request', title: 'Setup', payload: { message: 'FAKE MESSAGE' } }])
+    expect(text()).toContain('Active station')
+    expect(text()).toContain('FAKE MESSAGE')
+    expect(text()).not.toContain(texts.stepTitle)
+    await push([{ event: 'resume' }, { event: 'pause', pause_id: 'checkpoint-2-export-gate', title: 'Gate', payload: {} }])
+    expect(text()).toContain('Active station')
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
+  })
+})

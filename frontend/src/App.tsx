@@ -5,12 +5,14 @@ import { flagIfUnauthorized } from './shared/sessionExpiry'
 import { ConfigureStep, type OperatorForm, type SandboxForm } from './create/ConfigureStep'
 import { InstallProgress, stepDisplayName } from './create/InstallProgress'
 import { ConnectStep } from './create/ConnectStep'
+import type { CompareAction } from './create/ApprovalStep'
 import { FinishStep } from './create/FinishStep'
 import { ValidateStep } from './create/ValidateStep'
 import { LandingResume, type EnvSummary } from './create/LandingResume'
 import { usePackageBundle } from './shared/usePackageBundle'
 import { useCreateFlow, type ActivePause } from './hooks/useCreateFlow'
 import { useEventStream } from './hooks/useEventStream'
+import { useEnrollment } from './hooks/useEnrollment'
 import ManageView from './ManageView'
 import { readNdjson } from './ndjson'
 import { describeFetchError } from './shared/errors'
@@ -147,10 +149,26 @@ export default function App() {
   }, [])
 
   // Stream hook for bootstrap
+  // Grows on each pause of approval-compare, so the enrollment poll reads at once.
+  const [compareSignal, setCompareSignal] = useState(0)
+  const onStreamEvent = useCallback(
+    (event: Record<string, unknown>) => {
+      if (event.event === 'pause' && event.pause_id === 'approval-compare') setCompareSignal((n) => n + 1)
+      handleStreamEvent(event)
+    },
+    [handleStreamEvent],
+  )
   const { logs: bootstrapLogs, cursor, reconnectNote, streamError } = useEventStream({
     runId: createState.runId,
-    onEvent: handleStreamEvent,
+    onEvent: onStreamEvent,
   })
+
+  const approvalRunning =
+    createState.currentStep === 'approval-first-passkey' &&
+    createState.stepStatuses['approval-first-passkey'] === 'running' &&
+    !createState.terminal
+  const approvalRecord = useEnrollment(createState.runId, approvalRunning, compareSignal)
+  const approvalEnrolled = createState.stepReasons['approval-first-passkey'] === 'enrolled'
 
   // Map createFlow's activePause to the typed ActivePause for ConnectStep
   const activePause = createState.activePause as ActivePause | null
@@ -210,8 +228,22 @@ export default function App() {
   const handleResumePause = useCallback(async () => {
     if (!activePause || !createState.runId) return
     if (activePause.pause_id === 'setup-request') return
+    if (activePause.pause_id === 'approval-service-wait' || activePause.pause_id === 'approval-compare') return
     await resumePause(createState.runId, activePause.pause_id)
   }, [activePause, createState.runId, resumePause])
+
+  const handleApprovalServiceRetry = useCallback(async () => {
+    if (!createState.runId || activePause?.pause_id !== 'approval-service-wait') return
+    await resumePause(createState.runId, 'approval-service-wait')
+  }, [activePause, createState.runId, resumePause])
+
+  const handleApprovalCompare = useCallback(
+    async (action: CompareAction) => {
+      if (!createState.runId || activePause?.pause_id !== 'approval-compare') return
+      await resumePause(createState.runId, 'approval-compare', { action })
+    },
+    [activePause, createState.runId, resumePause],
+  )
 
   const handleSetupRequestResume = useCallback(async (requestId: string) => {
     if (!createState.runId) return
@@ -328,6 +360,11 @@ export default function App() {
             runId={createState.runId ?? ''}
             pollPasskey={pollPasskey}
             bundleSafe={Boolean(bundle.downloaded && bundle.current)}
+            approvalRecord={approvalRecord}
+            approvalRunning={approvalRunning}
+            approvalEnrolled={approvalEnrolled}
+            onApprovalServiceRetry={handleApprovalServiceRetry}
+            onApprovalCompare={handleApprovalCompare}
           />
         )
 
@@ -344,6 +381,7 @@ export default function App() {
             }
             onRevalidate={() => setShowValidate(true)}
             bundle={bundle}
+            approvalEnrolled={approvalEnrolled}
           />
         )
 
