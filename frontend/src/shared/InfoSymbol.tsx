@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react'
-import { texts } from '../texts'
+import { fill, texts } from '../texts'
 
 /**
- * A short line with a symbol after it. The symbol opens the detail. Each
- * symbol keeps its own state and starts closed.
+ * A short line with a symbol after it. The symbol opens the detail. With no
+ * detail and no reference, the line shows alone. A reference ends the opened
+ * detail on its own line. Each symbol keeps its own state and starts closed.
  */
-export function InfoSymbol({ line, detail }: { line: string; detail: string }) {
+export function InfoSymbol({ line, detail, reference }: { line: string; detail?: string; reference?: string }) {
   const [open, setOpen] = useState(false)
   const summary = useRef<HTMLElement>(null)
+
+  if (detail === undefined && reference === undefined) return <p>{line}</p>
 
   return (
     <div>
@@ -42,7 +45,8 @@ export function InfoSymbol({ line, detail }: { line: string; detail: string }) {
             className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-current font-serif text-xs font-bold leading-none before:content-['i']"
           />
         </summary>
-        <p className="block">{detail}</p>
+        {detail !== undefined && <p className="block">{detail}</p>}
+        {reference !== undefined && <p className="block">{fill(texts.referenceLine, { reference })}</p>}
       </details>
     </div>
   )
