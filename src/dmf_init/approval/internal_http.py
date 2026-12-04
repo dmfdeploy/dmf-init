@@ -16,9 +16,10 @@ The rules come from these sections of the build plan:
   removal. Their answers hold the service's fixed words: `404` for an unknown session, `409` for
   a refusal and `202` while the audit owner hasn't answered.
 
-"Pull requests", row D7e, and decision 152: `POST /v1/capabilities` takes an empty object and
-answers the service's version and its capability list. It takes the installer's identity, and
-only that identity gets the report.
+"Pull requests", rows D7e and D7g, and decision 152: `POST /v1/capabilities` takes an empty
+object and answers the service's version, its capability list and `first_passkey` (`none`,
+`pending` or `enrolled`). A pending audit entry is sent once before the field is read. It takes
+the installer's identity, and only that identity gets the report.
 
 "Pull requests", row D7f, and decision 154: `POST /v1/bootstrap/result` takes the session and
 nothing else, for the installer's identity only. It answers `done` or `pending` for a first
@@ -152,7 +153,8 @@ class InternalHandler(BaseHTTPRequestHandler):
         """The installer reads the service's version and what it can do."""
         if request:
             raise BadRequest("a capability report takes no parameters")
-        return {"version": version("dmf-init"), "capabilities": [FIRST_ENROLLMENT]}
+        return {"version": version("dmf-init"), "capabilities": [FIRST_ENROLLMENT],
+                "first_passkey": self.server.enrollment.first_passkey()}
 
     def _reply(self, status: int, body: dict) -> None:
         data = json.dumps(body).encode()

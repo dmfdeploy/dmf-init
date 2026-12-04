@@ -19,11 +19,11 @@ def h(tmp_path):
     harness.close()
 
 
-def test_the_installer_gets_200_and_exactly_a_version_and_the_capability_list(h):
+def test_the_installer_gets_200_and_exactly_a_version_the_capability_list_and_first_passkey(h):
     status, body = h.internal("POST", ROUTE, {}, token="installer")
     assert status == 200, body
     answer = json.loads(body)
-    assert set(answer) == {"version", "capabilities"}
+    assert set(answer) == {"version", "capabilities", "first_passkey"}
     assert isinstance(answer["version"], str)
     assert answer["capabilities"] == ["first-enrollment"]
 

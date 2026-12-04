@@ -217,6 +217,16 @@ class EnrollFlow(FlowCore):
             registry, _ = registry_view(self._state.registry())
             return self._enroll(session_id, enr, registry, request)
 
+    def first_passkey(self) -> str:
+        """Send a pending entry once, then say if the registry holds a passkey: `enrolled`,
+        `pending` (none, and an entry still has no answer) or `none`."""
+        with self._lock:
+            self._committer.settle()
+            registry, _ = registry_view(self._state.registry())
+            if registry.entries:
+                return "enrolled"
+            return "pending" if self._state.pending else "none"
+
     # ---- the steps ----
 
     def _begin_register(self, session_id, enr, live, request) -> dict[str, Any]:
