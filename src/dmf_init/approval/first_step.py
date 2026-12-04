@@ -149,6 +149,7 @@ class FirstEnrollment:
                 lost += 1
                 if lost == 2:
                     raise TaskFailed("no-answer-before-confirm") from None
+            self._check_time()  # the call can return after the deadline
             self.sleep(INTERVAL_SECONDS)
         raise TaskFailed("session-ended")
 
