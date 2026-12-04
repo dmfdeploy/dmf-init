@@ -202,6 +202,89 @@ describe('approval screens in App', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy()
   })
 
+  describe('the warning on the finish screen after a retry of a later step', () => {
+    const TAIL = ['verify', 'checkpoint-3']
+    const warning = () => say('warning').line
+
+    async function failVerify(word: string) {
+      await startRun()
+      await push([
+        { event: 'step_complete', step: 'approval-first-passkey', status: word === 'enrolled' ? 'ok' : 'skipped', reason: word },
+        { event: 'step_start', step: 'verify' },
+        { event: 'step_complete', step: 'verify', status: 'error' },
+        { event: 'error', step: 'verify', error: 'command exited 1' },
+      ])
+    }
+
+    const finish = (earlier: object[]) => push([
+      { event: 'run_start', run_id: 'r1', steps: TAIL },
+      ...earlier,
+      { event: 'step_complete', step: 'verify', status: 'ok' },
+      { event: 'step_complete', step: 'checkpoint-3', status: 'ok' },
+      { event: 'complete', run_id: 'r1', checkpoints: [2, 3] },
+    ])
+
+    it('shows the warning when a retry in the same page of a later step completes and the earlier event holds enrolled (row 5)', async () => {
+      await failVerify('enrolled')
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await finish([{ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } }])
+      expect(text()).toContain(warning())
+    })
+
+    it('shows the warning when a resume by env id of a later step completes and the earlier event holds enrolled (row 7)', async () => {
+      render(<App />)
+      fireEvent.change(await screen.findByPlaceholderText('Enter the passphrase to resume'), { target: { value: 'pw' } })
+      fireEvent.click(screen.getByRole('button', { name: /Resume from/ }))
+      await screen.findByRole('navigation', { name: 'Installation steps' })
+      await finish([{ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } }])
+      expect(text()).toContain(warning())
+    })
+
+    it('shows no warning when a retry completes and the run sent no earlier event', async () => {
+      await failVerify('enrolled')
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await finish([])
+      expect(text()).not.toContain(warning())
+    })
+
+    it('shows no warning when the earlier event holds approval-page-missing (row 5b)', async () => {
+      await failVerify('approval-page-missing')
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await finish([{ event: 'earlier', reasons: { 'approval-first-passkey': 'approval-page-missing' } }])
+      expect(text()).not.toContain(warning())
+    })
+
+    it('shows the I3 line again above the pause passkey of the retry run (rule 77)', async () => {
+      await failVerify('enrolled')
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      await push([
+        { event: 'run_start', run_id: 'r1', steps: ['passkey', 'verify'] },
+        { event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } },
+        { event: 'step_start', step: 'passkey' },
+        { event: 'pause', pause_id: 'passkey', title: 'Passkey', payload: { enrollment_url: '', confirmed: 0, required: 1, hint: 'FAKE HINT' } },
+      ])
+      expect(text()).toContain(texts.enrolled)
+    })
+
+    it('keeps the page and shows no warning when the server refuses the retry (row 12)', async () => {
+      await failVerify('enrolled')
+      const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>
+      const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === '/api/bootstrap/retry' ? new Response('FAKE REFUSAL', { status: 409 }) : original(url, init),
+      )
+      fireEvent.click(screen.getByRole('button', { name: /^Retry/ }))
+      await push([])
+      expect(text()).toContain('FAKE REFUSAL')
+      expect(screen.getByRole('button', { name: /^Retry/ })).toBeTruthy()
+      expect(text()).not.toContain(warning())
+    })
+  })
+
   describe('a run that starts without the workstation step', () => {
     const SLICE = ['approval-first-passkey', 'passkey', 'verify']
     const SLICE_B = ['setup-request', 'approval-first-passkey', 'passkey', 'verify']

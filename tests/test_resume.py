@@ -426,6 +426,7 @@ def test_journal_maps_preflight_failure_to_canonical_step(tmp_path: Path) -> Non
         failed_step_id="bao-preflight",
         setup_request_gate=False,
         finished_at=123.0,
+        step_reasons=dict,
         steps=[
             SimpleNamespace(id="bao-preflight"),
             SimpleNamespace(id="configure"),

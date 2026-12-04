@@ -35,6 +35,49 @@ describe('useCreateFlow', () => {
     expect(hook.result.current.state.stepReasons).toEqual({})
   })
 
+  it('keeps the endings of an earlier event that arrives after run_start resets the reasons', () => {
+    const { hook, send } = flowWithRun()
+    send({ event: 'run_start', run_id: 'r2', steps: ['verify'] })
+    send({ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } })
+    expect(hook.result.current.state.stepReasons).toEqual({ 'approval-first-passkey': 'enrolled' })
+  })
+
+  it('merges an earlier event with the step_complete reasons of the same run', () => {
+    const { hook, send } = flowWithRun()
+    send({ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } })
+    send({ event: 'step_complete', step: 'passkey', status: 'error', reason: 'record-ended' })
+    expect(hook.result.current.state.stepReasons).toEqual({
+      'approval-first-passkey': 'enrolled',
+      passkey: 'record-ended',
+    })
+  })
+
+  it('changes no step status and sets no terminal for an earlier event', () => {
+    const { hook, send } = flowWithRun()
+    const before = hook.result.current.state.stepStatuses
+    send({ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } })
+    expect(hook.result.current.state.stepStatuses).toEqual(before)
+    expect(hook.result.current.state.terminal).toBeNull()
+  })
+
+  it('keeps the endings of an earlier event over later events of the same run and a re-sent earlier event', () => {
+    const { hook, send } = flowWithRun()
+    const earlier = { event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } }
+    send(earlier)
+    send({ event: 'step_start', step: 'passkey' })
+    send(earlier)
+    expect(hook.result.current.state.stepReasons).toEqual({ 'approval-first-passkey': 'enrolled' })
+  })
+
+  it('keeps the endings when the server refuses a retry', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('FAKE REFUSAL', { status: 409 })))
+    const { hook, send } = flowWithRun()
+    send({ event: 'earlier', reasons: { 'approval-first-passkey': 'enrolled' } })
+    await act(async () => { await hook.result.current.retryRun('pw', 'e1') })
+    expect(hook.result.current.state.runId).toBe('r1')
+    expect(hook.result.current.state.stepReasons).toEqual({ 'approval-first-passkey': 'enrolled' })
+  })
+
   it.each(['approval-service-wait', 'approval-compare', 'workstation'])('a pause event with the id %s sets activePause with that id', (id) => {
     const { hook, send } = flowWithRun()
     send({ event: 'pause', pause_id: id, title: id, payload: {} })
