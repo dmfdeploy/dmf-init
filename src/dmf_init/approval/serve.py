@@ -1,7 +1,9 @@
 """The command `dmf-approval-service`: start both listeners of the approval service.
 
 The flags name the volumes, the page and the console's service account. No flag sets an
-executor or starts an operation session.
+executor or starts an operation session. A volume in use, a pending recovery, corrupt state, a
+refused catalogue and an `OSError` from loading the catalogue or opening the counter or the state
+give the fixed text. The service doesn't wrap the listeners' errors.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from ..audit.owner_http import KUBE_DIR, Review, kube_review
 from .catalogue_parse import CatalogueError
 from .owner_client import AuditClient
 from .public_http import PAGE_DIR
-from .service import INSTALLER, ApprovalService, ServiceConfig
+from .service import INSTALLER, ApprovalService, ServiceConfig, VolumeUnusable
 from .state import Owner
 from .state_io import RecoveryPending, StateCorrupt, VolumeInUse
 
@@ -44,7 +46,12 @@ def parser() -> argparse.ArgumentParser:
 
 def build(argv: list[str] | None = None, review: Review | None = None,
           owner: Owner | None = None) -> ApprovalService:
-    """Start both listeners and return the service. Exit if it refuses to start."""
+    """Start both listeners and return the service.
+
+    Exit with the fixed text if a volume is in use, a recovery is pending, the state is corrupt,
+    the catalogue is refused, or loading the catalogue or opening the counter or the state raises
+    an `OSError`. The service doesn't wrap the listeners' errors.
+    """
     args = parser().parse_args(argv)
     config = ServiceConfig(
         args.state_dir, args.counter_dir, args.catalogue_dir, args.static_dir, args.rp_id,
@@ -54,7 +61,8 @@ def build(argv: list[str] | None = None, review: Review | None = None,
     owner = owner or AuditClient(args.owner_url, args.owner_token_file)
     try:
         service = ApprovalService(config, review, owner)
-    except (VolumeInUse, BlockingIOError, RecoveryPending, StateCorrupt, CatalogueError):
+    except (VolumeInUse, RecoveryPending, StateCorrupt, CatalogueError,
+            VolumeUnusable):
         raise SystemExit(REFUSAL) from None
     service.serve()
     return service

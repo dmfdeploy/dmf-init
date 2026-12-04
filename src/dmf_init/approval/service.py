@@ -3,8 +3,9 @@
 It starts nothing by itself; the command `dmf-approval-service` (in `serve.py`) starts it.
 `ApprovalService` takes what a process needs, opens the state volume and
 the counter, loads the catalogue and binds the two listeners. It raises, and serves nothing, if
-another process holds a volume, the audit owner hasn't answered a pending entry (D3), or the
-catalogue is refused (D2).
+another process holds a volume, the audit owner hasn't answered a pending entry (D3), the state
+is corrupt, the catalogue is refused (D2), or an `OSError` comes from loading the catalogue or
+opening the counter or the state (`VolumeUnusable`). It doesn't wrap the listeners' errors.
 
 The service has no setting that lets an operation session start. `executor` is a constructor
 argument for slice E and for test code, and nothing reads it from a flag or an environment
@@ -33,6 +34,13 @@ from .state import ApprovalState, Owner
 INSTALLER = "system:serviceaccount:dmf-approval:approval-installer"
 
 
+class VolumeUnusable(Exception):
+    """An `OSError` from loading the catalogue or opening the counter or the state.
+
+    The message holds no path.
+    """
+
+
 @dataclass(frozen=True)
 class ServiceConfig:
     state_dir: Path
@@ -58,13 +66,17 @@ class ApprovalService:
         executor: Executor | None = None,
     ) -> None:
         self._threads: list[threading.Thread] = []
-        catalogue = load_catalogue(config.catalogue_dir)
-        self._counter = FailedAttempts(config.counter_dir)
         try:
-            self.state = ApprovalState(config.state_dir, owner)
-        except BaseException:
-            self._counter.close()
-            raise
+            catalogue = load_catalogue(config.catalogue_dir)
+            self._counter = FailedAttempts(config.counter_dir)
+            try:
+                self.state = ApprovalState(config.state_dir, owner)
+            except BaseException:
+                self._counter.close()
+                raise
+        except OSError:
+            raise VolumeUnusable(
+                "the catalogue, the counter or the state couldn't be opened") from None
         table = SessionTable(clock)
         site = Site(config.rp_id, config.origin, clock)
         flow = ApproveFlow(self.state, table, catalogue, site, executor)
