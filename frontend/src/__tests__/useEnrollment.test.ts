@@ -125,6 +125,19 @@ describe('useEnrollment', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('drops an answer whose body arrives after active turned false', async () => {
+    let finishBody: (value: object) => void = () => {}
+    const lateBody = new Promise<object>((resolve) => { finishBody = resolve })
+    answers = [() => ({ status: 200, ok: true, json: () => lateBody }) as unknown as Response]
+    const { result, rerender } = renderHook(({ on }) => useEnrollment('r1', on, 0), { initialProps: { on: true } })
+    await tick(0)
+    rerender({ on: false })
+    await act(async () => { finishBody(RECORD) })
+    answers = [() => new Promise<Response>(() => {})]
+    rerender({ on: true })
+    expect(result.current).toBeNull()
+  })
+
   it('keeps the answer out of storage and the console', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const log = vi.spyOn(console, 'log')
