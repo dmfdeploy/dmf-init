@@ -1,0 +1,422 @@
+"""The install's first approval passkey step, one test for each row of the case table
+(row D11, part 2b2). Row 1, the skip, is in `tests/test_approval_install_step.py`."""
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from approval_service_support import ok
+from bootstrap_http_support import http_transport
+from enroll_support import Enroller, shown
+from webauthn_support import CRED_ID
+
+from dmf_init.approval import first_step
+from dmf_init.approval.bootstrap_client import (
+    BootstrapClient,
+    BootstrapRecord,
+    ConfirmOutcome,
+    NotAuthorized,
+    Refused,
+    UnknownSession,
+    Unusable,
+)
+from dmf_init.approval.copy_seal import SealError
+from dmf_init.approval.first_step import run_first_step
+from dmf_init.main import _resume_cursor_path, make_resume_journal_fn
+from dmf_init.orchestrate import (
+    COMPARE_PAUSE_ID,
+    SERVICE_WAIT_PAUSE_ID,
+    BootstrapRun,
+    TaskFailed,
+    TaskStep,
+    run_worker,
+)
+
+PAGE = "approve.example.test"
+CAPS = ["first-enrollment"]
+MATCH, AGAIN, CANCEL = ({"action": a} for a in ("match", "again", "cancel"))
+LOST, REFUSED = Unusable("x"), Refused("x")
+NO, NOT_AUTH = UnknownSession("x"), NotAuthorized("x")
+DONE, UNKNOWN = ConfirmOutcome("done", 1), ConfirmOutcome("unknown")
+SECRET_TEXT = "SESSION-FAKE-0123456789 CODE-FAKE-1"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now, self.slept = 1000.0, []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+class Script:
+    """A client whose calls answer from lists; the last item repeats. An exception is raised."""
+
+    def __init__(self, started, evidence, **answers) -> None:
+        self.answers = {"capabilities": [CAPS], "start": [started], "credential": [evidence],
+                        "confirm": [DONE], "result": ["done"], **answers}
+        self.calls = []
+
+    def _call(self, name, *args):
+        self.calls.append((name, args))
+        item = self.answers[name].pop(0) if len(self.answers[name]) > 1 else self.answers[name][0]
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def names(self):
+        return [name for name, _ in self.calls]
+
+    capabilities = lambda self: self._call("capabilities")  # noqa: E731
+    start = lambda self: self._call("start")  # noqa: E731
+    credential = lambda self, *a: self._call("credential", *a)  # noqa: E731
+    confirm = lambda self, *a: self._call("confirm", *a)  # noqa: E731
+    result = lambda self, *a: self._call("result", *a)  # noqa: E731
+
+
+class FakeRun:
+    """What the step needs of the engine. Each pause takes its answer from the list."""
+
+    def __init__(self, *answers) -> None:
+        self.answers, self.pauses, self.secrets, self.task_data = list(answers), [], [], None
+
+    def add_secret(self, value):
+        self.secrets.append((value, len(self.pauses)))
+
+    def pause(self, pause_id, title, payload, timeout=None):
+        shown_now = self.task_data.view() if self.task_data else None
+        self.pauses.append((pause_id, payload, timeout, shown_now))
+        return self.answers.pop(0)
+
+
+@pytest.fixture(scope="module")
+def evidence(tmp_path_factory):
+    h = Enroller(tmp_path_factory.mktemp("service"), credential=None)
+    first = h.bootstrap()
+    h.bound(first["session"], code=first["code"])
+    record = BootstrapRecord(first["session"], 0, first["code"])
+    yield record, ok(h.credential_route(first["session"]))
+    h.close()
+
+
+def ending(client, run, clock=None):
+    clock = clock or Clock()
+    try:
+        return run_first_step(run, client, PAGE, clock, clock.sleep).reason
+    except TaskFailed as failed:
+        return failed.reason
+
+
+def script(evidence, **answers):
+    return Script(evidence[0], evidence[1], **answers)
+
+
+def test_row_02(evidence):  # capabilities lists first-enrollment: no pause, on to start
+    client, run = script(evidence), FakeRun(MATCH)
+    assert ending(client, run) == "enrolled"
+    assert client.names()[:2] == ["capabilities", "start"]
+    assert SERVICE_WAIT_PAUSE_ID not in [p[0] for p in run.pauses]
+
+
+def test_row_03(evidence):  # not listed, or no usable answer: pause, resume asks again, no bound
+    client = script(evidence, capabilities=[[], LOST, NO, CAPS])
+    run = FakeRun({}, {}, {}, MATCH)
+    assert ending(client, run) == "enrolled"
+    assert run.pauses[:3] == [(SERVICE_WAIT_PAUSE_ID, {}, None, None)] * 3
+    assert client.names().count("capabilities") == 4
+
+
+@pytest.mark.parametrize("error", [NOT_AUTH, REFUSED])
+@pytest.mark.parametrize("call", ["capabilities", "start"])
+def test_row_04(evidence, call, error):
+    client = script(evidence, **{call: [error]})
+    assert ending(client, FakeRun()) == "refused-before-confirm"
+
+
+def test_row_05(evidence):  # a record: the code is registered before any pause, stage waiting
+    client, run = script(evidence), FakeRun(MATCH)
+    clock = Clock()
+    ending(client, run, clock)
+    assert run.secrets[0] == (evidence[0].code, 0)
+    assert run.task_data.deadline == 1000.0 + 600
+    assert run.task_data.view()["stage"] == "compare"
+    assert run.task_data.link == f"https://{PAGE}/#{evidence[0].session}.first"
+
+
+def test_row_06(evidence):
+    assert ending(script(evidence, start=[LOST]), FakeRun()) == "no-answer-before-confirm"
+
+
+def test_row_07(evidence):  # 409: wait 5 seconds, ask again, end only at the bound
+    client = script(evidence, credential=[REFUSED] * 3 + [evidence[1]])
+    clock = Clock()
+    assert ending(client, FakeRun(MATCH), clock) == "enrolled"
+    assert clock.slept == [5, 5, 5]
+    stuck = script(evidence, credential=[REFUSED])
+    clock = Clock()
+    assert ending(stuck, FakeRun(), clock) == "session-ended"
+    assert clock.slept == [5] * 120
+
+
+def test_row_08(evidence):
+    client = script(evidence, credential=[REFUSED, NO])
+    assert ending(client, FakeRun()) == "record-ended"
+
+
+def test_row_09(evidence):
+    good = evidence[1]
+    clock = Clock()
+    twice = script(evidence, credential=[LOST, good])
+    assert ending(twice, FakeRun(MATCH), clock) == "enrolled"
+    assert clock.slept == [5]
+    lost = script(evidence, credential=[LOST, LOST])
+    assert ending(lost, FakeRun()) == "no-answer-before-confirm"
+    between = script(evidence, credential=[LOST, REFUSED, LOST, good])
+    assert ending(between, FakeRun(MATCH)) == "enrolled"
+    assert ending(script(evidence, credential=[NOT_AUTH]), FakeRun()) == "refused-before-confirm"
+
+
+def test_row_10(evidence, monkeypatch):
+    changed = {**evidence[1], "pk": "A" * 43}
+    assert ending(script(evidence, credential=[changed]), FakeRun()) == "check-stopped"
+    for bad in ("x", None, 1.5):
+        client = script(evidence, credential=[{**evidence[1], "registry_version": bad}])
+        assert ending(client, FakeRun()) == "check-stopped"
+
+    def broken(*args):
+        raise SealError("x")
+
+    monkeypatch.setattr(first_step, "seal_copy", broken)
+    client = script(evidence)
+    assert ending(client, FakeRun(MATCH)) == "check-stopped"
+    assert "confirm" not in client.names()
+
+
+def test_row_11(evidence):  # the 16 characters, stage compare, the pause bound is the time left
+    client, run, clock = script(evidence), FakeRun(CANCEL), Clock()
+    clock.slept.clear()
+    ending(client, run, clock)
+    pause_id, payload, timeout, view = run.pauses[0]
+    assert (pause_id, payload, timeout) == (COMPARE_PAUSE_ID, {}, 600)
+    assert view["stage"] == "compare"
+    assert view["fingerprint"] == shown(CRED_ID, evidence[0].session)
+    assert len(view["fingerprint"].replace(" ", "")) == 16
+
+
+def test_row_12(evidence):  # the clock passes in the wait or at the pause: no ask after it
+    client = script(evidence, credential=[REFUSED])
+    assert ending(client, FakeRun()) == "session-ended"
+    assert client.names()[-1] == "credential"
+    assert ending(script(evidence), FakeRun(None)) == "session-ended"
+    late = script(evidence)
+    clock = Clock()
+
+    def slow(*args):  # the evidence arrives when the 10 minutes are over
+        clock.now += 600
+        return evidence[1]
+
+    late.credential = slow
+    assert ending(late, FakeRun(), clock) == "session-ended"
+
+
+def test_row_13(evidence):
+    client = script(evidence)
+    assert ending(client, FakeRun(CANCEL)) == "cancelled"
+    assert client.names()[-1] == "credential"
+
+
+def test_row_14(evidence):  # match seals and sends; a later timeout knows the confirmation went
+    client = script(evidence, confirm=[LOST], result=["pending"])
+    assert ending(client, FakeRun(MATCH, None)) == "ended-after-unknown"
+    session, shown_text, version, copy = client.calls[client.names().index("confirm")][1]
+    assert (session, shown_text, version) == (evidence[0].session, shown(CRED_ID, session), 0)
+    assert isinstance(copy, str)
+
+
+def test_row_15(evidence):
+    assert ending(script(evidence), FakeRun(MATCH)) == "enrolled"
+
+
+def test_row_16(evidence):
+    client = script(evidence, confirm=[REFUSED])
+    assert ending(client, FakeRun(MATCH)) == "confirm-refused-first"
+    assert "result" not in client.names()
+
+
+def test_row_17(evidence):
+    assert ending(script(evidence, confirm=[NO]), FakeRun(MATCH)) == "session-ended"
+    assert ending(script(evidence, confirm=[NOT_AUTH]), FakeRun(MATCH)) == "refused-before-confirm"
+
+
+def pause_notices(run):
+    return [p[3]["notice"] for p in run.pauses if p[3]]
+
+
+def test_row_18(evidence):  # no final answer: one result question now, then the pause or the end
+    client = script(evidence, confirm=[UNKNOWN], result=["done"])
+    assert ending(client, FakeRun(MATCH)) == "enrolled"
+    assert client.names().count("result") == 1
+    pending = script(evidence, confirm=[UNKNOWN], result=["pending"])
+    run = FakeRun(MATCH, CANCEL)
+    assert ending(pending, run) == "cancelled"
+    assert pause_notices(run)[-1] == "not-finished"
+    lost = script(evidence, confirm=[LOST], result=[LOST])
+    run = FakeRun(MATCH, CANCEL)
+    assert ending(lost, run) == "cancelled"
+    assert pause_notices(run)[-1] == "no-answer"
+    assert ending(script(evidence, confirm=[UNKNOWN], result=[NO]), FakeRun(MATCH)) \
+        == "ended-after-unknown"
+
+
+def test_row_19(evidence):  # again: ask result; done or 404 ends, no answer pauses, else resend
+    first = script(evidence, confirm=[UNKNOWN, DONE], result=["pending"])
+    assert ending(first, FakeRun(MATCH, AGAIN)) == "enrolled"
+    sent = [args for name, args in first.calls if name == "confirm"]
+    assert len(sent) == 2
+    assert sent[0] == sent[1]
+    done = script(evidence, confirm=[UNKNOWN], result=["pending", "done"])
+    assert ending(done, FakeRun(MATCH, AGAIN)) == "enrolled"
+    gone = script(evidence, confirm=[UNKNOWN], result=["pending", NO])
+    assert ending(gone, FakeRun(MATCH, AGAIN)) == "ended-after-unknown"
+    quiet = script(evidence, confirm=[UNKNOWN], result=["pending", LOST])
+    run = FakeRun(MATCH, AGAIN, CANCEL)
+    assert ending(quiet, run) == "cancelled"
+    assert pause_notices(run)[-1] == "no-answer-result"
+    assert quiet.names().count("confirm") == 1
+
+
+def test_row_20(evidence):
+    client = script(evidence, confirm=[UNKNOWN, DONE], result=["pending"])
+    assert ending(client, FakeRun(MATCH, AGAIN)) == "enrolled"
+
+
+def test_row_21(evidence):  # the resend gives 202 or no answer: pause again, no second result ask
+    for answer, notice in ((UNKNOWN, "not-finished"), (LOST, "no-answer")):
+        client = script(evidence, confirm=[UNKNOWN, answer], result=["pending"])
+        run = FakeRun(MATCH, AGAIN, CANCEL)
+        assert ending(client, run) == "cancelled"
+        assert pause_notices(run)[-1] == notice
+        assert client.names().count("result") == 2
+
+
+def test_row_22(evidence):  # a 404 at any ask, or the clock while the outcome is unknown
+    assert ending(script(evidence, confirm=[LOST], result=[NO]), FakeRun(MATCH)) \
+        == "ended-after-unknown"
+    client = script(evidence, confirm=[UNKNOWN], result=["pending"])
+    assert ending(client, FakeRun(MATCH, None)) == "ended-after-unknown"
+    assert client.names().count("result") == 1
+
+
+def test_row_23(evidence):  # the resend is refused: one more ask, never a third in the press
+    for refusal in (REFUSED, NOT_AUTH):
+        client = script(evidence, confirm=[UNKNOWN, refusal], result=["pending"])
+        assert ending(client, FakeRun(MATCH, AGAIN)) == "confirm-refused-repeat"
+        assert client.names().count("result") == 1 + 2  # one at the confirmation, two in the press
+    done = script(evidence, confirm=[UNKNOWN, REFUSED], result=["pending", "done"])
+    assert ending(done, FakeRun(MATCH, AGAIN)) == "enrolled"
+    gone = script(evidence, confirm=[UNKNOWN, REFUSED], result=["pending", NO])
+    assert ending(gone, FakeRun(MATCH, AGAIN)) == "ended-after-unknown"
+
+
+def test_row_24(evidence):  # an unexpected exception: the word and the class name, no text
+    def failing(call):
+        client = script(evidence)
+        setattr(client, call, lambda *a: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT)))
+        run = FakeRun(MATCH)
+        with pytest.raises(TaskFailed) as raised:
+            run_first_step(run, client, PAGE, Clock(), Clock().sleep)
+        return raised.value
+    before, after = failing("credential"), failing("confirm")
+    assert (before.reason, before.exception) == ("check-stopped", "RuntimeError")
+    assert (after.reason, after.exception) == ("ended-after-unknown", "RuntimeError")
+    assert SECRET_TEXT not in repr((vars(before), vars(after), str(before), str(after)))
+
+
+def run_in_engine(client, answers, **options):
+    clock = Clock()
+    run = BootstrapRun(run_id="r", steps=[TaskStep(
+        "approval", lambda r: run_first_step(r, client, PAGE, clock, clock.sleep),
+        (SERVICE_WAIT_PAUSE_ID, COMPARE_PAUSE_ID))], **options)
+    worker = threading.Thread(target=run_worker, args=(run,), daemon=True)
+    worker.start()
+    for count, answer in enumerate(answers, 1):
+        deadline = time.monotonic() + 5
+        while sum(e["event"] == "pause" for e in list(run.events)) < count:
+            assert time.monotonic() < deadline
+            time.sleep(0.005)
+        run.resume(COMPARE_PAUSE_ID, answer)
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    return run
+
+
+def test_row_25(evidence):  # any ending: the record and the run's secrets are gone
+    for answers, final in (([MATCH], "complete"), ([CANCEL], "error")):
+        run = run_in_engine(script(evidence), answers)
+        assert run.events[-1]["event"] == final
+        assert run.task_data is None
+        assert run.secrets == set()
+
+
+def test_the_resume_cursor_after_a_failed_step_holds_the_fixed_fields_only(evidence, tmp_path):
+    ctx = SimpleNamespace(data_root=tmp_path, env_id="e1")
+    run = run_in_engine(script(evidence), [CANCEL], env_id="e1",
+                        journal_fn=make_resume_journal_fn(ctx))
+    text = _resume_cursor_path(tmp_path, "e1").read_text()
+    assert set(json.loads(text)) == {"schema_version", "env_id", "run_id", "failed_step_id",
+                                     "setup_request_gate", "final_status", "finished_at"}
+    assert json.loads(text)["failed_step_id"] == "approval"
+    assert run.failed_step_id == "approval"
+    for secret in (evidence[0].code, evidence[0].session):
+        assert secret not in text
+
+
+def test_a_full_run_against_the_service_shows_no_secret_in_any_event(tmp_path):
+    h = Enroller(tmp_path, credential=None)
+    token = tmp_path / "installer-token"
+    token.write_text("installer\n")
+    real = http_transport(f"http://127.0.0.1:{h.internal_port}", token)
+    clock, started, seen = Clock(), [], []
+
+    def transport(route, body):
+        if route == "/v1/bootstrap":
+            started.append(None)
+        answer = real(route, body)
+        if route == "/v1/bootstrap" and answer[0] == 200:
+            seen.append(answer[1])
+        return answer
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        if len(clock.slept) == 2:
+            h.bound(seen[0]["session"], code=seen[0]["code"])
+
+    run = BootstrapRun(run_id="r", steps=[TaskStep(
+        "approval", lambda r: run_first_step(r, BootstrapClient(transport), PAGE, clock, sleep),
+        (SERVICE_WAIT_PAUSE_ID, COMPARE_PAUSE_ID))])
+    worker = threading.Thread(target=run_worker, args=(run,), daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 10
+    while not any(e["event"] == "pause" for e in list(run.events)):
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
+    view = run.task_data.view()
+    run.resume(COMPARE_PAUSE_ID, MATCH)
+    worker.join(timeout=10)
+    h.close()
+    session, code = seen[0]["session"], seen[0]["code"]
+    text = str(run.events)
+    assert clock.slept == [5, 5]
+    assert run.events[-1]["event"] == "complete"
+    assert [e for e in run.events if e["event"] == "pause"] == [
+        {"event": "pause", "pause_id": COMPARE_PAUSE_ID, "title": COMPARE_PAUSE_ID, "payload": {}}]
+    assert not any(e["event"] == "log" for e in run.events)
+    assert view["fingerprint"] == shown(CRED_ID, session)
+    for secret in (code, session, view["fingerprint"], view["fingerprint"].replace(" ", "")):
+        assert secret not in text

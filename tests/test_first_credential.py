@@ -26,6 +26,7 @@ from dmf_init.approval.first_link import first_link
 PAGE_NAME = "approve.dmf.example.com"
 SOURCE = Path(__file__).parent.parent / "src" / "dmf_init"
 MODULES = ("copy_checks", "bootstrap_client", "first_link")
+IMPORTERS = (*MODULES, "first_step")  # the install step imports the three modules
 
 
 @pytest.fixture
@@ -229,8 +230,8 @@ def test_a_session_id_of_another_form_is_refused_with_fixed_text(session):
     assert session not in str(error.value)
 
 
-def test_only_tests_import_the_new_modules():
+def test_only_the_install_step_and_tests_import_the_new_modules():
     for name in MODULES:
         assert (SOURCE / "approval" / f"{name}.py").exists()
-    others = [p for p in SOURCE.rglob("*.py") if p.stem not in MODULES]
+    others = [p for p in SOURCE.rglob("*.py") if p.stem not in IMPORTERS]
     assert [p for p in others if any(name in p.read_text() for name in MODULES)] == []
