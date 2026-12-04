@@ -35,11 +35,20 @@ from dmf_init.orchestrate import (
 )
 
 PAGE = "approve.example.test"
-CAPS = ["first-enrollment"]
+
+
+def caps(first_passkey="none", names=("first-enrollment",)):
+    """What the client's `capabilities` returns: the names and the field."""
+    return SimpleNamespace(names=tuple(names), first_passkey=first_passkey)
+
+
+CAPS = caps()
+NOT_LISTED = caps(names=())
 MATCH, AGAIN, CANCEL = ({"action": a} for a in ("match", "again", "cancel"))
 LOST, REFUSED = Unusable("x"), Refused("x")
 NO, NOT_AUTH = UnknownSession("x"), NotAuthorized("x")
 DONE, UNKNOWN = ConfirmOutcome("done", 1), ConfirmOutcome("unknown")
+ENROLLED_LINE = "the service reports that an approval passkey is enrolled"
 SECRET_TEXT = "SESSION-FAKE-0123456789 CODE-FAKE-1"
 
 
@@ -85,6 +94,10 @@ class FakeRun:
 
     def __init__(self, *answers) -> None:
         self.answers, self.pauses, self.secrets, self.task_data = list(answers), [], [], None
+        self.events = []
+
+    def emit(self, event):
+        self.events.append(event)
 
     def add_secret(self, value):
         self.secrets.append((value, len(self.pauses)))
@@ -125,7 +138,7 @@ def test_row_02(evidence):  # capabilities lists first-enrollment: no pause, on 
 
 
 def test_row_03(evidence):  # not listed, or no usable answer: pause, resume asks again, no bound
-    client = script(evidence, capabilities=[[], LOST, NO, CAPS])
+    client = script(evidence, capabilities=[NOT_LISTED, LOST, NO, CAPS])
     run = FakeRun({}, {}, {}, MATCH)
     assert ending(client, run) == "enrolled"
     assert run.pauses[:3] == [(SERVICE_WAIT_PAUSE_ID, {}, None, None)] * 3
@@ -477,7 +490,7 @@ def test_a_full_run_against_the_service_shows_no_secret_in_any_event(tmp_path):
     assert run.events[-1]["event"] == "complete"
     assert [e for e in run.events if e["event"] == "pause"] == [
         {"event": "pause", "pause_id": COMPARE_PAUSE_ID, "title": COMPARE_PAUSE_ID, "payload": {}}]
-    assert not any(e["event"] == "log" for e in run.events)
+    assert [e["line"] for e in run.events if e["event"] == "log"] == [ENROLLED_LINE]
     assert view["fingerprint"] == shown(CRED_ID, session)
     for secret in (code, session, view["fingerprint"], view["fingerprint"].replace(" ", "")):
         assert secret not in text
@@ -570,3 +583,264 @@ def test_a_404_at_the_repeated_confirmation_still_ends_ended_after_unknown(evide
 def test_a_404_at_the_result_read_before_the_deadline_still_ends_ended_after_unknown(evidence):
     client = script(evidence, confirm=[UNKNOWN], result=[NO])  # pin: the clock has not moved
     assert ending(client, FakeRun(MATCH)) == "ended-after-unknown"
+
+
+# ---- Row D11a: the step asks the service before it starts; each path to an ending writes one line
+
+PENDING_LINE = "the service reports a change without an answer"
+UNREADABLE_LINE = "the installer couldn't read the service's answer"
+
+
+def log_lines(run):
+    return [e["line"] for e in run.events if e["event"] == "log"]
+
+
+@pytest.mark.parametrize("value, word, line", [
+    ("enrolled", "enrolled", ENROLLED_LINE),
+    ("pending", "change-pending", PENDING_LINE)])
+def test_the_first_read_that_says_enrolled_or_pending_ends_the_step_with_no_start(
+        evidence, value, word, line):
+    client, run = script(evidence, capabilities=[caps(value)]), FakeRun()
+    assert ending(client, run) == word
+    assert client.names() == ["capabilities"]
+    assert log_lines(run) == [line]
+
+
+def test_the_first_read_that_says_none_goes_on_to_start(evidence):
+    client = script(evidence, capabilities=[caps("none")])
+    assert ending(client, FakeRun(MATCH)) == "enrolled"
+    assert client.names()[:2] == ["capabilities", "start"]
+
+
+@pytest.mark.parametrize("value", ["enrolled", "pending"])
+def test_a_first_read_without_first_enrollment_pauses_whatever_the_field_says(evidence, value):
+    client = script(evidence, capabilities=[caps(value, names=()), CAPS])
+    run = FakeRun({}, MATCH)
+    assert ending(client, run) == "enrolled"
+    assert run.pauses[0][0] == SERVICE_WAIT_PAUSE_ID
+    assert client.names()[:3] == ["capabilities", "capabilities", "start"]
+
+
+def test_a_two_key_answer_keeps_the_service_wait_pause(evidence):
+    answers = [(200, {"version": 1, "capabilities": ["first-enrollment"]}),
+               (200, {"version": 1, "capabilities": ["first-enrollment"],
+                      "first_passkey": "none"})]
+    client = script(evidence)
+    client.capabilities = BootstrapClient(lambda route, body: answers.pop(0)).capabilities
+    run = FakeRun({}, MATCH)
+    assert ending(client, run) == "enrolled"
+    assert [p[0] for p in run.pauses][:1] == [SERVICE_WAIT_PAUSE_ID]
+    assert client.names()[0] == "start"
+
+
+REREAD_SITES = {  # the call that is refused, the pause answers, the word of the refusal
+    "start": ({"start": [REFUSED]}, (), "refused-before-confirm",
+              "the service refused the start call"),
+    "start-unauthorized": ({"start": [NOT_AUTH]}, (), "refused-before-confirm",
+                           "the service refused the start call"),
+    "first-confirmation": ({"confirm": [REFUSED]}, (MATCH,), "confirm-refused-first",
+                           "the service refused the first confirmation")}
+
+
+@pytest.mark.parametrize("site", REREAD_SITES)
+@pytest.mark.parametrize("value, word, line", [
+    ("enrolled", "enrolled", ENROLLED_LINE),
+    ("pending", "change-pending", PENDING_LINE)])
+def test_a_refused_start_or_first_confirmation_409_then_enrolled_or_pending_ends_with_that_word(
+        evidence, site, value, word, line):
+    answers, pauses, _, _ = REREAD_SITES[site]
+    client = script(evidence, capabilities=[CAPS, caps(value)], **answers)
+    run = FakeRun(*pauses)
+    assert ending(client, run) == word
+    assert client.names().count("capabilities") == 2
+    assert client.names()[-1] == "capabilities"
+    assert log_lines(run) == [line]
+
+
+@pytest.mark.parametrize("site", REREAD_SITES)
+@pytest.mark.parametrize("reread", [caps("none"), LOST, REFUSED, NO, RuntimeError("x"),
+                                    caps("none", names=())])
+def test_a_refused_start_or_first_confirmation_409_then_none_or_a_failed_read_keeps_the_word(
+        evidence, site, reread):
+    answers, pauses, word, line = REREAD_SITES[site]
+    client = script(evidence, capabilities=[CAPS, reread], **answers)
+    run = FakeRun(*pauses)
+    assert ending(client, run) == word
+    assert client.names().count("capabilities") == 2
+    assert log_lines(run) == [line]
+
+
+def test_the_read_after_a_409_on_the_first_confirmation_makes_no_clock_check(evidence):
+    clock = Clock()
+    client = script(evidence, capabilities=[CAPS, caps("enrolled")], confirm=[REFUSED])
+    slow_call(client, "confirm", 1, 600, clock)  # the refusal returns at the deadline
+    assert ending(client, FakeRun(MATCH), clock) == "enrolled"
+    assert client.names()[-1] == "capabilities"
+
+
+def test_a_first_confirmation_refused_with_401_asks_nothing_more(evidence):
+    client = script(evidence, capabilities=[CAPS, caps("enrolled")], confirm=[NOT_AUTH])
+    assert ending(client, FakeRun(MATCH)) == "refused-before-confirm"
+    assert client.names().count("capabilities") == 1
+
+
+def late_confirm_refusal(evidence, error):
+    clock = Clock()
+    client = script(evidence, confirm=[error])
+    slow_call(client, "confirm", 1, 600, clock)
+    return client, FakeRun(MATCH), clock
+
+
+def sent_then(evidence, **answers):
+    return script(evidence, confirm=[UNKNOWN], result=["pending"], **answers), FakeRun(MATCH, None)
+
+
+def lapse_before_send(evidence):
+    clock = Clock()
+    return script(evidence), LapseRun(clock, 601, MATCH), clock
+
+
+def lapse_after_send(evidence):
+    clock = Clock()
+    client = script(evidence, confirm=[UNKNOWN], result=["done"])
+    slow_call(client, "confirm", 1, 600, clock)
+    return client, FakeRun(MATCH), clock
+
+
+def broken_call(evidence, call, pauses):
+    client = script(evidence)
+    setattr(client, call, lambda *a: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT)))
+    return client, FakeRun(*pauses), None
+
+
+LINE_CASES = {  # each path of the endings table: client, run, clock, word, line
+    "capabilities refused": (
+        lambda e: (script(e, capabilities=[REFUSED]), FakeRun(), None),
+        "refused-before-confirm", "the service refused the capabilities call"),
+    "capabilities not authorized": (
+        lambda e: (script(e, capabilities=[NOT_AUTH]), FakeRun(), None),
+        "refused-before-confirm", "the service refused the capabilities call"),
+    "start refused": (
+        lambda e: (script(e, start=[REFUSED]), FakeRun(), None),
+        "refused-before-confirm", "the service refused the start call"),
+    "credential not authorized": (
+        lambda e: (script(e, credential=[NOT_AUTH]), FakeRun(), None),
+        "refused-before-confirm", "the service refused the credential call"),
+    "first confirmation not authorized": (
+        lambda e: (script(e, confirm=[NOT_AUTH]), FakeRun(MATCH), None),
+        "refused-before-confirm", "the service refused the confirm call"),
+    "start no answer": (
+        lambda e: (script(e, start=[LOST]), FakeRun(), None),
+        "no-answer-before-confirm", "the service gave no usable answer to the start call"),
+    "credential no answer": (
+        lambda e: (script(e, credential=[LOST, LOST]), FakeRun(), None),
+        "no-answer-before-confirm", "the service gave no usable answer to the credential call"),
+    "copy check refused": (
+        lambda e: (script(e, credential=[{**e[1], "pk": "A" * 43}]), FakeRun(), None),
+        "check-stopped", "CHECK-LINE"),
+    "evidence unreadable": (
+        lambda e: (script(e, credential=[{**e[1], "registry_version": "x"}]), FakeRun(), None),
+        "check-stopped", UNREADABLE_LINE),
+    "unexpected error before the send": (
+        lambda e: broken_call(e, "credential", (MATCH,)),
+        "check-stopped", "the step stopped on an unexpected error of class RuntimeError"),
+    "sealing fails": (
+        lambda e: (script(e), FakeRun(MATCH), None),
+        "check-stopped", "the step stopped on an unexpected error of class SealError"),
+    "cancelled": (
+        lambda e: (script(e), FakeRun(CANCEL), None),
+        "cancelled", "the person canceled before the confirmation"),
+    "evidence deadline": (
+        lambda e: (script(e, credential=[REFUSED]), FakeRun(), None),
+        "session-ended", "the 10 minutes of the session ended"),
+    "deadline before the send": (
+        lambda e: lapse_before_send(e),
+        "session-ended", "the 10 minutes of the session ended"),
+    "unknown session at the deadline": (
+        lambda e: late_confirm_refusal(e, NO),
+        "session-ended", "the 10 minutes of the session ended"),
+    "pause timeout before the send": (
+        lambda e: (script(e), FakeRun(None), None),
+        "session-ended", "the 10 minutes of the session ended"),
+    "unknown session before the deadline": (
+        lambda e: (script(e, credential=[REFUSED, NO]), FakeRun(), None),
+        "record-ended", "the service no longer knew the record"),
+    "first confirmation refused": (
+        lambda e: (script(e, confirm=[REFUSED]), FakeRun(MATCH), None),
+        "confirm-refused-first", "the service refused the first confirmation"),
+    "repeated confirmation refused": (
+        lambda e: (script(e, confirm=[UNKNOWN, REFUSED], result=["pending"]),
+                   FakeRun(MATCH, AGAIN), None),
+        "confirm-refused-repeat", "the service refused a repeated confirmation"),
+    "unexpected error after the send": (
+        lambda e: broken_call(e, "confirm", (MATCH,)),
+        "ended-after-unknown", "the installer didn't learn the result of the confirmation"),
+    "deadline after the send": (
+        lambda e: lapse_after_send(e),
+        "ended-after-unknown", "the installer didn't learn the result of the confirmation"),
+    "pause timeout after the send": (
+        lambda e: sent_then(e) + (None,),
+        "ended-after-unknown", "the installer didn't learn the result of the confirmation"),
+    "resend unknown session": (
+        lambda e: (script(e, confirm=[UNKNOWN, NO], result=["pending"]),
+                   FakeRun(MATCH, AGAIN), None),
+        "ended-after-unknown", "the installer didn't learn the result of the confirmation"),
+    "result unknown session": (
+        lambda e: (script(e, confirm=[UNKNOWN], result=[NO]), FakeRun(MATCH), None),
+        "ended-after-unknown", "the installer didn't learn the result of the confirmation"),
+    "done confirmation": (
+        lambda e: (script(e), FakeRun(MATCH), None), "enrolled", ENROLLED_LINE),
+    "done result after an unknown confirmation": (
+        lambda e: (script(e, confirm=[UNKNOWN], result=["done"]), FakeRun(MATCH), None),
+        "enrolled", ENROLLED_LINE)}
+
+
+@pytest.mark.parametrize("case", LINE_CASES)
+def test_each_path_of_an_ending_emits_its_one_fixed_line_before_the_ending(
+        evidence, monkeypatch, case):
+    build, word, line = LINE_CASES[case]
+    if case == "sealing fails":
+        def broken(*args):
+            raise SealError("x")
+        monkeypatch.setattr(first_step, "seal_copy", broken)
+    client, run, clock = build(evidence)
+    clock = clock or Clock()
+    try:
+        reason = run_first_step(run, client, PAGE, clock, clock.sleep).reason
+    except TaskFailed as failed:
+        reason = failed.reason
+    events_at_ending = list(run.events)
+    assert reason == word
+    lines = [e for e in events_at_ending if e["event"] == "log"]
+    assert len(lines) == 1
+    assert lines[0] == {"event": "log", "step": "approval-first-passkey", "line": lines[0]["line"]}
+    if line != "CHECK-LINE":
+        assert lines[0]["line"] == line
+    else:
+        assert lines[0]["line"].startswith("check ") and "of the first credential failed" \
+            in lines[0]["line"]
+    assert SECRET_TEXT not in str(events_at_ending)
+
+
+def test_the_log_line_of_a_run_is_emitted_before_the_step_returns_its_ending(evidence):
+    order = []
+    client, run = script(evidence, confirm=[REFUSED]), FakeRun(MATCH)
+    run.emit = lambda event: order.append(("emit", event["line"]))
+    try:
+        run_first_step(run, client, PAGE, Clock(), Clock().sleep)
+    except TaskFailed:
+        order.append(("raised", None))
+    assert [kind for kind, _ in order] == ["emit", "raised"]
+
+
+def test_no_event_of_a_run_holds_its_code_session_or_fingerprint(evidence):
+    code, session = evidence[0].code, evidence[0].session
+    secrets = [code, session, shown(CRED_ID, session), shown(CRED_ID, session).replace(" ", "")]
+    to_compare = FakeRun(CANCEL)
+    ending(script(evidence), to_compare)
+    after_send = FakeRun(MATCH, None)
+    ending(script(evidence, confirm=[LOST], result=["pending"]), after_send)
+    for run in (to_compare, after_send):
+        assert log_lines(run)
+        for secret in secrets:
+            assert secret not in str(run.events)

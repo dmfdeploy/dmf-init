@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .approval.first_step import node_client, run_first_step
+from .approval.first_step import (
+    APPROVAL_STEP_ID,
+    log_line,
+    node_client,
+    run_first_step,
+    unexpected_line,
+)
 from .backup import BackupManifestMeta, backup
 from .ca import LocalCaError, ca_info, ca_paths
 from .orchestrate import (
@@ -714,7 +720,6 @@ def retired_step_message(step_id: str) -> str | None:
     )
 
 
-APPROVAL_STEP_ID = "approval-first-passkey"
 APPROVAL_CAPABILITY = "approval-page"
 
 
@@ -726,6 +731,7 @@ def run_approval_step(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
     except TaskFailed:
         raise
     except Exception as exc:
+        log_line(run, unexpected_line(exc))
         raise TaskFailed("check-stopped", type(exc).__name__) from None
 
 

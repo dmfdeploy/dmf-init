@@ -10,6 +10,7 @@ import pytest
 from install_capabilities import write_install_capabilities
 
 from dmf_init import bootstrap_steps
+from dmf_init.approval import first_step
 from dmf_init.bootstrap_steps import (
     APPROVAL_STEP_ID,
     build_approval_step,
@@ -128,9 +129,20 @@ def test_a_capability_read_that_raises_ends_the_step_as_check_stopped_with_the_c
         raise OSError("unreadable")
 
     monkeypatch.setattr(bootstrap_steps, "install_capability_listed", unreadable)
+    events: list[dict[str, Any]] = []
+    run = SimpleNamespace(emit=events.append)
     with pytest.raises(TaskFailed) as raised:
-        run_approval_step(_ctx(tmp_path, listed=True), object())  # type: ignore[arg-type]
+        run_approval_step(_ctx(tmp_path, listed=True), run)  # type: ignore[arg-type]
     assert (raised.value.reason, raised.value.exception) == ("check-stopped", "OSError")
+    assert events == [{
+        "event": "log",
+        "step": "approval-first-passkey",
+        "line": "the step stopped on an unexpected error of class OSError",
+    }]
+
+
+def test_the_step_id_of_the_wrapper_is_the_one_the_first_step_logs_under() -> None:
+    assert APPROVAL_STEP_ID == first_step.APPROVAL_STEP_ID == "approval-first-passkey"
 
 
 def test_a_task_failed_from_the_first_step_passes_through_unchanged(
