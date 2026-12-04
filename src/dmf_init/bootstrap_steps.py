@@ -327,7 +327,11 @@ def _ssh_args(ctx: BootstrapContext) -> list[str]:
 
 
 def _run_openbao_ssh(
-    ctx: BootstrapContext, remote_argv: list[str]
+    ctx: BootstrapContext,
+    remote_argv: list[str],
+    *,
+    input_text: str | None = None,
+    timeout: int = 30,
 ) -> subprocess.CompletedProcess[str]:
     ssh_target, _ssh_key = _resolve_openbao_ssh(ctx)
     if not ssh_target:
@@ -339,7 +343,8 @@ def _run_openbao_ssh(
         capture_output=True,
         text=True,
         env=os.environ.copy(),
-        timeout=30,
+        input=input_text,
+        timeout=timeout,
     )
 
 
