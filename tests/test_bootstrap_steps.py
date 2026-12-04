@@ -342,6 +342,7 @@ def test_bootstrap_graph_redacts_checkpoint_secrets_and_pauses_in_order(  # noqa
         "initial-passkey",
         "setup-request",
         "configure",
+        "approval-first-passkey",
         "passkey",
         "verify",
         "checkpoint-3",
