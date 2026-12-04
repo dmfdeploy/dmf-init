@@ -1,7 +1,8 @@
 // How a message is drawn: the short line, and behind an info symbol the detail and the reference
 // line, when the message has one. The symbol is a native `<details>` element. The stylesheet draws
-// the ring and the letter. Escape closes it and returns focus to the summary. A message draws a new
-// `<details>`, so its detail starts closed.
+// the ring and the letter, and makes the message and the symbol inline and the open detail a
+// block. Escape closes it and returns focus to the summary. A message draws a new `<details>`, so
+// its detail starts closed.
 
 import { say, TEXT } from "./text.js";
 
@@ -34,7 +35,8 @@ const detailNodes = (doc, { detail, reference }) => (detail || reference ? [info
 
 /** A sentence that isn't a status: its paragraph, then the info symbol when the message has a detail or a reference. */
 export function messageNodes(doc, message) {
-  return [element(doc, "p", message.line), ...detailNodes(doc, message)];
+  const symbol = detailNodes(doc, message);
+  return [element(doc, "p", message.line, symbol.length ? { class: "lead" } : {}), ...symbol];
 }
 
 /**
@@ -53,6 +55,7 @@ export function statusSlot(doc) {
       line.textContent = message.line;
       detail?.remove();
       [detail = null] = detailNodes(doc, message);
+      line.setAttribute("class", detail ? "lead" : "");
       if (detail) node.append(detail);
     },
   };

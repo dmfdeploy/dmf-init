@@ -1,11 +1,13 @@
 // The info symbol: a `<details>` after the short line of a message that has a detail. The stand-in
 // document has no layout, so these tests read the nodes, the attributes and the key events. The look
 // of the symbol (ring, letter, hit area, colours) is in `page.css` and is checked in a browser and
-// by `contrast.test.mjs`.
+// by `contrast.test.mjs`. The display values that place the symbol are pinned in
+// `info-layout.test.mjs`.
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { messageNodes, statusSlot } from "../../src/dmf_init/approval/page/info.js";
 import { mount } from "../../src/dmf_init/approval/page/main.js";
 import { TEXT } from "../../src/dmf_init/approval/page/text.js";
 import { PageError } from "../../src/dmf_init/approval/page/webauthn.js";
@@ -158,4 +160,18 @@ test("the second-passkey warning box holds a paragraph and then a details elemen
   assert.equal(box.children[1].tag, "details");
   assert.deepEqual(detailsOf({ app: box }), [TEXT.warningDetail]);
   assert.equal(infoNodes(page).length, 1);
+});
+
+test("a paragraph before an info symbol has the class lead, and a paragraph with no symbol does not", () => {
+  const page = fakePage();
+  const lead = (node) => node.attributes.class === "lead";
+  const [withSymbol, symbol] = messageNodes(page.doc, { line: "x", detail: "d" });
+  assert.ok(lead(withSymbol) && symbol.tag === "details");
+  assert.ok(!lead(messageNodes(page.doc, { line: "x" })[0]));
+  const slot = statusSlot(page.doc);
+  const status = slot.node.children[0];
+  slot.set({ line: "x", detail: "d" });
+  assert.ok(lead(status));
+  slot.set({ line: "y" });
+  assert.ok(!lead(status));
 });
