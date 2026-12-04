@@ -39,13 +39,14 @@ const open = (container: HTMLElement) => fireEvent.click(container.querySelector
 const buttons = (container: HTMLElement) => Array.from(container.querySelectorAll('button')).map((b) => b.textContent)
 
 describe('ApprovalStep', () => {
-  it('row 2: the service wait shows its text, the detail once opened, and Check again', () => {
+  it('row 2: the service wait shows its line, no detail and no info symbol, and Check again', () => {
     const { container, onServiceRetry } = draw({ pauseId: 'approval-service-wait' })
     const { line, detail } = say('reportMissing', { button: texts.checkAgainButton })
     expect(screen.getByRole('heading').textContent).toBe(texts.stepTitle)
     expect(container.textContent).toContain(line)
-    open(container)
-    expect(container.textContent).toContain(detail)
+    expect(detail).toBeDefined()
+    expect(container.textContent).not.toContain(detail)
+    expect(container.querySelector('summary')).toBeNull()
     expect(buttons(container)).toEqual([texts.checkAgainButton])
     fireEvent.click(screen.getByRole('button', { name: texts.checkAgainButton }))
     expect(onServiceRetry).toHaveBeenCalledTimes(1)
