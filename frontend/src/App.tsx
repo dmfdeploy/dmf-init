@@ -381,7 +381,6 @@ export default function App() {
             }
             onRevalidate={() => setShowValidate(true)}
             bundle={bundle}
-            approvalEnrolled={approvalEnrolled}
           />
         )
 
