@@ -15,12 +15,13 @@ from pathlib import Path
 from ..audit.owner_http import KUBE_DIR, Review, kube_review
 from .catalogue_parse import CatalogueError
 from .owner_client import AuditClient
-from .public_http import PAGE_DIR
+from .public_http import PAGE_DIR, page_context
 from .service import INSTALLER, ApprovalService, ServiceConfig, VolumeUnusable
 from .state import Owner
 from .state_io import RecoveryPending, StateCorrupt, VolumeInUse
 
 REFUSAL = "refusing to start: a volume, the catalogue or the audit owner's record isn't usable"
+PAGE_TLS_REFUSAL = "refusing to start: the page's certificate or key isn't usable"
 
 
 def parser() -> argparse.ArgumentParser:
@@ -32,6 +33,8 @@ def parser() -> argparse.ArgumentParser:
     flags.add_argument("--console-username", required=True)
     flags.add_argument("--static-dir", default=PAGE_DIR, type=Path)
     flags.add_argument("--public-host", default="0.0.0.0")
+    flags.add_argument("--page-cert-file", type=Path)
+    flags.add_argument("--page-key-file", type=Path)
     flags.add_argument("--public-port", default=8443, type=int)
     flags.add_argument("--internal-host", default="0.0.0.0")
     flags.add_argument("--internal-port", default=8080, type=int)
@@ -50,13 +53,24 @@ def build(argv: list[str] | None = None, review: Review | None = None,
 
     Exit with the fixed text if a volume is in use, a recovery is pending, the state is corrupt,
     the catalogue is refused, or loading the catalogue or opening the counter or the state raises
-    an `OSError`. The service doesn't wrap the listeners' errors.
+    an `OSError`. Exit with a second fixed text if the page's certificate or key can't be loaded,
+    and with status 2 if only one of the two is given. The service doesn't wrap the listeners'
+    errors.
     """
-    args = parser().parse_args(argv)
+    flags = parser()
+    args = flags.parse_args(argv)
+    if (args.page_cert_file is None) != (args.page_key_file is None):
+        flags.error("--page-cert-file and --page-key-file go together")
+    page_tls = None
+    if args.page_cert_file is not None:
+        try:
+            page_tls = page_context(args.page_cert_file, args.page_key_file)
+        except OSError:
+            raise SystemExit(PAGE_TLS_REFUSAL) from None
     config = ServiceConfig(
         args.state_dir, args.counter_dir, args.catalogue_dir, args.static_dir, args.rp_id,
         args.origin, args.console_username, (args.public_host, args.public_port),
-        (args.internal_host, args.internal_port), args.installer_username)
+        (args.internal_host, args.internal_port), args.installer_username, page_tls)
     review = review or kube_review(args.api_url, args.token_file, args.ca_file)
     owner = owner or AuditClient(args.owner_url, args.owner_token_file)
     try:
