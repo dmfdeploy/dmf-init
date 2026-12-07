@@ -133,7 +133,7 @@ describe('Retry on an attached run without a passphrase', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Resume from/ }))
   }
 
-  it('asks for the passphrase under the stop card and posts run id, env id and passphrase', async () => {
+  it('asks for the passphrase after Retry and posts run id, env id and passphrase', async () => {
     await openStopCard()
     await waitFor(() => expect(calls.some((c) => c.url === '/api/bootstrap/retry')).toBe(true))
     expect(calls.find((c) => c.url === '/api/bootstrap/retry')?.body).toEqual({ run_id: 'r1', env_id: 'e1', passphrase: 'pw' })
