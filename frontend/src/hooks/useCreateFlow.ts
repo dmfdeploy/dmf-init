@@ -1,4 +1,5 @@
 import { useCallback, useReducer, useRef, useState } from 'react'
+import { fill, texts } from '../texts'
 import { describeFetchError } from '../shared/errors'
 import { flagIfUnauthorized, isSessionExpired } from '../shared/sessionExpiry'
 
@@ -375,7 +376,7 @@ export function useCreateFlow() {
           await resumePause(runId, pauseId)
           return
         }
-        setResumeError(`Passkey enrollment is not complete yet (${statusText}).`)
+        setResumeError(fill(texts.passkeyNotComplete, { status: statusText }))
       } catch (error) {
         setResumeError(error instanceof Error ? error.message : String(error))
       } finally {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { InstallProgress } from '../create/InstallProgress'
+import { InstallProgress, stepDisplayName } from '../create/InstallProgress'
 import { texts } from '../texts'
 
 afterEach(cleanup)
@@ -23,6 +23,14 @@ describe('InstallProgress', () => {
       />,
     )
     expect(screen.getByText('step 2 of 4')).toBeTruthy()
+  })
+})
+
+describe('stepDisplayName', () => {
+  it('names the passkey, initial-passkey and setup-request steps from the table', () => {
+    expect(stepDisplayName('passkey')).toBe('Sign-in passkey')
+    expect(stepDisplayName('initial-passkey')).toBe('First sign-in passkey')
+    expect(stepDisplayName('setup-request')).toBe('Setup request')
   })
 })
 

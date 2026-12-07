@@ -351,3 +351,39 @@ describe('approval screens in App', () => {
     })
   })
 })
+
+describe('sign-in passkey texts in App', () => {
+  const PAYLOAD = { enrollment_url: '', confirmed: 0, required: 1, hint: 'FAKE HINT' }
+
+  function answerPasskeyReads(confirmed: number, required: number) {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>
+    const original = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/bootstrap/passkey/r1' ? new Response(JSON.stringify({ confirmed, required }), { status: 200 }) : original(url, init),
+    )
+  }
+
+  async function openPasskeyPause(pauseId: 'passkey' | 'initial-passkey') {
+    answerPasskeyReads(0, 1)
+    await startRun()
+    await push([
+      { event: 'step_complete', step: 'approval-first-passkey', status: 'ok', reason: 'enrolled' },
+      { event: 'pause', pause_id: pauseId, title: 'FAKE TITLE', payload: PAYLOAD },
+    ])
+  }
+
+  it.each(['passkey', 'initial-passkey'] as const)('shows the warning, the filled count and the note on the %s station', async (pauseId) => {
+    await openPasskeyPause(pauseId)
+    expect(text()).toContain(texts.passkeyChromeWarning)
+    expect(text()).toContain('Sign-in passkeys confirmed: 0/1')
+    expect(text()).toContain(texts.passkeyStationNote)
+  })
+
+  it('shows the not-complete message with the count after Verify & Continue finds too few', async () => {
+    await openPasskeyPause('passkey')
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & Continue' }))
+    await push([])
+    expect(text()).toContain("Sign-in passkey enrollment isn't complete yet (0/1).")
+    expect(posts).toEqual([])
+  })
+})

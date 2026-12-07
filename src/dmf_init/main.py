@@ -1216,8 +1216,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=(
-                        "your first passkey is not confirmed yet — enroll it, "
-                        "then continue"
+                        "Your first sign-in passkey isn't confirmed yet. "
+                        "Enroll it, then continue."
                     ),
                 )
         try:

@@ -646,13 +646,15 @@ def build_passkey_payload(ctx: BootstrapContext) -> dict[str, Any]:
     try:
         proc = _run_passkey_helper(ctx)
     except subprocess.TimeoutExpired:
-        payload["note"] = "timed out fetching live passkey status from helper script"
+        payload["note"] = (
+            "Timed out while reading the sign-in passkey count from the helper script."
+        )
         return payload
     except Exception as exc:
-        payload["note"] = f"could not fetch live passkey status: {exc}"
+        payload["note"] = f"Couldn't read the sign-in passkey count: {exc}"
         return payload
     if proc.returncode != 0:
-        payload["note"] = "could not fetch live passkey status from helper script"
+        payload["note"] = "Couldn't read the sign-in passkey count from the helper script."
         return payload
 
     enrollment_url = ""
@@ -793,7 +795,7 @@ def build_bootstrap_steps(
         build_approval_step(ctx),
         PauseStep(
             id="passkey",
-            title="Complete passkey enrollment",
+            title="Complete sign-in passkey enrollment",
             payload_fn=lambda run, ctx=ctx: build_passkey_payload(ctx),
         ),
         _command_step(
@@ -819,7 +821,7 @@ def build_setup_request_gate_steps(ctx: BootstrapContext) -> list[Step]:
         build_workstation_step(ctx),
         PauseStep(
             id=INITIAL_PASSKEY_GATE_ID,
-            title="Establish your first passkey",
+            title="Establish your first sign-in passkey",
             payload_fn=lambda run, ctx=ctx: build_passkey_payload(ctx),
         ),
         PauseStep(
