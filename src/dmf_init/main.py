@@ -1132,6 +1132,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 cursor = _load_resume_cursor(settings.data_root, env_id)
                 with app.state.bootstrap_lock:
                     active = env_id in app.state.active_runs
+                    live = app.state.bootstrap_runs.get(app.state.active_runs.get(env_id))
+                run_id = live.run_id if live is not None and live.env_id is not None else None
                 resumable = bool(
                     cursor
                     and cursor.get("final_status") == "error"
@@ -1143,6 +1145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                         "env_id": env_id,
                         "profile": meta.get("profile"),
                         "active": active,
+                        "run_id": run_id,
                         "resumable": resumable,
                         "failed_step_id": cursor.get("failed_step_id") if cursor else None,
                         "finished_at": cursor.get("finished_at") if cursor else None,
