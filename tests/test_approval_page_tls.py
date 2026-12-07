@@ -273,7 +273,8 @@ def test_the_context_floor_is_tls_1_3_and_it_asks_for_no_client_certificate(pair
 
 
 def test_the_internal_listener_answers_in_plain_text_beside_the_tls_page(tls):  # row 15
-    service, _, _ = tls
+    service, port, client = tls
+    assert tls_get(port, client)[0] == "TLSv1.3"
     assert call(service, "GET", "/healthz")[0] == 200
     assert service.internal.socket.__class__ is socket.socket
 
