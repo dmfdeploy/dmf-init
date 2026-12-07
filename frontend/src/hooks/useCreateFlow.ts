@@ -404,9 +404,14 @@ export function useCreateFlow() {
     [],
   )
 
+  // Join a run that is already going (a reloaded page); the stream fills the steps.
+  const attachRun = useCallback((runId: string) => {
+    dispatch({ type: 'run_started', runId, steps: [] })
+  }, [])
+
   const retryRun = useCallback(
-    async (passphrase: string, envId?: string | null) => {
-      if (retryBusy || !state.runId) return
+    async (passphrase: string, envId?: string | null): Promise<boolean> => {
+      if (retryBusy || !state.runId) return false
       setResumeError(null)
       setRetryBusy(true)
       try {
@@ -439,10 +444,12 @@ export function useCreateFlow() {
           runId: data.run_id,
           steps: [],
         })
+        return true
       } catch (error) {
         // Use non-terminal error channel so a failed/stale retry POST
         // never clobbers the run's terminal state.
         setResumeError(describeFetchError(error))
+        return false
       } finally {
         setRetryBusy(false)
       }
@@ -498,6 +505,7 @@ export function useCreateFlow() {
     resumePause,
     verifyPasskey,
     pollPasskey,
+    attachRun,
     retryRun,
     retryBusy,
     resumeEnv,

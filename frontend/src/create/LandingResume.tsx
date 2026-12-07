@@ -7,6 +7,7 @@ export type EnvSummary = {
   env_id: string
   profile: string | null
   active: boolean
+  run_id: string | null
   resumable: boolean
   failed_step_id: string | null
   finished_at: number | null
@@ -26,7 +27,15 @@ function formatWhen(finishedAt: number | null): string | null {
   return `${Math.round(hours / 24)} d ago`
 }
 
-function ResumeRow(props: {
+export function ResumeError({ error }: { error: string | null }) {
+  return error ? (
+    <div className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
+      Couldn't resume that environment. {error}
+    </div>
+  ) : null
+}
+
+export function ResumeRow(props: {
   env: EnvSummary
   busy: boolean
   onResume: (envId: string, passphrase: string) => void
@@ -122,11 +131,7 @@ export function LandingResume(props: {
       </div>
 
       {/* Close the loop (Art. 2): a failed resume stays visible here. */}
-      {props.error ? (
-        <div className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-100">
-          Couldn't resume that environment. {props.error}
-        </div>
-      ) : null}
+      <ResumeError error={props.error} />
 
       <div className="grid gap-3">
         {props.envs.map((env) => (

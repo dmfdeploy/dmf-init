@@ -8,7 +8,7 @@ import { ConnectStep } from './create/ConnectStep'
 import type { CompareAction } from './create/ApprovalStep'
 import { FinishStep } from './create/FinishStep'
 import { ValidateStep } from './create/ValidateStep'
-import { LandingResume, type EnvSummary } from './create/LandingResume'
+import { LandingResume, ResumeError, ResumeRow, type EnvSummary } from './create/LandingResume'
 import { usePackageBundle } from './shared/usePackageBundle'
 import { useCreateFlow, type ActivePause } from './hooks/useCreateFlow'
 import { useEventStream } from './hooks/useEventStream'
@@ -111,10 +111,11 @@ export default function App() {
   const [renderError, setRenderError] = useState<string | null>(null)
   const [renderedEnvId, setRenderedEnvId] = useState<string | null>(null)
   const [renderPassphrase, setRenderPassphrase] = useState<string | null>(null)
+  const [askPassphrase, setAskPassphrase] = useState(false)
 
   // Create flow hook
   const createFlow = useCreateFlow()
-  const { state: createState, handleStreamEvent, startBootstrap, resumePause, verifyPasskey, pollPasskey, retryRun, retryBusy, resumeEnv, resumeEnvBusy } = createFlow
+  const { state: createState, handleStreamEvent, startBootstrap, resumePause, verifyPasskey, pollPasskey, attachRun, retryRun, retryBusy, resumeEnv, resumeEnvBusy } = createFlow
 
   // Single owner of recovery-bundle state, shared by the rail/inline download
   // affordances and the finish screen (#140).
@@ -125,6 +126,8 @@ export default function App() {
   // instead of dead-ending. Fetched once on mount.
   const [resumableEnvs, setResumableEnvs] = useState<EnvSummary[]>([])
   const [landingDismissed, setLandingDismissed] = useState(false)
+  const idleRef = useRef(true)
+  idleRef.current = !createState.runId && renderStage === 'idle'
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -138,6 +141,13 @@ export default function App() {
         const data = (await response.json()) as { envs: EnvSummary[] }
         if (!cancelled) {
           setResumableEnvs(data.envs.filter((e) => e.resumable))
+          // Reloaded during an install: join its run, unless this page already has one.
+          const live = data.envs.filter((e) => e.run_id)
+          if (live.length === 1 && idleRef.current) {
+            attachRun(live[0].run_id!)
+            setRenderedEnvId(live[0].env_id)
+            bootstrapKickoff.current = true
+          }
         }
       } catch {
         // Best-effort: a failed probe simply hides the affordance.
@@ -146,7 +156,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attachRun])
 
   // Stream hook for bootstrap
   // Grows on each pause of approval-compare, so the enrollment poll reads at once.
@@ -322,6 +332,7 @@ export default function App() {
       case 'installing':
       case 'verifying':
         return (
+          <>
           <InstallProgress
             steps={createState.steps}
             stepStatuses={createState.stepStatuses}
@@ -339,10 +350,24 @@ export default function App() {
                 : null
             }
             onRetry={() => {
-              if (renderPassphrase) retryRun(renderPassphrase, renderedEnvId)
+              if (renderPassphrase) void retryRun(renderPassphrase, renderedEnvId)
+              else setAskPassphrase(true)
             }}
             retryBusy={retryBusy}
           />
+          {askPassphrase && !renderPassphrase && renderedEnvId && createState.terminal?.kind === 'error' ? (
+            <div className="mt-4">
+              <ResumeError error={createFlow.resumeError} />
+              <ResumeRow
+                env={{ env_id: renderedEnvId, profile: null, active: false, run_id: null, resumable: true, failed_step_id: createState.terminal.step ?? null, finished_at: null }}
+                busy={retryBusy}
+                onResume={async (envId, passphrase) => {
+                  if (await retryRun(passphrase, envId)) setRenderPassphrase(passphrase)
+                }}
+              />
+            </div>
+          ) : null}
+          </>
         )
 
       case 'connect':

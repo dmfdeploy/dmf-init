@@ -402,6 +402,40 @@ def test_list_envs_active_env_not_resumable(tmp_path: Path) -> None:
     assert envs["env-active"]["resumable"] is False
 
 
+def test_list_envs_run_id_only_for_install_runs(tmp_path: Path) -> None:
+    """run_id names the active run only when it is an install run (has env_id)."""
+    data_root = tmp_path / "data"
+    app = create_app(Settings(data_root=data_root, tls_enabled=False))
+    client = TestClient(app)
+    _authenticate(client, app)
+    runs = {
+        "env-install": BootstrapRun(run_id="r-install", steps=[], env_id="env-install"),
+        # Doctor and manage action builders leave env_id unset.
+        "env-doctor": BootstrapRun(run_id="r-doctor", steps=[]),
+        "env-manage": BootstrapRun(run_id="r-manage", steps=[]),
+    }
+    for env_id in [*runs, "env-pending", "env-deleted", "env-idle"]:
+        _make_env_on_disk(data_root, env_id)
+    with app.state.bootstrap_lock:
+        for env_id, run in runs.items():
+            app.state.bootstrap_runs[run.run_id] = run
+            app.state.active_runs[env_id] = run.run_id
+        app.state.active_runs["env-pending"] = "__pending__"
+        app.state.active_runs["env-deleted"] = "r-gone"
+
+    response = client.get("/api/envs")
+    assert response.status_code == 200
+    ids = {e["env_id"]: e["run_id"] for e in response.json()["envs"]}
+    assert ids == {
+        "env-install": "r-install",
+        "env-doctor": None,
+        "env-manage": None,
+        "env-pending": None,
+        "env-deleted": None,
+        "env-idle": None,
+    }
+
+
 # ─── bao-preflight canonical mapping (P1 fix) ────────────────────────────────
 
 
