@@ -9,8 +9,10 @@ answers one request with an answer of its own: the launcher's `200` on its web p
 owner's `401` to a call without a token, and, for the approval service, the uniform `404` on the
 public listener and a `401` on the internal listener for a call without a token. Help text, a
 version or an import doesn't count. A process that exits early, or a listener that doesn't answer
-before the time limit, fails the check. The script uses the standard library only, and it reaches
-no registry: it runs a local image and publishes its ports on the loopback address only.
+before the time limit, fails the check. The script uses the standard library only. It publishes
+ports on the loopback address only. It reaches a registry in one case: for an image given as
+name@sha256:<digest> with a platform, it reads the index from the registry to pick the manifest
+of that platform, and pulls that manifest by its own digest before it starts the container.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
+import json
 import os
 import socket
 import subprocess
@@ -124,6 +127,35 @@ def write_config(root: Path) -> None:
             path.chmod(0o777 if path.is_dir() else 0o644)
 
 
+def platform_image(image: str, platform: str) -> str:
+    """For name@sha256:<index digest> and a platform, pull and return name@<platform digest>."""
+    name, at, _ = image.partition("@sha256:")
+    if not (at and platform):
+        return image
+    os_, _, arch = platform.partition("/")
+    inspect = subprocess.run(
+        ["docker", "buildx", "imagetools", "inspect", "--raw", image],
+        capture_output=True, text=True,
+    )
+    if inspect.returncode:
+        raise SmokeFailure(f"couldn't read {image}: {inspect.stderr.strip()}")
+    try:
+        entries = json.loads(inspect.stdout)["manifests"]
+    except (ValueError, KeyError, TypeError):
+        raise SmokeFailure(f"{image} isn't an image index") from None
+    for entry in entries:
+        found = entry.get("platform", {})
+        if (found.get("os"), found.get("architecture")) == (os_, arch):
+            picked = f"{name}@{entry['digest']}"
+            break
+    else:
+        raise SmokeFailure(f"{image} has no manifest for {platform}")
+    pull = subprocess.run(["docker", "pull", "--platform", platform, picked])
+    if pull.returncode:
+        raise SmokeFailure(f"couldn't pull {picked}")
+    return picked
+
+
 def docker_run(image: str, name: str, platform: str, options: list[str], command: list[str]):
     base = ["docker", "run", "--rm", "--init", "--name", name]
     return [*base, *(["--platform", platform] if platform else []), *options, image, *command]
@@ -193,8 +225,9 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         write_config(root)
-        command, probes = ENTRY_POINTS[args.entry_point](args.image, root, args.platform)
         try:
+            image = platform_image(args.image, args.platform)
+            command, probes = ENTRY_POINTS[args.entry_point](image, root, args.platform)
             check(command, probes, args.timeout)
         except SmokeFailure as failure:
             print(f"smoke check failed for {args.entry_point}: {failure}", file=sys.stderr)

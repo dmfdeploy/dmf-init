@@ -1,0 +1,31 @@
+name: smoke-published
+# Starts the published dmf-init and dmf-init-approval images, by digest, for each platform. It
+# runs when the smoke check or the publish workflow changes. It publishes nothing and needs no login.
+on:
+  pull_request:
+    paths:
+      - scripts/release_smoke_check.py
+      - .github/workflows/smoke-published.yml
+      - .github/workflows/publish-image.yml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - name: Smoke check, amd64 then arm64
+        timeout-minutes: 20
+        env:
+          LAUNCHER: ghcr.io/dmfdeploy/dmf-init@sha256:81782d92b16da0f7146a5ec94674d388029a93f0efa861131cf179d7d442efbf
+          APPROVAL: ghcr.io/dmfdeploy/dmf-init-approval@sha256:fb0d1215b566cf1f40a6f6aceead4620cfa744944336b13fc246a68c051fb6c7
+        run: |
+          set -eu
+          for platform in linux/amd64 linux/arm64; do
+            python3 scripts/release_smoke_check.py launcher "$LAUNCHER" --platform "$platform"
+            python3 scripts/release_smoke_check.py audit-owner "$APPROVAL" --platform "$platform"
+            python3 scripts/release_smoke_check.py approval "$APPROVAL" --platform "$platform"
+          done
