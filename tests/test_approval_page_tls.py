@@ -584,16 +584,16 @@ def test_a_running_server_keeps_its_certificate_and_a_restart_serves_the_new_one
         started, tmp_path):
     first = make_pair(tmp_path, "first")
     second = make_pair(tmp_path, "second")
-    both = trusting(first[0], second[0])
+    trusts_first, trusts_second = trusting(first[0]), trusting(second[0])
     served = tmp_path / "served.crt", tmp_path / "served.key"
     served[0].write_bytes(first[0].read_bytes())
     served[1].write_bytes(first[1].read_bytes())
     argv = ("--page-cert-file", str(served[0]), "--page-key-file", str(served[1]))
     service = started(*argv)
     port = service.public.server_address[1]
-    before = leaf(port, both)
+    before = leaf(port, trusts_first)
     served[0].write_bytes(second[0].read_bytes())
     served[1].write_bytes(second[1].read_bytes())
-    assert leaf(port, both) == before  # the running server doesn't read the files again
+    assert leaf(port, trusts_first) == before  # the running server doesn't read the files again
     restarted = started(*argv, state="state2", counter="counter2")
-    assert leaf(restarted.public.server_address[1], both) != before
+    assert leaf(restarted.public.server_address[1], trusts_second) != before
