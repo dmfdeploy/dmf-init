@@ -14,6 +14,7 @@ variable. The console's service account name is required and has no default.
 
 from __future__ import annotations
 
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -53,6 +54,7 @@ class ServiceConfig:
     public_address: tuple[str, int] = ("0.0.0.0", 8443)
     internal_address: tuple[str, int] = ("0.0.0.0", 8080)
     installer_username: str = INSTALLER  # who may start and confirm a first enrollment (G5)
+    page_tls: ssl.SSLContext | None = None  # the page listener's TLS context, or plain
 
 
 class ApprovalService:
@@ -85,6 +87,7 @@ class ApprovalService:
         try:
             self.public = PublicServer(config.public_address, (flow, enrollment), table, limits,
                                        config.static_dir)
+            self.public.page_tls = config.page_tls
             self.internal = InternalServer(config.internal_address, (flow, enrollment), review,
                                            (config.console_username, config.installer_username))
         except BaseException:

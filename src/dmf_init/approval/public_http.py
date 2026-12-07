@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import socket
+import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,6 +75,22 @@ REFUSAL = (
 )
 
 
+def _no_password(*_args) -> str:
+    raise OSError("the key needs a password")  # OpenSSL would otherwise ask on the terminal
+
+
+def page_context(cert_file, key_file) -> ssl.SSLContext:
+    """Return the page listener's TLS context: TLS 1.3 and up, no client certificate.
+
+    Raise an `OSError` if a file is missing, unreadable or invalid, if the pair doesn't match, or
+    if the key is encrypted. The service reads the files once, so a restart picks up renewed ones.
+    """
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.load_cert_chain(cert_file, key_file, password=_no_password)
+    return context
+
+
 def start_deadline(connection) -> threading.Timer:
     """Shut the connection down `CONNECTION_DEADLINE` seconds from now, and return the timer.
 
@@ -89,8 +106,8 @@ def start_deadline(connection) -> threading.Timer:
     """
 
     def expire() -> None:
-        try:
-            connection.shutdown(socket.SHUT_RDWR)
+        try:  # the base method leaves a TLS socket's state to the worker, which closes it last
+            socket.socket.shutdown(connection, socket.SHUT_RDWR)
         except OSError:  # the connection has already closed
             pass
 
@@ -175,6 +192,20 @@ class PublicHandler(BaseHTTPRequestHandler):
     def finish(self) -> None:
         self._deadline.cancel()
         super().finish()
+
+    def handle(self) -> None:
+        """Run the TLS handshake here, in the connection's own thread, then serve HTTP.
+
+        The socket timeout bounds the whole handshake from its start. The connection deadline runs
+        from `setup()`. If either ends the handshake first, the call raises an `OSError`, and the
+        connection ends with no answer.
+        """
+        if isinstance(self.connection, ssl.SSLSocket):
+            try:
+                self.connection.do_handshake()
+            except OSError:
+                return
+        super().handle()
 
     def __getattr__(self, name: str):
         if name.startswith("do_"):  # every method goes through one path
@@ -270,6 +301,7 @@ class PublicHandler(BaseHTTPRequestHandler):
 
 class PublicServer(ThreadingHTTPServer):
     daemon_threads = True
+    page_tls: ssl.SSLContext | None = None  # set before serving; None keeps the listener plain
 
     def __init__(
         self,
@@ -283,3 +315,26 @@ class PublicServer(ThreadingHTTPServer):
         self.flow, self.enrollment = flows
         self.table, self.limits = table, limits
         self.static_dir = Path(static_dir).resolve()
+
+    def get_request(self):
+        """Accept a connection and, with a TLS context, wrap it without a handshake.
+
+        The handshake waits on the client, so it runs in the worker thread and never here. If the
+        wrap fails before the socket moves to the wrapper, nothing else closes it, so close it. The
+        standard library's loop catches only `OSError`, so any other failure becomes one.
+        """
+        request, address = super().get_request()
+        if self.page_tls is None:
+            return request, address
+        try:
+            return self.page_tls.wrap_socket(
+                request, server_side=True, do_handshake_on_connect=False), address
+        except OSError:
+            request.close()
+            raise
+        except Exception:
+            request.close()
+            raise OSError("the connection couldn't be wrapped") from None
+
+    def handle_error(self, request, client_address) -> None:
+        """Write nothing: the default prints the client's address and a traceback."""
