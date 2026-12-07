@@ -56,6 +56,7 @@ def make_pair(folder: Path, label: str, *, expired: bool = False, password: byte
 
 def trusting(*cert_files: Path) -> ssl.SSLContext:
     context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     for cert_file in cert_files:
         context.load_verify_locations(str(cert_file))
     return context
@@ -322,6 +323,7 @@ def test_a_client_limited_to_tls_1_2_is_refused_and_a_tls_1_3_client_is_answered
     _, port, client = tls
     assert tls_get(port, client)[0] == "TLSv1.3"  # the control, same endpoint
     old = ssl.create_default_context()
+    old.minimum_version = ssl.TLSVersion.TLSv1_2
     old.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(
         client.get_ca_certs(binary_form=True)[0]))
     old.maximum_version = ssl.TLSVersion.TLSv1_2
