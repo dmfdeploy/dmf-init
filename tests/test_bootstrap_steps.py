@@ -242,6 +242,50 @@ def test_build_passkey_payload_uses_live_helper(
     }
 
 
+@pytest.mark.parametrize(
+    ("failure", "note"),
+    [
+        (
+            subprocess.TimeoutExpired("get-passkey-enrollment-url.sh", 30),
+            "Timed out while reading the sign-in passkey count from the helper script.",
+        ),
+        (
+            RuntimeError("boom"),
+            "Couldn't read the sign-in passkey count: boom",
+        ),
+        (
+            subprocess.CompletedProcess(["get-passkey-enrollment-url.sh"], 1, stdout="", stderr=""),
+            "Couldn't read the sign-in passkey count from the helper script.",
+        ),
+    ],
+    ids=["timeout", "exception", "nonzero-exit"],
+)
+def test_build_passkey_payload_notes_name_the_sign_in_passkey_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception | subprocess.CompletedProcess[str],
+    note: str,
+) -> None:
+    ctx = _make_context(tmp_path, node_ip="203.0.113.171", base_domain="dmf.test")
+
+    def fake_run_passkey_helper(_ctx: BootstrapContext) -> subprocess.CompletedProcess[str]:
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(bootstrap_steps, "_run_passkey_helper", fake_run_passkey_helper)
+
+    assert build_passkey_payload(ctx)["note"] == note
+
+
+def test_passkey_pause_titles_say_sign_in_passkey(tmp_path: Path) -> None:
+    ctx = _make_context(tmp_path, node_ip="203.0.113.171", base_domain="dmf.test")
+    gate = {s.id: s for s in bootstrap_steps.build_setup_request_gate_steps(ctx)}
+    assert gate["initial-passkey"].title == "Establish your first sign-in passkey"
+    steps = bootstrap_steps.build_bootstrap_steps(ctx)
+    assert {s.id: s for s in steps}["passkey"].title == "Complete sign-in passkey enrollment"
+
+
 def test_parse_inventory_ssh_target_handles_k3s_before_control(
     tmp_path: Path,
 ) -> None:

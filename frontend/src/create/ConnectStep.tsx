@@ -5,6 +5,7 @@ import { Disclosure } from '../shared/Disclosure'
 import type { ActivePause } from '../hooks/useCreateFlow'
 import type { EnrollmentRecord } from '../hooks/useEnrollment'
 import { ApprovalStep, type ApprovalPauseId, type CompareAction } from './ApprovalStep'
+import { fill, texts } from '../texts'
 
 type HostsMapPayload = {
   entries: string[]
@@ -302,7 +303,7 @@ export function ConnectStep({
           )}
           <span className="text-xs text-muted">
             {activePause.pause_id === 'passkey' || activePause.pause_id === 'initial-passkey'
-              ? 'The station stays active until the passkey check confirms the required count.'
+              ? texts.passkeyStationNote
               : 'The bootstrap will continue once resumed.'}
           </span>
         </div>
@@ -447,10 +448,7 @@ function PasskeyStation({
       {/* The count can sit at 0/1 because enrollment failed silently — call it
           out where the operator is re-checking, not only on the CA station. */}
       <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs leading-5 text-amber-300">
-        On desktop Chrome/Chromium, passkey enrollment can fail silently if the
-        DMF Local CA isn&apos;t trusted. If the count stays below the required
-        number, complete the CA-trust step (previous station) or try another
-        browser, then re-check.
+        {texts.passkeyChromeWarning}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="grid gap-2 rounded-lg border border-border bg-panel/60 p-3 text-sm">
@@ -496,7 +494,7 @@ function PasskeyStation({
           </span>
         )}
         <span className="text-xs text-muted" aria-live="polite">
-          Passkey: {displayCount.confirmed}/{displayCount.required} confirmed
+          {fill(texts.passkeyCount, { confirmed: String(displayCount.confirmed), required: String(displayCount.required) })}
         </span>
       </div>
     </div>

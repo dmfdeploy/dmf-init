@@ -138,6 +138,21 @@ def test_initial_passkey_refused_until_required_passkeys_confirmed(
     assert not run.pauses["initial-passkey"].is_set()
 
 
+def test_initial_passkey_refusal_says_the_first_sign_in_passkey_is_not_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, app = _client(tmp_path)
+    _passkey_status(monkeypatch, confirmed=0, required=1)
+    _start(app, _gate_steps(), spawn=True)
+
+    resp = _resume(client, "initial-passkey")
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == (
+        "Your first sign-in passkey isn't confirmed yet. Enroll it, then continue."
+    )
+
+
 def test_initial_passkey_resumes_when_confirmed_meets_required(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

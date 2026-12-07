@@ -9,15 +9,15 @@ const APPROVED: Record<string, string> = {
   skippedDetail: "The install goes on. The approval passkey isn't set up.",
   reportMissing: "The approval service hasn't reported that it's ready. Select {button} to ask again.",
   reportMissingDetail: "The install stays paused until the service reports that it's ready.",
-  starting: "Getting a code from the service.",
-  scanLine: "Scan the QR code with your device, then enter the 8-character code shown here. The 8-character code appears only here.",
+  starting: "Starting this step.",
+  scanLine: "Scan the QR code with your device, then enter the 8-character code shown here. The installer shows the 8-character code only on this screen.",
   scanQrLabel: "QR code that opens the page on your device",
   scanAddressLabel: "Page address",
   scanCodeLabel: "8-character code to enter on your device",
-  scanWait: "Waiting for an approval passkey on your device. A session lasts 10 minutes.",
+  scanWait: "At the last check, the installer was waiting for an approval passkey on your device. A session lasts 10 minutes.",
   compareLine: "Does your device show these 16 characters?",
   compareCharactersLabel: "The 16 characters",
-  confirming: "Confirming.",
+  confirming: "Working on your answer.",
   cancelled: "You canceled, so the install stopped. The installer didn't add an approval passkey. To start again, select {button}.",
   cancelledDetail: "Your device may keep an unused passkey for this address. You can remove it in the device's passkey settings.",
   enrolled: "The approval passkey is enrolled.",
@@ -37,8 +37,8 @@ const APPROVED: Record<string, string> = {
   confirmRefusedFirstDetail: "The service doesn't say why. The session may have ended, or the passkeys may have changed.",
   confirmRefusedRepeat: "The service refused this step, and the installer doesn't know the result. To check, select {button}.",
   confirmRefusedRepeatDetail: "The session may have ended, or the passkeys may have changed. {button} asks the service before it starts a new session.",
-  confirmUnknown: "This change hasn't finished yet. Keep this screen open and select 'Try again', and don't start a new session until you know the result.",
-  confirmUnknownDetail: "Try again first asks the service for the result. If the service reports the change as done, the install goes on. If not, it may still finish, and you can't add or remove another passkey until it does.",
+  confirmUnknown: "The service hasn't said that this change is done. Keep this screen open and select 'Try again', and don't start a new session until you know the result.",
+  confirmUnknownDetail: "Try again first asks the service for the result. If the service reports the change as done, the install goes on. If not, the change may still be in progress. Until it finishes, the service can't add or remove an approval passkey.",
   noAnswerAtConfirm: "The service didn't answer. Select 'Try again' to ask for the result, and don't start a new session until you know the result.",
   noAnswerAtConfirmDetail: "Try again first asks the service for the result. This step may or may not have worked. Check your connection.",
   endedAfterUnknown: "The installer couldn't learn the result of this session. To check, select {button}.",
@@ -56,6 +56,13 @@ const APPROVED: Record<string, string> = {
   warningWord: "Recommended",
   infoLabel: "More about this message",
   referenceLine: "Reference: {reference}",
+  stepNamePasskey: "Sign-in passkey",
+  stepNameInitialPasskey: "First sign-in passkey",
+  stepNameSetupRequest: "Setup request",
+  passkeyChromeWarning: "On desktop Chrome/Chromium, sign-in passkey enrollment can fail silently if the DMF Local CA isn't trusted. If the count stays below the required number, complete the CA-trust step (\"Prepare your workstation\") or try another browser, then check again.",
+  passkeyCount: "Sign-in passkeys confirmed: {confirmed}/{required}",
+  passkeyStationNote: "The station stays active until the sign-in passkey check confirms the required count.",
+  passkeyNotComplete: "Sign-in passkey enrollment isn't complete yet ({status}).",
 }
 
 const KEYS = [
@@ -112,12 +119,19 @@ const KEYS = [
   'warningWord',
   'infoLabel',
   'referenceLine',
+  'stepNamePasskey',
+  'stepNameInitialPasskey',
+  'stepNameSetupRequest',
+  'passkeyChromeWarning',
+  'passkeyCount',
+  'passkeyStationNote',
+  'passkeyNotComplete',
 ]
 
 describe('texts', () => {
-  it('holds exactly the 53 keys of the approved table', () => {
+  it('holds exactly the 60 keys of the approved table', () => {
     expect(Object.keys(texts).sort()).toEqual([...KEYS].sort())
-    expect(KEYS).toHaveLength(53)
+    expect(KEYS).toHaveLength(60)
   })
 
   it.each(KEYS)('the text of %s is the approved text, word for word', (key) => {
@@ -139,13 +153,13 @@ describe('texts', () => {
 
   it('say returns the detail for a key with a Detail key and undefined for another', () => {
     expect(say('skipped').detail).toBe(texts.skippedDetail)
-    expect(say('confirming')).toEqual({ line: 'Confirming.', detail: undefined })
+    expect(say('confirming')).toEqual({ line: 'Working on your answer.', detail: undefined })
   })
 
-  it('every placeholder in the table is button, step, characters or reference', () => {
+  it('every placeholder in the table is button, step, characters, reference, confirmed, required or status', () => {
     const names = Object.values(texts).flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))
     expect(names.length).toBeGreaterThan(0)
-    for (const name of names) expect(['button', 'step', 'characters', 'reference']).toContain(name)
+    for (const name of names) expect(['button', 'step', 'characters', 'reference', 'confirmed', 'required', 'status']).toContain(name)
   })
 
   it('referenceLine is Reference: {reference}', () => {
