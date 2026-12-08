@@ -1,16 +1,15 @@
-"""What an enrollment or removal session holds, and how its requests are read (D7).
+"""What an enrollment or removal session holds, and how its requests are read.
 
-The rules come from "Transaction protocol (G1)", "Copy design (G3)" and "Purpose semantics
-(G11)" in the build plan. A session of kind `bootstrap` is a first enrollment (decision 98), one
+A session of kind `bootstrap` is a first enrollment, one
 of kind `enroll` is a later enrollment, and one of kind `remove` is a removal. Sessions live in
 memory only, so a restart ends them.
 
-A later enrollment's `finish` takes two requests (decision 111 and "Limits and the uniform
-refusal (G4)"). The first, in stage `bound`, holds the approver's assertion and releases that
-approver's own copy. The second, in stage `released`, posts the new credential's copy.
+A later enrollment's `finish` takes two requests. The first, in stage `bound`, holds the
+approver's assertion and releases that approver's own copy.
+The second, in stage `released`, posts the new credential's copy.
 
 `Evidence` is what the `bind` step fixed for a pending credential: the message and the
-assertion bytes. The encrypting side takes them from the service (G3), and nothing replaces
+assertion bytes. The encrypting side takes them from the service, and nothing replaces
 them once `bind` has passed.
 """
 
@@ -45,7 +44,7 @@ class Release:
     """What a later enrollment's first request released: whose copy, at which version, and the
     one-time secret that the second request must present.
 
-    The copy itself is never kept. This lives in memory with the session (decision 111). The
+    The copy itself is never kept. This lives in memory with the session. The
     secret is never logged or written, and the session ends when the second request commits.
     """
 
@@ -89,7 +88,7 @@ LABEL_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 
 def check_label(value: object) -> str:
-    """The label rule (case 54): 1 to 40 characters from a fixed set, the first a letter or digit.
+    """The label rule: 1 to 40 characters from a fixed set, the first a letter or digit.
     Anything else, a non-string included, is refused with the fixed word `label`."""
     if (not isinstance(value, str) or not 1 <= len(value) <= 40
             or not value[0].isalnum() or not set(value) <= LABEL_CHARACTERS):
@@ -98,7 +97,7 @@ def check_label(value: object) -> str:
 
 
 def label_in_use(label: str, credentials: list[dict]) -> bool:
-    """Decision 147 item 1: two labels are the same when they are equal after the spaces at both
+    """Two labels are the same when they are equal after the spaces at both
     ends go, each run of spaces becomes one, and the case of letters is ignored."""
     def same(text: str) -> str:
         return " ".join(text.lower().split())
@@ -113,7 +112,8 @@ def parse_registration(response: object) -> RegistrationResponse:
 
 
 def check_copy(value: object) -> str:
-    """G3's server check: base64url that re-encodes to itself, version 1, 50 to 4096 bytes."""
+    """The server's check of a copy: base64url that re-encodes to itself, version 1,
+    50 to 4096 bytes."""
     if not isinstance(value, str) or len(value) > MAX_COPY_TEXT:
         raise FlowRefused("copy")
     raw = unb64url(value, "copy")
@@ -141,7 +141,7 @@ def claimed_group(requested: object, credentials: list[dict]) -> dict | None:
 
 def passkey_list(credentials: list[dict]) -> list[dict]:
     """The removal's list, oldest first. Each entry is built from three named reads, so a field
-    added to a stored credential never reaches it (decision 42). A credential without a label or
+    added to a stored credential never reaches it. A credential without a label or
     date lists `null` for it."""
     return [{"id": c["id"], "label": c.get("label"), "date": c.get("date")} for c in credentials]
 

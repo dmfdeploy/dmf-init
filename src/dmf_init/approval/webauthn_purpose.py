@@ -1,10 +1,10 @@
-"""The values each purpose accepts, from the build plan's "Purpose semantics" (G11).
+"""The values each purpose accepts.
 
 The service builds every message field from its own state when it handles `begin`, and the
 verifier recomputes the message at `finish`. These rules refuse a message whose fields don't
 fit its purpose, so an assertion for one thing can't stand for another. For `approve`, the
-entry, policy and request digest come from the catalogue (G7, D2), which this module
-doesn't read. The key digest of `bind` follows "Copy design" (G3): the SHA-256 of the 32
+entry, policy and request digest come from the catalogue, which this module
+doesn't read. The key digest of `bind` is the SHA-256 of the 32
 bytes `pk`, in base64url without padding.
 """
 

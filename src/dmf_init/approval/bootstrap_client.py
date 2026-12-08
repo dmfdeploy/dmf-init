@@ -1,4 +1,4 @@
-"""The installer's client for the service's first-enrollment routes (decision 98, G9).
+"""The installer's client for the service's first-enrollment routes.
 
 It calls `/v1/capabilities`, `/v1/bootstrap`, `/v1/bootstrap/credential`, `/v1/bootstrap/confirm`
 and `/v1/bootstrap/result` on the internal listener and no other route. It sends each request

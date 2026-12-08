@@ -1,9 +1,9 @@
 // The fingerprint the administrator compares on two devices.
 //
-// The rule is G9's. The input is the credential ID's length (two bytes, big-endian), the
+// The input is the credential ID's length (two bytes, big-endian), the
 // credential ID, the 65-byte uncompressed P-256 point, and the 16 bytes of the 22-character
 // session ID, in that order. The text is the base32 of the first 10 bytes of the SHA-256 of
-// the input, in four groups of four characters (decision 110). A key comes from a COSE key
+// the input, in four groups of four characters. A key comes from a COSE key
 // (what the service presents) or from the SPKI of `getPublicKey()` (what a new device holds),
 // and each reader accepts one exact form, so both routes give the same 65 bytes.
 

@@ -3,8 +3,8 @@
 It starts nothing by itself; the command `dmf-approval-service` (in `serve.py`) starts it.
 `ApprovalService` takes what a process needs, opens the state volume and
 the counter, loads the catalogue and binds the two listeners. It raises, and serves nothing, if
-another process holds a volume, the audit owner hasn't answered a pending entry (D3), the state
-is corrupt, the catalogue is refused (D2), or an `OSError` comes from loading the catalogue or
+another process holds a volume, the audit owner hasn't answered a pending entry, the state
+is corrupt, the catalogue is refused, or an `OSError` comes from loading the catalogue or
 opening the counter or the state (`VolumeUnusable`). It doesn't wrap the listeners' errors.
 
 The service has no setting that lets an operation session start. `executor` is a constructor

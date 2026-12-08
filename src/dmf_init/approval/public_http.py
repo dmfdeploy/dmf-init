@@ -1,16 +1,15 @@
 """The public listener: the page's static files and the session calls, behind one refusal.
 
-The rules come from "Limits and the uniform refusal (G4)" and decision 101 in the build plan.
 The listener sends three kinds of response and no others:
 
 1. The uniform refusal: status `404`, the same headers and the same bytes (`REFUSAL`), whatever
    the path, the method or the reason. Nothing else leaves it: no `400`, `401`, `403`, `405`,
    `409`, `413`, `429` or `500`. The same holds in LAN mode and in public mode.
 2. A static file of the page, with `200`, while a session is live or retained.
-3. A successful session call, with `200`. The result call (decision 124) that passes its checks
+3. A successful session call, with `200`. The result call that passes its checks
    on a session retained after a completed enrollment is one too.
 
-The order of the checks is G4's. Nothing live and nothing retained gets the refusal without a
+The checks run in this order. Nothing live and nothing retained gets the refusal without a
 read of the body (step 1). A `GET` of a static file gets its file, and any other request
 outside the session calls gets the refusal with no count (step 2). A session call that isn't a
 `POST`, or whose body is over 16 KiB, is refused and counted if its source isn't paused
@@ -102,7 +101,7 @@ def start_deadline(connection) -> threading.Timer:
     process alive.
 
     The number of simultaneous connections isn't bounded here. That is a question for the
-    deployment step (D10).
+    deployment step.
     """
 
     def expire() -> None:
@@ -251,7 +250,7 @@ class PublicHandler(BaseHTTPRequestHandler):
         self._send(200, json.dumps(answer).encode(), "application/json")
 
     def _names(self, call: tuple[str, str], session_id: str) -> bool:
-        """A live session, or a retained one when the call is the result call (decision 135)."""
+        """A live session, or a retained one when the call is the result call."""
         table = self.server.table
         if table.named(session_id) is not None:
             return True

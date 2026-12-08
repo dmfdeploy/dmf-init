@@ -1,4 +1,4 @@
-"""The approval service's client for the audit owner's channel (G5). Meets state.py's `Owner`."""
+"""The approval service's client for the audit owner's channel. Meets state.py's `Owner`."""
 
 from __future__ import annotations
 

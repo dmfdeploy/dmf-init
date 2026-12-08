@@ -1,4 +1,4 @@
-// The page's WebAuthn calls and what it refuses (decisions 104 and 106, cases 35 and 36).
+// The page's WebAuthn calls and what it refuses.
 //
 // Registration asks for a passkey on this device only: `platform` attachment, the
 // `client-device` hint, user verification, ES256 alone and attestation `none`. Assertion steers
@@ -24,8 +24,8 @@ const TIMEOUT_MS = 120000;
 
 /**
  * The message key for a failed call. `elapsed` is the milliseconds the call took. `listed` is
- * true when the call sent an excluded list. Only then is `InvalidStateError` the list's error
- * (W17, case 74); with no list it is any other failure.
+ * true when the call sent an excluded list. Only then is `InvalidStateError` the list's error;
+ * with no list it is any other failure.
  */
 export function describeFailure(error, elapsed, listed = false) {
   if (error instanceof PageError) return error.key;
@@ -61,7 +61,7 @@ const steer = { hints: ["client-device"], timeout: TIMEOUT_MS };
 /**
  * Make a passkey on this device. Returns the values the service and the fingerprint need.
  * `label` is the name to show for the passkey. `exclude`, when given, is a list of credential
- * IDs (bytes) that the page passes to the create call unchanged, in order (decision 134).
+ * IDs (bytes) that the page passes to the create call unchanged, in order.
  */
 export async function register({ credentials, now, rpId, challenge, salt, label, exclude }) {
   const publicKey = {

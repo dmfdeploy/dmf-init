@@ -1,18 +1,17 @@
 """The approve flow: create a session, `begin` it, `finish` it with an assertion.
 
-The rules come from these sections of the build plan:
-- "How an administrator approves an operation": the console asks for a session over the
-  internal address only, and the page shows the consequence from the service's own catalogue.
-- "Session message (D1)": the service builds every message field itself, and the verifier
-  recomputes the message at `finish`. A value from the client is only compared.
-- "Purpose semantics (G11)": an `approve` message names a catalogue entry, its policy digest,
-  the registry version at `begin` and a non-empty recipient (the executor's key digest).
-- "Limits and the uniform refusal (G4)": each call succeeds at most once in a session.
-- "Case table": rows 1 to 3, 5 to 7 and 12.
+The rules:
+- The console asks for a session over the internal address only, and the page shows the
+  consequence from the service's own catalogue.
+- The service builds every message field itself, and the verifier recomputes the message at
+  `finish`. A value from the client is only compared.
+- An `approve` message names a catalogue entry, its policy digest, the registry version at
+  `begin` and a non-empty recipient (the executor's key digest).
+- Each call succeeds at most once in a session.
 
-This module keeps no registry and no counter. The registry is read from the state module (D3),
-the session lifetime comes from the session table (D3), and every check of the assertion is
-the verifier's (D4). A refusal raises `FlowRefused` with a short code that goes to the
+This module keeps no registry and no counter. The registry is read from the state module,
+the session lifetime comes from the session table, and every check of the assertion is
+the verifier's. A refusal raises `FlowRefused` with a short code that goes to the
 failed-attempt counter. The code never carries a session ID or a value of the client's.
 """
 
@@ -144,7 +143,7 @@ class ApproveFlow:
         """Start an approval session for the console. Raises BadRequest or ExecutorUnavailable.
 
         The request is checked first, so a request with free text, an unknown field or an
-        out-of-bounds parameter is `BadRequest` whether or not an executor exists (case 18).
+        out-of-bounds parameter is `BadRequest` whether or not an executor exists.
         """
         entry = self._entries.get(name) if isinstance(name, str) else None
         try:

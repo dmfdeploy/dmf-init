@@ -1,4 +1,4 @@
-// The second-passkey warning (case 42, "The second-passkey warning").
+// The second-passkey warning.
 //
 // The warning shows unless the page can show that two explicitly claimed groups exist. A
 // credential with no answer is unknown and never counts, one passkey never clears it, and two

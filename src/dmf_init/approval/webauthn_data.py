@@ -1,6 +1,6 @@
 """Authenticator data: the header, the attested credential data and the extension bytes.
 
-Rules come from the build plan's "Registration and PRF evidence" (G6). The header is 37
+The header is 37
 bytes: the RP ID hash, the flags and the signature counter. A registration adds the attested
 credential data (the AAGUID, which is ignored, the credential ID and the COSE key). Either
 ceremony may end with extension data, which the parser steps over and never reads.

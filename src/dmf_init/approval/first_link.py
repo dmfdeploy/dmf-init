@@ -1,4 +1,4 @@
-"""The link to the approval page for a first enrollment (decision 133; G12 item 1).
+"""The link to the approval page for a first enrollment.
 
 The form is `https://<page name>/#<session>.first`. The page's name carries no port, and the
 link holds no code: the code is typed on the page.

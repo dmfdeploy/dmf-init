@@ -1,4 +1,4 @@
-// The name of a new passkey (decisions 114, 142 and 143; cases 53 and 77).
+// The name of a new passkey.
 //
 // The page proposes a name from `navigator.userAgent` and the device's clock, and the person may change it. The rule is
 // the service's own (`check_label` in the service's enrollment module): 1 to 40 characters from
@@ -30,7 +30,7 @@ export function dayAndTime(date) {
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${two(date.getHours())}.${two(date.getMinutes())}`;
 }
 
-/** "<device>, <browser>, <day and time>" from a user agent and a `Date`; "This device" when either can't be read (decision 147 item 6). */
+/** "<device>, <browser>, <day and time>" from a user agent and a `Date`; "This device" when either can't be read. */
 export function proposeLabel(userAgent, date) {
   const agent = typeof userAgent === "string" ? userAgent : "";
   const device = wordFor(DEVICES, agent);

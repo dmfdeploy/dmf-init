@@ -1,6 +1,6 @@
 """The message of each enrollment step and the ceremony that the verifier checks it in.
 
-The service builds every field from its own state (G11, "Session message (D1)"), and the
+The service builds every field from its own state, and the
 verifier recomputes the message at `finish`. A value from the client is only compared.
 """
 
@@ -18,7 +18,7 @@ from .webauthn_types import Ceremony, Registry
 
 @dataclass(frozen=True)
 class Step:
-    """What distinguishes one purpose's message: G11's row."""
+    """What distinguishes one purpose's message."""
 
     purpose: str  # also the `entry`
     version: int  # `registry_version`

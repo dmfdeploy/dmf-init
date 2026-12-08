@@ -1,5 +1,4 @@
-// The encrypting side's four checks before it makes a copy (G3, "What makes the binding
-// meaningful"), and the check that a later enrollment's credential is the one confirmed.
+// The encrypting side's four checks before it makes a copy, and the check that a later enrollment's credential is the one confirmed.
 //
 // The page takes a pending credential's values from the service once and keeps them. A copy is
 // made only after all four checks pass: the key digest, the `bind` message, the challenge with
@@ -67,7 +66,7 @@ async function checkSignature(evidence, expect) {
 }
 
 /**
- * G3's four checks. `evidence` comes from `readEvidence`. `expect` holds `rpId`, `origin`,
+ * The four checks. `evidence` comes from `readEvidence`. `expect` holds `rpId`, `origin`,
  * `session` and `currentVersion`, the service's registry version when the copy is made.
  */
 export async function checkBinding(evidence, expect) {

@@ -1,10 +1,10 @@
-"""The transaction of an enrollment or a removal, as the service runs it (G1).
+"""The transaction of an enrollment or a removal, as the service runs it.
 
-`ApprovalState` (D3) holds the files, the lock and the recovery. This module turns its three
+`ApprovalState` holds the files, the lock and the recovery. This module turns its three
 outcomes into the flow's: the entry is `written` and the change is `done`, the owner has given
 no answer and the outcome is `unknown`, or the transaction is refused and `FlowRefused` leaves
 the registry as it was. An unknown outcome keeps the transaction. `run` and `resume` both send
-the pending entry again before anything new starts (case 39), so a session never starts its own
+the pending entry again before anything new starts, so a session never starts its own
 entry while another session's entry has no answer.
 """
 

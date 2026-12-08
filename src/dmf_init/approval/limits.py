@@ -1,4 +1,4 @@
-"""Limits on the public session calls that name no live session (G4 steps 3 and 4).
+"""Limits on the public session calls that name no live session.
 
 The limit lock covers the whole decision: does the failure count, record it, update the
 per-source and global pauses. A call on a live session never takes it.

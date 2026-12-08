@@ -1,4 +1,4 @@
-"""The catalogue reader (D2): load a mounted catalogue, resolve a request's parameters.
+"""The catalogue reader: load a mounted catalogue, resolve a request's parameters.
 
 The approval service mounts the ConfigMap as a directory with one file for each key.
 `load_catalogue` reads that directory once and refuses the whole catalogue on any error.

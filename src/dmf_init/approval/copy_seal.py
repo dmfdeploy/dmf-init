@@ -1,4 +1,4 @@
-"""Seal a copy (G3) of caller-supplied bytes to the public key of a passkey.
+"""Seal a copy of caller-supplied bytes to the public key of a passkey.
 
 The seal is HPKE base mode (RFC 9180): DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM,
 one seal at sequence 0. With the same inputs and the same ephemeral secret, it makes the same

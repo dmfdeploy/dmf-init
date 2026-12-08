@@ -1,4 +1,4 @@
-// The copy format: G3's frozen key, suite and layout, built on WebCrypto and nothing else.
+// The copy format: its frozen key, suite and layout, built on WebCrypto and nothing else.
 //
 // The PRF output (32 bytes) gives the private key by RFC 9180 `DeriveKeyPair` for KEM 0x0020.
 // A copy is HPKE base mode, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM, one seal at
@@ -104,7 +104,7 @@ export async function sealCopy(pk, credentialId, plaintext, ephemeral) {
   return concat([COPY_VERSION], enc, sealed);
 }
 
-/** The plaintext of a copy. A version or length outside G3's is refused before decryption. */
+/** The plaintext of a copy. A version or length outside the format's is refused before decryption. */
 export async function openCopy(pair, credentialId, copy) {
   if (copy[0] !== COPY_VERSION || copy.length < COPY_LENGTHS[0] || copy.length > COPY_LENGTHS[1]) {
     throw new Error("the copy has another version or length");
