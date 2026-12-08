@@ -127,8 +127,8 @@ gh attestation verify dmf-init \
 A pass means that GitHub holds a signed provenance claim, made by that workflow
 in this repository, for exactly these bytes. It doesn't prove that a particular
 release tag built the file, because a different attested release also passes.
-It also says nothing about the build beyond the claim. The launcher that the
-example's `v0.4.2` serves today has no attestation, so the check fails for it.
+It also says nothing about the build beyond the claim. Releases before v0.5.0
+have no attestation, so the check fails for them.
 The check needs `gh` installed and signed in, with network access.
 It verifies the launcher only and leaves `SHA256SUMS` unchecked.
 
