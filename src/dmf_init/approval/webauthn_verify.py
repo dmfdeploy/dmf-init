@@ -1,16 +1,14 @@
-"""The WebAuthn verifier: registration, `bind` and assertion, from the build plan's D4.
+"""The WebAuthn verifier: registration, `bind` and assertion.
 
 Each public function takes a `Ceremony` (what the service knows) and the client's response, and
 returns a result or raises `Refusal`. It writes no state and starts nothing. A refusal leaves
 the session as it was, so the caller keeps it `pending`.
 
-Where the rules come from, in the build plan:
-- "Verifier checks (D4)": the checks and their order.
-- "Registration and PRF evidence (G6)": which bytes to trust. The verifier reads the flags,
-  the attested data and the signature. It reads nothing about the PRF output or the client's
-  extension results, and it accepts ES256 only (decision 106).
-- "Purpose semantics (G11)": the values each purpose allows (`webauthn_purpose`).
-- "Session message (D1)": the message and challenge are recomputed with D1's encoder.
+What it trusts:
+- The verifier reads the flags, the attested data and the signature. It reads nothing about
+  the PRF output or the client's extension results, and it accepts ES256 only.
+- The values each purpose allows are in `webauthn_purpose`.
+- The message and challenge are recomputed with the session message encoder.
 """
 
 from __future__ import annotations
@@ -129,7 +127,7 @@ def _check_signature(public_key: bytes, response: AssertionResponse) -> None:
 
 
 def _check_counter(stored: int, reported: int) -> None:
-    """A stored zero is skipped. Otherwise the counter must rise (decision 103)."""
+    """A stored zero is skipped. Otherwise the counter must rise."""
     if stored != 0 and reported <= stored:
         raise Refusal("counter", "the signature counter didn't rise, and the key may be cloned")
 

@@ -1,4 +1,4 @@
-"""The encrypting side's four checks of a pending first credential (G3, "Copy design").
+"""The encrypting side's four checks of a pending first credential.
 
 The installer calls `check_first_credential` with the answer of `/v1/bootstrap/credential`
 before it makes the first copy. It reuses the service's own pieces: the message decoder, the
@@ -56,7 +56,7 @@ def _message_bytes(message: dict, credential_id: bytes, pk: bytes) -> bytes:
 
 def _check_assertion(response: AssertionResponse, data: bytes, cose_key: bytes,
                      public_key: bytes) -> None:
-    """Check 3: the challenge, the user-verified flag (G6), the COSE key and the signature."""
+    """Check 3: the challenge, the user-verified flag, the COSE key and the signature."""
     authenticator_data, client_data = response.authenticator_data, response.client_data_json
     challenge = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
     try:
@@ -80,9 +80,9 @@ def _check_assertion(response: AssertionResponse, data: bytes, cose_key: bytes,
 def check_first_credential(evidence: dict[str, Any], registry_version: int) -> tuple[bytes, bytes]:
     """Return `pk` and the credential ID, or raise `CopyCheckRefused` unless all four checks hold.
 
-    G3 check 4 says the encrypting side fetches the current registry version from the service.
-    The client calls no route for it. It compares the evidence's `registry_version` with the
-    value it will send in `confirm`, and the service checks that version again under its lock.
+    The fourth check is the current registry version. The client calls no route to fetch it.
+    It compares the evidence's `registry_version` with the value it will send in `confirm`,
+    and the service checks that version again under its lock.
     """
     try:
         bind = evidence["bind"]

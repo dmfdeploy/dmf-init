@@ -1,27 +1,25 @@
 """The internal listener: the console's session requests, behind a token review.
 
-The rules come from these sections of the build plan:
-- "How an administrator approves an operation": only the console, over the cluster-internal
-  address and with its service account token, asks for a session.
-- "Service-to-owner channel (G5)": the token review. The call passes only for the exact full
-  service account name, with the audience `approval-service`, and nothing is cached.
-- "Case table", rows 12, 17 and 18, and the paragraph after the table: a running service
-  answers `409 executor_unavailable` on every operation session.
-
-- "First enrollment (decision 98)", "Bootstrap confidentiality (G9)" and "Service-to-owner
-  channel (G5)": the installer's three routes start a first enrollment, read the pending
+The rules:
+- Only the console, over the cluster-internal address and with its service account token,
+  asks for a session.
+- The token review passes the call only for the exact full service account name, with the
+  audience `approval-service`, and nothing is cached.
+- The service starts with no executor today. An operation request with an unknown entry or bad
+  parameters gets `400`, and a valid one gets `409 executor_unavailable`.
+- The installer's three routes start a first enrollment, read the pending
   credential and confirm it. They take the identity `approval-installer`, and the console's
   token is refused there as the installer's is refused on `/v1/sessions`. The body of
   `/v1/sessions` may also name `enroll` or `remove`, which start a later enrollment or a
   removal. Their answers hold the service's fixed words: `404` for an unknown session, `409` for
   a refusal and `202` while the audit owner hasn't answered.
 
-"Pull requests", rows D7e and D7g, and decision 152: `POST /v1/capabilities` takes an empty
+`POST /v1/capabilities` takes an empty
 object and answers the service's version, its capability list and `first_passkey` (`none`,
 `pending` or `enrolled`). A pending audit entry is sent once before the field is read. It takes
 the installer's identity, and only that identity gets the report.
 
-"Pull requests", row D7f, and decision 154: `POST /v1/bootstrap/result` takes the session and
+`POST /v1/bootstrap/result` takes the session and
 nothing else, for the installer's identity only. It answers `done` or `pending` for a first
 enrollment, and `404` for an ended or unknown session.
 
@@ -132,7 +130,7 @@ class InternalHandler(BaseHTTPRequestHandler):
         return self.server.enrollment.evidence(request["session"])
 
     def _result(self, request: dict) -> dict:
-        """The installer asks whether its first enrollment has finished (decision 154)."""
+        """The installer asks whether its first enrollment has finished."""
         if set(request) != {"session"} or not isinstance(request["session"], str):
             raise BadRequest("the body names a session and nothing else")
         return self.server.enrollment.bootstrap_result(request["session"])

@@ -4,10 +4,10 @@
 // comes from the registration when it is there. Otherwise the page asks for one assertion after
 // `register` has passed and before `bind`, on its own screen, and takes the output from it. That
 // assertion is never sent to the service. With no 32-byte output, the pending passkey is
-// discarded, the page says so and makes no `bind` call (case 35). Before it calls WebAuthn for
-// `bind`, the page runs G3's device check on the message and challenge the service sent. The
+// discarded, the page says so and makes no `bind` call. Before it calls WebAuthn for
+// `bind`, the page runs the device check on the message and challenge the service sent. The
 // fingerprint is computed from this device's own registration result and the session it opened,
-// and it is shown for the administrator to compare (decisions 98, 109 and 110).
+// and it is shown for the administrator to compare.
 
 import { RegisterRefused, asBinding, postRefusing } from "./errortext.js";
 import { fromB64url, toB64url } from "./bytes.js";
@@ -59,7 +59,7 @@ async function assertedOutput(env, registered, salt) {
  * Run the new device's steps up to the end of `register`. `env` holds `post`, `credentials`, `now`
  * and `rpId`. `code` is the installer's code for a first enrollment, or empty. `label` is the name
  * for the new passkey: a name outside the rule stops the flow before `begin`, and a name in use
- * stops it after `begin`. Each screen-lock prompt after that waits for its own call (decision 126).
+ * stops it after `begin`. Each screen-lock prompt after that waits for its own call.
  * Returns `{ hasOutput, takeOutput, bind }`. `hasOutput` is true when the registration gave the
  * output. `takeOutput` is N1b's stage: one assertion for it, sent nowhere. `bind` is N2's stage and
  * returns `{ fingerprint, credentialId }`: the fingerprint text, and the new passkey's credential

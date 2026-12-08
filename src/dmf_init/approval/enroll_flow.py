@@ -1,26 +1,23 @@
-"""Enrollment and removal on the server (D7): `register`, `bind`, `enroll-approve`,
+"""Enrollment and removal on the server: `register`, `bind`, `enroll-approve`,
 `remove-approve` and the first enrollment's confirmation.
 
-The rules come from these sections of the build plan:
-- "Transaction protocol (G1)": the registry and a copy change in one transaction, and its audit
-  entry is the commit point (`enroll_commit`). The last passkey is never removed.
-- "Purpose semantics (G11)": the message of each purpose. The service builds every field, and
-  the verifier (D4) recomputes the message.
-- "Copy design (G3)": the server checks a copy's layout, its length and the registry version,
-  and presents a pending credential's values as `bind` fixed them. A second `register`, `bind`
-  or `pk` never replaces them. The later comparison of the fingerprint (decision 109) is made
-  by the two pages, and the server does no check of it.
-- "First enrollment (decision 98)" and "Bootstrap confidentiality (G9)": the one-time code is
-  held in memory, compared in constant time and never written anywhere. Ten wrong codes burn
-  the record. The confirmation must carry the fingerprint of the credential presented.
-- "The result call (decision 124)": `result` answers whether the session's credential is in the
-  registry at that call, for a live session and for one retained after its commit (decision 135).
-- "Limits and the uniform refusal (G4)": a refusal raises `FlowRefused` with a fixed word that
-  holds nothing from the client. A wrong code is a step 5 failure.
+The rules:
+- The registry and a copy change in one transaction, and its audit entry is the commit point
+  (`enroll_commit`). The last passkey is never removed.
+- The service builds every field of each purpose's message, and the verifier recomputes it.
+- The server checks a copy's layout, its length and the registry version, and presents a
+  pending credential's values as `bind` fixed them. A second `register`, `bind` or `pk` never
+  replaces them. The two pages compare the fingerprint, and the server does no check of it.
+- The first enrollment's one-time code is held in memory, compared in constant time and never
+  written anywhere. Ten wrong codes burn the record. The confirmation must carry the
+  fingerprint of the credential presented.
+- `result` answers whether the session's credential is in the registry at that call, for a
+  live session and for one retained after its commit.
+- A refusal raises `FlowRefused` with a fixed word that holds nothing from the client. A wrong
+  code is a step 5 failure.
 
-"Removal's listing step (decision 113)": a removal's first `begin` has no `credential` and
-answers with the passkeys to choose from, once. The second `begin` must follow it at the same
-registry version.
+A removal's first `begin` has no `credential` and answers with the passkeys to choose from,
+once. The second `begin` must follow it at the same registry version.
 
 A signature counter isn't stored: the record doesn't say that an `enroll-approve` or
 `remove-approve` assertion's counter is kept in the transaction, so a new credential starts at 0.
@@ -113,7 +110,7 @@ class EnrollFlow(FlowCore):
 
     @staticmethod
     def _check_retry(enr: Enrollment, step: str, request: dict) -> None:
-        """Case 54, case 18: a retry at `committing` is the step that started the commit, with
+        """A retry at `committing` is the step that started the commit, with
         that step's strict key set. A first enrollment retries through `confirm` only."""
         if step == "enroll-approve":  # the second request's shape and secret
             only(request, BASE | {"registry_version", "copy", "secret"}, {"group"})
@@ -131,12 +128,12 @@ class EnrollFlow(FlowCore):
             return self._evidence(session_id, enr)
 
     def result(self, session_id: str, request: dict) -> dict[str, Any]:
-        """The result call (decision 124): is this session's credential in the registry now?
+        """The result call: is this session's credential in the registry now?
 
         The registry is read once at each call and the answer is never kept. `done` needs the
         credential in that read. A live session in `bound`, `released` or `committing` answers
         `not-yet` while it isn't there. A retained session never does: a credential that is gone
-        after the commit gets the refusal. Case 33's registry check doesn't apply, so this
+        after the commit gets the refusal. The registry check of `_live` doesn't apply, so this
         doesn't use `_live`. The answer holds one word and nothing of the registry.
         """
         only(request, {"session", "credential"})
@@ -165,7 +162,7 @@ class EnrollFlow(FlowCore):
             return {"result": "not-yet"}
 
     def bootstrap_result(self, session_id: str) -> dict[str, Any]:
-        """The installer's result question (decision 154, row D7f): has this enrollment finished?
+        """The installer's result question: has this enrollment finished?
 
         `done` means the registry holds the session's credential at this call. A live first
         enrollment answers `pending` in every stage until then. A live session of another kind,
@@ -239,7 +236,7 @@ class EnrollFlow(FlowCore):
         stored = self._state.registry()
         registry, _ = registry_view(stored)
         if label_in_use(label, stored["credentials"]):
-            # Decision 147 item 2: the last check, before the message is built, so the session
+            # The last check, before the message is built, so the session
             # stays as it was. The answer counts as no failure. A counted one would go here.
             return {"label": "in-use"}
         if enr.fields:  # every device that holds the code signs the one message
@@ -248,7 +245,7 @@ class EnrollFlow(FlowCore):
             step = Step("register", registry.version, request_digest("register", {}))
             answer = self._messages.offer(enr, session_id, live.expires_at, step)
         if enr.kind == "enroll":
-            # Decision 134. A register `begin` that passes its checks on a live later-enrollment
+            # A register `begin` that passes its checks on a live later-enrollment
             # session names the credential IDs that the registry holds at this call, for the
             # browser to exclude. The list sits beside `message`, is rebuilt at every call, is
             # never stored or logged, and holds no label, date or count field.
@@ -396,7 +393,7 @@ class EnrollFlow(FlowCore):
     # ---- shared pieces ----
 
     def _enroll(self, session_id, enr, registry, request) -> dict[str, Any]:
-        """Build the one credential's record and run the transaction (G1)."""
+        """Build the one credential's record and run the transaction."""
         pending = enr.pending
         version = request["registry_version"]
         if type(version) is not int or registry.version != pending.bind_version:

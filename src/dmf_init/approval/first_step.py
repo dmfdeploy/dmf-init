@@ -1,4 +1,4 @@
-"""The install's first approval passkey step (row D11, part 2b2).
+"""The install's first approval passkey step.
 
 The step starts a first enrollment on the service, shows the link and the code through
 `EnrollmentRecord`, waits for the device, checks the evidence, pauses for the person's comparison
@@ -46,7 +46,7 @@ ENROLLED_LINE = "the service reports that an approval passkey is enrolled"
 SESSION_ENDED_LINE = "the 10 minutes of the session ended"
 UNKNOWN_RESULT_LINE = "the installer didn't learn the result of the confirmation"
 PENDING_LINE = "the service reports a change without an answer"
-# Decision 152 item 3(a): the copy holds test bytes. The step never reads the install's key file.
+# The copy holds test bytes. The step never reads the install's key file.
 TEST_PLAINTEXT = b"first passkey copy: test bytes"
 
 

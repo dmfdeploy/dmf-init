@@ -1,9 +1,9 @@
 // The session message, as the page builds and checks it.
 //
-// The encoding is D1's: sorted keys, no whitespace, ASCII, exactly twelve fields, each in its
+// The encoding has sorted keys, no whitespace, ASCII and exactly twelve fields, each in its
 // own shape. The page never trusts bytes from the service. It rebuilds the canonical bytes from
 // the fields it was sent, and the challenge it signs must be the SHA-256 of those bytes. The
-// device check at `bind` is G3's: the page refuses, with no WebAuthn call, unless the rebuilt
+// device check at `bind` works like this: the page refuses, with no WebAuthn call, unless the rebuilt
 // message and the challenge fit what the page itself expects.
 
 import { equal, fromB64url, sha256, toB64url, toHex, utf8 } from "./bytes.js";
@@ -50,14 +50,14 @@ export async function challengeOf(fields) {
   return sha256(encode(fields));
 }
 
-/** G11's `request_digest` of a purpose that names one credential. */
+/** The `request_digest` of a purpose that names one credential. */
 export async function credentialDigest(entry, credentialId) {
   const hash = toHex(await sha256(credentialId));
   return toHex(await sha256(utf8(canonical({ entry, params: { credential_sha256: hash } }))));
 }
 
 /**
- * G3's device check, items 1 to 5. `expect` holds what the page knows for itself: `purpose`,
+ * The device check. `expect` holds what the page knows for itself: `purpose`,
  * `rpId`, `session`, `registryVersion`, `credentialId` and `recipient`. Throws before any
  * WebAuthn call if the message or the challenge doesn't fit.
  */

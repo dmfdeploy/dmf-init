@@ -2,9 +2,9 @@
 //
 // Order: fetch the pending credential once and keep it; show its fingerprint (computed from the
 // kept credential ID, COSE key and session) and wait for the administrator to confirm that it
-// matches the new device's; run G3's four checks on the kept values; begin `enroll-approve` and run
-// the device check on its message; ask for the assertion; fetch again and refuse any changed value (decision
-// 109). Nothing before the confirmation signs or sends anything but the read.
+// matches the new device's; run the four checks of `checkBinding` on the kept values; begin `enroll-approve` and run
+// the device check on its message; ask for the assertion; fetch again and refuse any changed value.
+// Nothing before the confirmation signs or sends anything but the read.
 //
 // The assertion goes to the service in the first request of `enroll-approve`. The service answers
 // with this passkey's own copy and a one-time secret. The page opens that copy with this

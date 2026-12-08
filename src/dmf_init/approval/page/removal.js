@@ -1,5 +1,5 @@
 // The removal view: R1 lists the enrolled passkeys, R2 asks to remove the chosen one, and the
-// page commits the removal with one assertion by an enrolled passkey (the plan's row D8).
+// page commits the removal with one assertion by an enrolled passkey.
 //
 // The service lists once, so the page asks once. It keeps each credential ID in memory and puts it
 // in no text and no attribute. The page's own clock ends R1 at the 10 minutes. R2 has no clock. A
@@ -98,7 +98,7 @@ export class Removal {
     this.phase = "confirm";
     const { label, date } = this.chosen;
     this.s.show();
-    // Case 78: the warning shows only when the list held exactly two entries, because the removal leaves one.
+    // The warning shows only when the list held exactly two entries, because the removal leaves one.
     const found = this.count === 2 ? removalWarning() : null;
     const warning = found ? [warningBox(this.s, found)] : [];
     const question = messageNodes(this.s.doc, say("removeLine", { label, date }));

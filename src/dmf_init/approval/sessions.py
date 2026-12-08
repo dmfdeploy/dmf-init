@@ -4,10 +4,10 @@ An ended, expired or unknown ID looks the same to a caller: `None`. The code che
 bootstrap record belongs to the caller. This table holds the record's state and the count of
 wrong codes.
 
-A completed enrollment leaves a retained entry (decision 135): the session ID, the credential ID
+A completed enrollment leaves a retained entry: the session ID, the credential ID
 that it enrolled and the session's own `expires_at`. Nothing extends it. `retained` finds it
 before that time and never at or after it. A retained entry is not a live session, so `named`,
-`record`, `session` and `anything_live` never see it, and the result call (decision 124) is the
+`record`, `session` and `anything_live` never see it, and the result call is the
 only caller that reads it. A removal and an ended session of any other kind leave none.
 """
 
@@ -54,7 +54,7 @@ class SessionTable:
         self._retained: dict[str, Retained] = {}
 
     def now(self) -> float:
-        """The table's clock, for a step that stamps a time (decision 119)."""
+        """The table's clock, for a step that stamps a time."""
         return self._clock()
 
     def create_session(self, registry_version: int) -> Session:

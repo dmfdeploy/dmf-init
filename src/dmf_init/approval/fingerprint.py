@@ -1,13 +1,13 @@
-"""The fingerprint that the administrator compares on two devices, from the build plan's G9.
+"""The fingerprint that the administrator compares on two devices.
 
 The input is these bytes in this order, with nothing between them: the credential ID's length
 as two bytes (big-endian), the credential ID, the credential's public key as an uncompressed
 P-256 point (65 bytes), and the 16 bytes that the 22-character session ID decodes to. The
-fingerprint is the first 10 bytes of the SHA-256 of that input (decision 110). Its text is the
+fingerprint is the first 10 bytes of the SHA-256 of that input. Its text is the
 RFC 4648 base32 of those bytes, 16 characters with no padding, in four groups of four.
 
 At a first enrollment the session ID is the bootstrap record's. At a later enrollment it is
-the enrollment session's ID ("Copy design (G3)", decision 109). The service uses this rule to
+the enrollment session's ID. The service uses this rule to
 check a first enrollment's confirmation, and presents the same inputs at a later one.
 """
 

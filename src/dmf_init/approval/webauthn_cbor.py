@@ -1,7 +1,7 @@
 """A small, strict CBOR reader for the few shapes that a WebAuthn ceremony may carry.
 
-The verifier (`webauthn_verify`) trusts only bytes that it parses itself. G6 in the build plan
-("Registration and PRF evidence") allows three shapes: the attestation object, the COSE
+The verifier (`webauthn_verify`) trusts only bytes that it parses itself. Three shapes are
+allowed: the attestation object, the COSE
 public key, and an extension-data map that the verifier skips without reading. This module
 reads those and refuses everything else. It accepts definite lengths only, so an indefinite
 length, a reserved length code and a truncated item are refusals.

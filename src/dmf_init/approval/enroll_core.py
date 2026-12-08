@@ -1,12 +1,12 @@
 """The parts of an enrollment flow that every step shares: the session table, the commit and
-the checks on a session before a step runs (D7).
+the checks on a session before a step runs.
 
 `FlowCore` holds the sessions' state in memory only. `_live` is where a record is refused when
-the registry doesn't fit its kind (case 33): a first enrollment needs an empty registry, and a
+the registry doesn't fit its kind: a first enrollment needs an empty registry, and a
 later enrollment or a removal needs a non-empty one. A session in stage `committing` skips that
 check, so it can recover the outcome of its own entry. `_settle` tells a caller `done` only after
-the registry's rename (G1), and `unknown` while the audit owner hasn't answered. After a `done`
-of a first or later enrollment it also leaves the session's retained entry (decision 135).
+the registry's rename, and `unknown` while the audit owner hasn't answered. After a `done`
+of a first or later enrollment it also leaves the session's retained entry.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ class FlowCore:
         self._flows.pop(session_id, None)
         live = self._table.named(session_id)
         if live is not None and enr.kind in ("bootstrap", "enroll"):
-            # Decision 135. A completed enrollment stays known to the result call until the
+            # A completed enrollment stays known to the result call until the
             # session's own expiry. A removal is never retained.
             self._table.retain(session_id, enr.pending.credential_id, live.expires_at)
         if enr.kind == "bootstrap":
@@ -85,7 +85,7 @@ class FlowCore:
         if (step is not None and enr.kind not in KINDS[step]) or (kind and enr.kind != kind):
             raise FlowRefused("kind")
         registry, _ = registry_view(self._state.registry())
-        # Case 33. A session that is committing may still learn its outcome: another session's
+        # A session that is committing may still learn its outcome: another session's
         # step can have resolved its entry, which makes the registry non-empty.
         if enr.stage != "committing" and bool(registry.entries) == (enr.kind == "bootstrap"):
             raise FlowRefused("registry")

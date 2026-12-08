@@ -1,4 +1,4 @@
-"""The session message (D1): canonical encoder, strict decoder, request digest, challenge.
+"""The session message: canonical encoder, strict decoder, request digest, challenge.
 
 The service and the approval page both compute these bytes, and the challenge is their
 SHA-256. Every byte is ASCII. The decoder accepts input only when the canonical encoder

@@ -1,4 +1,4 @@
-// The new device's wait for the result (decision 124, cases 68 and 72).
+// The new device's wait for the result.
 //
 // The page asks the service whether its own passkey is enrolled, on its own and with no tap. The
 // numbers live here and nowhere else. One call is in flight at a time, and no call follows the
