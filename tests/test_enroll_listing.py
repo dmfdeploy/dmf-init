@@ -114,25 +114,35 @@ def test_a_removal_that_names_a_passkey_removed_after_the_list_is_refused(three)
     assert three.enrolled_ids() == [A, B] and removes(three) == 1
 
 
-def test_the_approvers_own_entry_is_listed_and_its_removal_is_refused(two):  # case 50
+def test_the_options_of_a_removal_hold_every_passkey_but_the_one_removed(two):
     session = two.later("remove")
     assert A in [entry["id"] for entry in two.listed(session)["passkeys"]]
     begun = two.offer(session, "remove-approve", credential=A)
-    before = json.dumps(two.registry())
-    assert two.finish_raw(session, "remove-approve", assertion_for(begun, APPROVER_ID)) == REFUSAL
-    assert json.dumps(two.registry()) == before and removes(two) == 0
+    assert begun["options"] == [B]
+    assert ok(two.finish_raw(session, "remove-approve", assertion_for(begun, SECOND_ID)))
+    assert two.enrolled_ids() == [B] and removes(two) == 1
 
 
-def test_a_list_of_one_has_one_entry_and_its_removal_is_refused(tmp_path):  # case 51
+def test_a_removal_of_the_only_passkey_is_refused_and_sets_no_flow_field(tmp_path):
     h = registry_of(tmp_path)
     try:
         session = h.later("remove")
         assert [e["id"] for e in h.listed(session)["passkeys"]] == [A]
-        begun = h.offer(session, "remove-approve", credential=A)
-        assert h.finish_raw(session, "remove-approve", assertion_for(begun, APPROVER_ID)) == REFUSAL
+        assert h.offer_raw(session, "remove-approve", credential=A) == REFUSAL
+        enr = h.service.public.enrollment._flows[session]
+        assert (enr.removing, enr.options) == (None, frozenset())
         assert h.enrolled_ids() == [A] and removes(h) == 0
     finally:
         h.close()
+
+
+def test_a_registry_that_changes_between_the_list_and_the_choice_is_still_refused(three):
+    session = three.later("remove")
+    three.listed(session)
+    three.service.state.remove(three.registry()["version"], C, A, {})
+    before = removes(three)
+    assert three.offer_raw(session, "remove-approve", credential=B) == REFUSAL
+    assert three.enrolled_ids() == [A, B] and removes(three) == before
 
 
 def test_the_listing_step_answers_once_and_in_order(two):  # decision 113, G4
