@@ -117,10 +117,13 @@ def parse_assertion(response: object) -> AssertionResponse:
 def message_fields(site: Site, epoch: str, session: Any, recipient: str,
                    registry_version: int, **entry: Any) -> dict[str, Any]:
     """The twelve message fields: the entry's own four (`purpose`, `entry`, `policy_sha256` and
-    `request_digest`) from `entry`, the rest from the service's state."""
-    return {"v": 1, "session": session.id, "epoch": epoch, "rp_id": site.rp_id,
+    `request_digest`) from `entry`, the rest from the service's state. The order is the one the
+    page has always received."""
+    return {"v": 1, "purpose": entry["purpose"], "session": session.id, "epoch": epoch,
+            "entry": entry["entry"], "policy_sha256": entry["policy_sha256"],
+            "request_digest": entry["request_digest"], "rp_id": site.rp_id,
             "registry_version": registry_version, "recipient": recipient,
-            "nonce": b64url(site.random(16)), "expires_at": int(session.expires_at), **entry}
+            "nonce": b64url(site.random(16)), "expires_at": int(session.expires_at)}
 
 
 def verified_copy(state: ApprovalState, site: Site, epoch: str, flow: Any,
