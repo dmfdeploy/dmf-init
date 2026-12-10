@@ -132,22 +132,30 @@ def test_a_lost_create_answer_is_settled_by_a_read_that_matches_the_record(keys,
     assert open_inner(cluster.secret, package) == keys[1].encode()
 
 
-@pytest.mark.parametrize("bad", ["missing", "garbled", "short", "error"])
-def test_an_unknown_create_followed_by_no_usable_key_fails_closed(keys, record, bad):
+@pytest.mark.parametrize("bad", ["missing", "garbled", "short", "error", "another-key"])
+def test_an_unknown_create_followed_by_no_matching_key_fails_closed(keys, record, bad):
     class Silent(Cluster):
+        reads = 0
+
         def create(self, input_text):  # the create's answer is lost and nothing took effect
             raise subprocess.TimeoutExpired("ssh", 1)
 
         def get(self, input_text):
+            self.reads += 1
+            if self.reads == 1:  # the first read finds no Secret, so the installer makes a pair
+                return SimpleNamespace(returncode=1, stdout="", stderr=NOT_FOUND)
+            valid_but_other = base64.b64encode(os.urandom(32)).decode()
             answers = {"missing": (1, "", NOT_FOUND), "garbled": (0, "!!!", ""),
                        "short": (0, base64.b64encode(b"x" * 5).decode(), ""),
-                       "error": (1, "", "boom")}
+                       "error": (1, "", "boom"), "another-key": (0, valid_but_other, "")}
             code, out, err = answers[bad]
             return SimpleNamespace(returncode=code, stdout=out, stderr=err)
 
+    cluster = Silent()
     with pytest.raises(InnerRefused) as refused:
-        run(Silent(), keys, record)
+        run(cluster, keys, record)
     assert str(refused.value) == NO_KEY
+    assert verbs(cluster) == ["get", "create", "get"]
 
 
 def test_a_refused_create_or_a_runner_that_raises_fails_closed(keys, record):
