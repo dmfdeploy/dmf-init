@@ -26,7 +26,7 @@ from enroll_support import (
 )
 from webauthn_support import APPROVER_ID, CRED_ID, b64url
 
-from dmf_init.approval import public_http
+from dmf_init import deadline
 from dmf_init.approval.internal_http import InternalHandler
 from dmf_init.approval.public_http import PublicHandler
 
@@ -119,7 +119,7 @@ def test_a_body_over_16_kib_is_refused_before_any_parse_and_exactly_16_kib_is_no
 def test_a_slow_withheld_or_short_public_body_is_cut_off(h, monkeypatch, path):
     from approval_service_support import drip_then_read
 
-    monkeypatch.setattr(public_http, "BODY_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "BODY_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
     session = h.later()
     before = h.counter().total
@@ -137,7 +137,7 @@ def test_a_slow_withheld_or_short_public_body_is_cut_off(h, monkeypatch, path):
 def test_the_headers_alone_are_cut_off_at_the_connection_deadline(h, monkeypatch):
     from approval_service_support import drip_headers
 
-    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(PublicHandler, "timeout", 5)
     h.later()
     reply, delay = drip_headers(h.public_port, interval=0.2)
@@ -152,7 +152,7 @@ def test_a_slow_withheld_or_short_internal_body_gets_400_and_changes_nothing(
 ):
     from approval_service_support import drip_then_read
 
-    monkeypatch.setattr(public_http, "BODY_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "BODY_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(InternalHandler, "timeout", 5)
     reply, delay = drip_then_read(h.internal_port, internal_head(path, 100), interval=0.4)
     assert reply.split(b" ", 2)[1] == b"400" and delay < 2.0

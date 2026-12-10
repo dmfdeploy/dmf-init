@@ -36,9 +36,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 
 from ..audit.owner_http import Review, denied_status
+from ..deadline import read_exactly, start_deadline
 from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable, FlowRefused
 from .enroll_flow import EnrollFlow
-from .public_http import read_exactly, start_deadline
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024

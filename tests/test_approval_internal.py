@@ -20,7 +20,7 @@ from approval_service_support import (
     executor,
 )
 
-from dmf_init.approval import public_http
+from dmf_init import deadline
 from dmf_init.approval.public_http import MAX_BODY
 from dmf_init.approval.service import ServiceConfig
 
@@ -230,7 +230,7 @@ def test_a_withheld_body_gets_400_and_creates_nothing(h, monkeypatch):
 def test_a_body_sent_one_byte_at_a_time_gets_400_at_the_deadline(h, monkeypatch):
     from dmf_init.approval.internal_http import InternalHandler
 
-    monkeypatch.setattr(public_http, "BODY_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "BODY_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
     head = f"POST {CREATE} HTTP/1.1\r\nAuthorization: Bearer good\r\nContent-Length: 100\r\n\r\n"
     reply, delay = drip_then_read(h.internal_port, head.encode(), interval=0.4)
@@ -244,7 +244,7 @@ def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_dea
 ):
     from dmf_init.approval.internal_http import InternalHandler
 
-    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
     reply, delay = drip_request_line(h.internal_port, interval=0.2)
     assert reply == b""  # the connection ended while the request was parsed: no answer
@@ -255,7 +255,7 @@ def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_dea
 def test_headers_sent_one_byte_at_a_time_are_cut_off_at_the_connection_deadline(h, monkeypatch):
     from dmf_init.approval.internal_http import InternalHandler
 
-    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(InternalHandler, "timeout", 5)  # longer than the drip interval
     reply, delay = drip_headers(h.internal_port, interval=0.2)
     assert reply == b""  # the connection ended while the headers were parsed: no answer

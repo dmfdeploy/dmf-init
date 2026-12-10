@@ -23,7 +23,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from test_approval_serve import call, flags, review_as
 
-from dmf_init.approval import public_http, serve
+from dmf_init import deadline as deadlines
+from dmf_init.approval import serve
 from dmf_init.approval.public_http import PublicHandler, PublicServer, page_context
 from dmf_init.approval.service import INSTALLER
 
@@ -427,7 +428,7 @@ def short(monkeypatch):
 
     def set_to(read: float, deadline: float) -> None:
         monkeypatch.setattr(PublicHandler, "timeout", read)
-        monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", deadline)
+        monkeypatch.setattr(deadlines, "CONNECTION_DEADLINE", deadline)
 
     return set_to
 
