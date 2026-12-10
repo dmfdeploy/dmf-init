@@ -14,11 +14,13 @@ from typing import Any
 
 from .approval.first_step import (
     APPROVAL_STEP_ID,
+    FirstCopy,
     log_line,
     node_client,
     run_first_step,
     unexpected_line,
 )
+from .approval.unseal_key import first_copy_inner
 from .backup import BackupManifestMeta, backup
 from .ca import LocalCaError, ca_info, ca_paths
 from .orchestrate import (
@@ -748,8 +750,15 @@ def _approval_outcome(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
     )
     if not page_name:
         return TaskOutcome("skipped", "approval-page-missing")
-    client = node_client(lambda argv, **kw: _run_openbao_ssh(ctx, argv, **kw))
-    return run_first_step(run, client, page_name, time.monotonic, time.sleep)
+    def run_remote(argv, **kw):
+        return _run_openbao_ssh(ctx, argv, **kw)
+
+    def inner() -> bytes:
+        return first_copy_inner(run_remote, ctx.env_dir / "openbao-keys.json",
+                                supports_auto_unseal(ctx.render_meta.profile))
+
+    client = node_client(run_remote)
+    return run_first_step(run, client, FirstCopy(page_name, inner), time.monotonic, time.sleep)
 
 
 def build_approval_step(ctx: BootstrapContext) -> TaskStep:

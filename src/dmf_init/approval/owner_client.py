@@ -6,7 +6,7 @@ import json
 import urllib.request
 from pathlib import Path
 
-ROUTES = {"enroll": "/v1/enroll", "remove": "/v1/remove"}
+ROUTES = {"enroll": "/v1/enroll", "remove": "/v1/remove", "unseal": "/v1/unseal"}
 # The state module's entries carry `actor` and `role` from its caller. The channel doesn't take
 # them: the owner sets `actor` from the token it reviews and writes no `role`. The client drops
 # them before it sends.

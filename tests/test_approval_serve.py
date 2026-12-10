@@ -206,3 +206,14 @@ def test_the_smoke_check_command_starts_the_script_with_every_required_flag():
     command = smoke.approval_command("/smoke", "0.0.0.0", 8443, 8080)
     assert command[0] == "dmf-approval-service"
     assert set(REQUIRED) <= set(command)
+
+
+@pytest.mark.parametrize("given", [["--unseal-key-file"], ["--store-url"],
+                                   ["--unseal-key-file", "--store-ca-file"]])
+def test_the_unseal_flags_go_together(tmp_path, given):
+    values = {"--unseal-key-file": str(tmp_path / "k"), "--store-url": "https://store.invalid",
+              "--store-ca-file": str(tmp_path / "ca")}
+    extra = [part for flag in given for part in (flag, values[flag])]
+    with pytest.raises(SystemExit) as stopped:
+        serve.build(flags(tmp_path, *extra), review_as(INSTALLER), FakeOwner())
+    assert stopped.value.code == 2

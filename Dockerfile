@@ -30,7 +30,7 @@ COPY src ./src
 # `cryptography`): `cryptography` for the approval service's WebAuthn verifier (decision 96),
 # and PyYAML for its catalogue reader (G7). The audit owner uses neither.
 RUN pip install --no-cache-dir --no-deps . \
-    && pip install --no-cache-dir "cryptography>=44" "pyyaml>=6,<7"
+    && pip install --no-cache-dir "cryptography>=47.0.0" "pyyaml>=6,<7"
 
 CMD ["dmf-audit-owner"]
 

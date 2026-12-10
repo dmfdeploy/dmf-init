@@ -40,6 +40,7 @@ from .approve_flow import ApproveFlow, FlowRefused
 from .enroll_flow import EnrollFlow
 from .limits import Limits
 from .sessions import SessionTable
+from .unseal_flow import UnsealFlow
 
 MAX_BODY = 16 * 1024
 MAX_LENGTH_DIGITS = 5  # 16 KiB and one byte is 16385
@@ -49,6 +50,8 @@ CALLS = {
     "/v1/enroll/begin": ("enrollment", "begin"), "/v1/enroll/finish": ("enrollment", "finish"),
     "/v1/enroll/credential": ("enrollment", "credential"),
     "/v1/enroll/result": ("enrollment", "result"),
+    "/v1/unseal/begin": ("unseal", "begin"), "/v1/unseal/finish": ("unseal", "finish"),
+    "/v1/unseal/submit": ("unseal", "submit"),
 }
 RESULT_CALL = CALLS["/v1/enroll/result"]
 # Every `200` the listener sends carries these. The page loads nothing from another origin, runs no
@@ -193,6 +196,12 @@ class PublicHandler(BaseHTTPRequestHandler):
         flow, method = call
         if flow == "enrollment":
             return getattr(self.server.enrollment, method)(session_id, request)
+        if flow == "unseal":
+            unseal = self.server.unseal
+            if method == "submit":
+                return unseal.submit(session_id, request)
+            return unseal.finish(session_id, request.get("response")) if method == "finish" \
+                else unseal.begin(session_id)
         if method == "finish":
             return self.server.flow.finish(session_id, request.get("response"))
         return self.server.flow.begin(session_id)
@@ -237,13 +246,13 @@ class PublicServer(ThreadingHTTPServer):
     def __init__(
         self,
         address: tuple[str, int],
-        flows: tuple[ApproveFlow, EnrollFlow],
+        flows: tuple[ApproveFlow, EnrollFlow, UnsealFlow],
         table: SessionTable,
         limits: Limits,
         static_dir: Path,
     ) -> None:
         super().__init__(address, PublicHandler)
-        self.flow, self.enrollment = flows
+        self.flow, self.enrollment, self.unseal = flows
         self.table, self.limits = table, limits
         self.static_dir = Path(static_dir).resolve()
 
