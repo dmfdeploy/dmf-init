@@ -217,3 +217,13 @@ def test_the_unseal_flags_go_together(tmp_path, given):
     with pytest.raises(SystemExit) as stopped:
         serve.build(flags(tmp_path, *extra), review_as(INSTALLER), FakeOwner())
     assert stopped.value.code == 2
+
+
+@pytest.mark.parametrize("url", ["http://store.invalid", "https://u@store.invalid",
+                                 "https://store.invalid/?q=1"])
+def test_a_store_address_that_is_not_plain_https_is_refused_at_startup(tmp_path, url):
+    extra = ["--unseal-key-file", str(tmp_path / "k"), "--store-url", url,
+             "--store-ca-file", str(tmp_path / "ca")]
+    with pytest.raises(SystemExit) as stopped:
+        serve.build(flags(tmp_path, *extra), review_as(INSTALLER), FakeOwner())
+    assert stopped.value.code == 2

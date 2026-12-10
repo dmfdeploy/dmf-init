@@ -1,5 +1,8 @@
 """The service's call to the secret store's unseal endpoint.
 
+The store's address must be an absolute https URL; any other scheme is refused when the client
+is made, so the share never travels in the clear.
+
 `unseal` reads the seal status, sends the share once and reads the status again. It checks the
 store's certificate against the store's own CA file, follows no redirect, uses no proxy, reads
 at most 4 KiB, waits at most 5 seconds and makes one attempt. It logs nothing and keeps no text
@@ -15,10 +18,22 @@ import json
 import ssl
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 MAX_ANSWER = 4096
 TIMEOUT_SECONDS = 5
 STATUS, UNSEAL = "/v1/sys/seal-status", "/v1/sys/unseal"
+
+
+def valid_store_url(url: str) -> bool:
+    """An absolute https URL with a host and nothing else: no user, query or fragment."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018  (raises ValueError for a bad port)
+    except ValueError:
+        return False
+    plain = "@" not in parts.netloc and "?" not in url and "#" not in url
+    return parts.scheme == "https" and bool(parts.hostname) and plain
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -28,6 +43,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class StoreClient:
     def __init__(self, base_url: str, ca_file: str) -> None:
+        if not valid_store_url(base_url):  # the share must never travel without TLS
+            raise ValueError("the store URL isn't an absolute https URL")
         self._base_url = base_url.rstrip("/")
         context = ssl.create_default_context(cafile=ca_file)
         self._opener = urllib.request.build_opener(

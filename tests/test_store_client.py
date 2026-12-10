@@ -2,6 +2,8 @@
 
 import json
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from store_support import FakeStore, make_ca, make_server_cert
@@ -94,3 +96,32 @@ def test_no_share_reaches_a_log_or_the_output_on_a_failure_path(make, caplog, ca
     assert client.unseal(SHARE) == "unknown"
     captured = capfd.readouterr()
     assert SHARE not in caplog.text + captured.out + captured.err
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:8200", "ftp://localhost", "localhost:8200", "https://", "https://u:p@localhost",
+    "https://localhost?x=1", "https://localhost#frag", "https://localhost:99999", "//localhost"])
+def test_only_an_absolute_https_url_without_user_query_or_fragment_is_accepted(url, ca):
+    with pytest.raises(ValueError):
+        StoreClient(url, str(ca[2]))
+    assert not store_client.valid_store_url(url)
+
+
+def test_a_plain_http_store_is_never_asked_anything(ca):
+    seen = []
+
+    class Plain(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+
+        do_PUT = do_GET
+
+    server = HTTPServer(("127.0.0.1", 0), Plain)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(ValueError):
+            StoreClient(f"http://127.0.0.1:{server.server_address[1]}", str(ca[2])).unseal(SHARE)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == []
