@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ..deadline import read_exactly, start_deadline
 from .owner import ROUTES, AuditOwner, OwnerInUse
 
 MAX_BODY = 16 * 1024
@@ -83,6 +84,15 @@ def denied_status(authorization: str, review: Review, username: str, audience: s
 
 class Handler(BaseHTTPRequestHandler):
     server: OwnerServer
+    timeout = 10  # seconds a client may stall on a read
+
+    def setup(self) -> None:
+        super().setup()
+        self._deadline = start_deadline(self.connection)
+
+    def finish(self) -> None:
+        self._deadline.cancel()
+        super().finish()
 
     def __getattr__(self, name: str):
         if name.startswith("do_"):  # every method other than POST: 404, and the body stays unread
@@ -116,8 +126,9 @@ class Handler(BaseHTTPRequestHandler):
         length = self.headers.get("Content-Length", "")
         if not length.isdigit() or int(length) > MAX_BODY:
             return None
+        raw = read_exactly(self.connection, self.rfile, int(length))
         try:
-            return json.loads(self.rfile.read(int(length)))
+            return None if raw is None else json.loads(raw)
         except ValueError:
             return None
 

@@ -24,7 +24,7 @@ from approval_service_support import (
     status_of,
 )
 
-from dmf_init.approval import public_http
+from dmf_init import deadline
 from dmf_init.approval.public_http import MAX_BODY, PublicHandler, read_body
 
 FORBIDDEN = {400, 401, 403, 405, 409, 413, 429, 500}
@@ -185,7 +185,7 @@ def test_a_withheld_or_partial_body_gets_the_refusal_and_is_counted(h, monkeypat
 
 
 def test_a_body_sent_one_byte_at_a_time_is_cut_off_at_the_deadline(h, monkeypatch):
-    monkeypatch.setattr(public_http, "BODY_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "BODY_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
     session = h.create()["session"]
     before = h.counter().total
@@ -201,7 +201,7 @@ def test_a_body_sent_one_byte_at_a_time_is_cut_off_at_the_deadline(h, monkeypatc
 def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_deadline(
     h, monkeypatch
 ):
-    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
     assert not h.table().anything_live()  # no session: the refusal path is the one under test
     reply, delay = drip_request_line(h.public_port, interval=0.2)
@@ -210,7 +210,7 @@ def test_a_request_line_sent_one_byte_at_a_time_is_cut_off_at_the_connection_dea
 
 
 def test_headers_sent_one_byte_at_a_time_are_cut_off_at_the_connection_deadline(h, monkeypatch):
-    monkeypatch.setattr(public_http, "CONNECTION_DEADLINE", 1.0)  # test code only
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
     monkeypatch.setattr(PublicHandler, "timeout", 5)  # longer than the drip interval
     h.create()  # a live session, so the handler reaches its header parse
     reply, delay = drip_headers(h.public_port, interval=0.2)

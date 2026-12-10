@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from approval_service_support import drip_headers, drip_then_read
 from approval_state_support import WHO, A
 from audit_owner_support import (
     ENROLL,
@@ -25,6 +26,7 @@ from audit_owner_support import (
     stored,
 )
 
+from dmf_init import deadline
 from dmf_init.approval.owner_client import AuditClient
 from dmf_init.approval.state import ApprovalState
 from dmf_init.audit.owner import OwnerInUse
@@ -179,6 +181,42 @@ def test_a_404_does_not_read_the_body(tmp_path, owner_url):
     url = owner_url(tmp_path, StandIn())
     reply = raw_post(url, b"POST /elsewhere HTTP/1.0\r\nContent-Length: 10000000")
     assert reply.startswith(b"HTTP/1.0 404")
+
+
+def port_of(url: str) -> int:
+    return int(url.rsplit(":", 1)[1])
+
+
+def test_a_half_request_is_cut_off_at_the_connection_deadline(tmp_path, owner_url, monkeypatch):
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
+    url = owner_url(tmp_path, StandIn())
+    with socket.create_connection(("127.0.0.1", port_of(url)), timeout=5) as client:
+        client.sendall(b"POST /v1/enroll HTTP/1.0\r\nAuthorization: Bearer good\r\n")
+        started = time.monotonic()
+        assert client.recv(4096) == b""  # the owner closed the connection with no answer
+    assert time.monotonic() - started < 2.0
+    assert segments(tmp_path) == []
+
+
+def test_headers_sent_one_byte_at_a_time_are_cut_off_at_the_connection_deadline(
+    tmp_path, owner_url, monkeypatch
+):
+    monkeypatch.setattr(deadline, "CONNECTION_DEADLINE", 1.0)  # test code only
+    url = owner_url(tmp_path, StandIn())
+    reply, delay = drip_headers(port_of(url), interval=0.2)
+    assert reply == b"" and delay < 2.0
+    assert segments(tmp_path) == []
+
+
+def test_a_body_sent_one_byte_at_a_time_is_cut_off_at_the_body_deadline(
+    tmp_path, owner_url, monkeypatch
+):
+    monkeypatch.setattr(deadline, "BODY_DEADLINE", 1.0)  # test code only
+    url = owner_url(tmp_path, StandIn())
+    head = b"POST /v1/enroll HTTP/1.0\r\nAuthorization: Bearer good\r\nContent-Length: 100\r\n\r\n"
+    reply, delay = drip_then_read(port_of(url), head, interval=0.4)
+    assert b'{"result": "refused"}' in reply and delay < 2.0
+    assert segments(tmp_path) == []
 
 
 def test_a_body_over_16_kib_is_refused_without_reading_it(tmp_path, owner_url):
