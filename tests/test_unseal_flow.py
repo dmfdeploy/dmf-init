@@ -313,3 +313,22 @@ def test_a_passkey_with_no_stored_copy_ends_the_session_at_the_tap(tmp_path):
         assert rig.submit(session) == REFUSAL and rig.log == []
     finally:
         rig.close()
+
+
+@pytest.mark.parametrize("body", [{"extra": 1}, {"package": None}, {}])
+def test_a_submit_body_that_is_not_exactly_session_and_package_uses_the_session_up(rig, body):
+    session = rig.asserted()
+    fields = {"session": session, "package": rig.package(), **body}
+    if body.get("package", 0) is None or body == {}:
+        del fields["package"]
+    assert rig.post(SUBMIT, fields) == REFUSAL
+    assert rig.log == []  # no record, no store call
+    assert rig.submit(session) == REFUSAL  # replay refused
+
+
+def test_a_body_over_the_http_limit_is_refused_unread_and_burns_nothing(rig):
+    session = rig.asserted()
+    big = json.dumps({"session": session, "package": "A" * 20000}).encode()
+    assert rig.call("POST", SUBMIT, big) == REFUSAL
+    assert rig.log == []
+    assert ok(rig.submit(session)) == {"result": "unsealed"}  # the same session still works

@@ -19,7 +19,7 @@ from .public_http import PAGE_DIR, page_context
 from .service import INSTALLER, ApprovalService, ServiceConfig, VolumeUnusable
 from .state import Owner
 from .state_io import RecoveryPending, StateCorrupt, VolumeInUse
-from .store_client import StoreClient
+from .store_client import StoreClient, valid_store_url
 
 REFUSAL = "refusing to start: a volume, the catalogue or the audit owner's record isn't usable"
 PAGE_TLS_REFUSAL = "refusing to start: the page's certificate or key isn't usable"
@@ -74,6 +74,8 @@ def build(argv: list[str] | None = None, review: Review | None = None,
     unseal = (args.unseal_key_file, args.store_url, args.store_ca_file)
     if any(unseal) and not all(unseal):
         flags.error("--unseal-key-file, --store-url and --store-ca-file go together")
+    if args.store_url and not valid_store_url(args.store_url):
+        flags.error("--store-url must be an absolute https URL with no user, query or fragment")
     store = StoreClient(args.store_url, args.store_ca_file) if all(unseal) else None
     config = ServiceConfig(
         args.state_dir, args.counter_dir, args.catalogue_dir, args.static_dir, args.rp_id,

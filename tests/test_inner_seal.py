@@ -1,4 +1,10 @@
-"""The inner package: the library's HPKE seal and open, checked against RFC 9180 values."""
+"""The inner package: the library's HPKE seal and open.
+
+The library takes no associated data, and the published HPKE test vectors all use some, so no
+published vector runs through the library as it is. The proof is two independent codes that
+agree. The code that the published vector checks (the outer seal's key schedule) seals a package
+with the inner `info` and empty associated data, and the library opens it.
+"""
 
 import os
 
@@ -10,7 +16,8 @@ from cryptography.hazmat.primitives.hpke import AEAD, KDF, KEM, Suite
 from dmf_init.approval.copy_seal import _encapsulate, _key_schedule
 from dmf_init.approval.inner_seal import INFO, InnerError, open_inner, public_of, seal_inner
 
-# The CFRG HPKE test vector for DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM, base mode.
+# Public test values, not secrets: the CFRG HPKE test vector for DHKEM(X25519, HKDF-SHA256),
+# HKDF-SHA256, AES-256-GCM, base mode.
 V_INFO = bytes.fromhex("4f6465206f6e2061204772656369616e2055726e")
 V_SK_E = bytes.fromhex("179d4b53b6365c45b600c4163b61d95cbc2f4d9e36f1695558dce265ab8bab11")
 V_PK_R = bytes.fromhex("430f4b9859665145a6b1ba274024487bd66f03a2dd577d7753c68d7d7d00c00c")
@@ -24,7 +31,7 @@ V_CT = bytes.fromhex("e5d84cd531cfb583096e7cfa9641bd3079cf3a91cda813c52deb5f512b
 SHARE = os.urandom(32).hex().encode()  # made at run time, never a fixture
 
 
-def test_the_key_schedule_matches_the_published_vector_for_this_suite():
+def test_the_outer_key_schedule_matches_a_published_vector_for_this_suite():
     enc, shared = _encapsulate(V_SK_E, V_PK_R)
     assert (enc, shared) == (V_ENC, V_SHARED)
     key, nonce = _key_schedule(shared, V_INFO)
@@ -33,7 +40,7 @@ def test_the_key_schedule_matches_the_published_vector_for_this_suite():
         "4265617574792069732074727574682c20747275746820626561757479"), V_AAD) == V_CT
 
 
-def test_the_library_opens_a_package_made_from_the_same_derivation_with_the_inner_info():
+def test_the_library_opens_what_the_vector_checked_code_seals_with_the_inner_info():
     private = os.urandom(32)
     enc, shared = _encapsulate(os.urandom(32), public_of(private))
     key, nonce = _key_schedule(shared, INFO)

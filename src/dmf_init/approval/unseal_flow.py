@@ -147,14 +147,16 @@ class UnsealFlow:
                 raise FlowRefused("state")
             flow.state = "used"
         try:
-            return {"result": self._unseal(flow, request.get("package"))}
+            return {"result": self._unseal(flow, request)}
         finally:
             with self._lock:
                 self._end(session_id)
 
-    def _unseal(self, flow: _Session, package: object) -> str:
+    def _unseal(self, flow: _Session, request: dict) -> str:
         assert self._setup is not None
-        sealed = self._package(package)
+        if set(request) != {"session", "package"}:  # the body is exactly these two fields
+            raise FlowRefused("package")
+        sealed = self._package(request["package"])
         private = self._private()
         if key_digest(public_of(private)) != flow.recipient:
             raise FlowRefused("key")
