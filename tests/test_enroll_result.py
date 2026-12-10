@@ -288,6 +288,7 @@ def test_a_result_call_on_a_live_removal_session_gets_the_uniform_refusal(h):  #
     request = {"session": session, "credential": CRED}
     assert ask(h, session) == REFUSAL
     assert at_flow(h, session, request) == "kind"
+    h.service.state.enroll(1, credential_record(SECOND_ID, "copy-of-b"), WHO)
     h.begin_removal(session, b64url(APPROVER_ID))
     assert ask(h, session, b64url(APPROVER_ID)) == REFUSAL
 

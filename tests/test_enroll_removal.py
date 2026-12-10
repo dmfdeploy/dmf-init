@@ -28,7 +28,7 @@ def test_a_removal_approved_by_another_passkey_takes_one_credential_and_its_copy
     session = h.later("remove")
     begun = h.begin_removal(session, A)
     assert begun["message"]["request_digest"] != DIGESTS["remove-approve"]  # A isn't 40..4f
-    assert begun["message"]["recipient"] == "" and begun["options"] == sorted([A, B])
+    assert begun["message"]["recipient"] == "" and begun["options"] == [B]
     answer = ok(h.finish_raw(session, "remove-approve", assertion_for(begun, SECOND_ID)))
     assert answer == {"result": "done", "registry_version": 3}
     after = h.registry()
@@ -65,8 +65,8 @@ def test_the_last_passkey_is_never_removed(h):  # case 22
     h.service.state.remove(2, A, B, WHO)
     assert h.enrolled_ids() == [B]
     session = h.later("remove")
-    begun = h.begin_removal(session, B)
-    assert h.finish_raw(session, "remove-approve", assertion_for(begun, SECOND_ID)) == REFUSAL
+    h.listed(session)
+    assert h.offer_raw(session, "remove-approve", credential=B) == REFUSAL
     assert h.enrolled_ids() == [B]
     assert [e["event"] for e in h.owner.entries].count("remove") == 1  # only the setup's
 

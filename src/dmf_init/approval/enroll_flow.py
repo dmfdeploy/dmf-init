@@ -368,7 +368,10 @@ class EnrollFlow(FlowCore):
         removing = unb64url(request["credential"], "credential")
         if removing not in registry.entries:
             raise FlowRefused("credential")
-        enr.removing, enr.options = removing, frozenset(registry.entries)
+        options = frozenset(registry.entries) - {removing}  # not the one removed
+        if not options:
+            raise FlowRefused("credential")
+        enr.removing, enr.options = removing, options
         digest = credential_digest("remove-approve", removing)
         step = Step("remove-approve", registry.version, digest)
         answer = self._messages.offer(enr, session_id, live.expires_at, step)

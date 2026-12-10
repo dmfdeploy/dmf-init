@@ -27,7 +27,6 @@ const REMOVED = "The passkey was removed.";
 const LAST = "The last passkey can't be removed. Add a passkey first.";
 const PENDING = "This change hasn't finished yet. Keep this screen open and tap 'Try again', and don't start a new session until you know the result.";
 const NO_PASSKEY = `The prompt returned no passkey. Try again, or use a device that has a passkey for ${RP_ID}.`;
-const OWN = "A passkey can't remove itself, so if you chose this device's own passkey, use another device.";
 const BYTES = fromB64url(CREDENTIAL_ID);
 
 const texts = (page) => page.buttons().map((b) => b.textContent);
@@ -255,9 +254,9 @@ test("a refused listing shows W12 and nothing else, and a list outside its shape
   }
 });
 
-test("W12 in a removal shows the refusal's short line and keeps the sentence about this device's own passkey in the detail", () => {
-  assert.equal(TEXT.removeRefused, "The service refused this step. Don't start a new session until you know the result.");
-  assert.equal(TEXT.removeRefusedDetail, `${OWN} If this repeats, ask the person who runs the installation.`);
+test("W12 in a removal shows the refusal's short line and gives the reason about the passkey's own removal in the headline", () => {
+  assert.equal(TEXT.removeRefused, "The service refused this step. A passkey can't approve its own removal, so use another device.");
+  assert.equal(TEXT.removeRefusedDetail, "Don't start a new session until you know the result. If this repeats, ask the person who runs the installation.");
 });
 
 test("R1 ends with W2's text at the 10 minutes by the page's clock, sends nothing more and leaves no timer", async () => {
