@@ -254,9 +254,9 @@ test("a refused listing shows W12 and nothing else, and a list outside its shape
   }
 });
 
-test("W12 in a removal shows the refusal's short line and gives the reason about the passkey's own removal in the headline", () => {
-  assert.equal(TEXT.removeRefused, "The service refused this step. A passkey can't approve its own removal, so use another device.");
-  assert.equal(TEXT.removeRefusedDetail, "Don't start a new session until you know the result. If this repeats, ask the person who runs the installation.");
+test("W12 in a removal shows the refusal's short line and its detail", () => {
+  assert.equal(TEXT.removeRefused, "The service refused this step. Don't start a new session until you know the result.");
+  assert.equal(TEXT.removeRefusedDetail, "If this repeats, ask the person who runs the installation.");
 });
 
 test("R1 ends with W2's text at the 10 minutes by the page's clock, sends nothing more and leaves no timer", async () => {
