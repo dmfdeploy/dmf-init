@@ -315,11 +315,15 @@ def test_a_passkey_with_no_stored_copy_ends_the_session_at_the_tap(tmp_path):
         rig.close()
 
 
-@pytest.mark.parametrize("body", [{"extra": 1}, {"package": None}, {}])
-def test_a_submit_body_that_is_not_exactly_session_and_package_uses_the_session_up(rig, body):
+@pytest.mark.parametrize("change", ["extra field", "package is null", "package is missing"])
+def test_a_submit_body_that_is_not_exactly_session_and_package_uses_the_session_up(rig, change):
     session = rig.asserted()
-    fields = {"session": session, "package": rig.package(), **body}
-    if body.get("package", 0) is None or body == {}:
+    fields = {"session": session, "package": rig.package()}
+    if change == "extra field":
+        fields["extra"] = 1
+    elif change == "package is null":
+        fields["package"] = None
+    else:
         del fields["package"]
     assert rig.post(SUBMIT, fields) == REFUSAL
     assert rig.log == []  # no record, no store call
