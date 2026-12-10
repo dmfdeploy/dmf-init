@@ -59,6 +59,14 @@ def _approve(ctx: Ceremony) -> None:
     _require(ctx, registry_version=ctx.registry.version)
 
 
+def _unseal(ctx: Ceremony) -> None:
+    if ctx.fields["recipient"] == "":
+        raise Refusal("purpose", "an unseal needs the service's key digest as its recipient")
+    digest = request_digest("unseal", {})
+    _require(ctx, entry="unseal", policy_sha256=ZERO_POLICY, request_digest=digest,
+             registry_version=ctx.registry.version)
+
+
 def _register(ctx: Ceremony) -> None:
     _fixed(ctx, request_digest("register", {}), ctx.registry.version, "")
 
@@ -94,6 +102,7 @@ _RULES: dict[str, Callable[[Ceremony], None]] = {
     "bind": _bind,
     "enroll-approve": _enroll_approve,
     "remove-approve": _remove_approve,
+    "unseal": _unseal,
 }
 
 

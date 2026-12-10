@@ -99,9 +99,9 @@ def test_a_listed_line_runs_the_step_with_the_inventory_page_name(
     seen: dict[str, Any] = {}
 
     def fake_first_step(
-        run: Any, client: Any, page_name: str, clock: Any, sleep: Any
+        run: Any, client: Any, first: Any, clock: Any, sleep: Any
     ) -> TaskOutcome:
-        seen.update(run=run, page_name=page_name, clock=clock, sleep=sleep)
+        seen.update(run=run, page_name=first.page_name, clock=clock, sleep=sleep)
         return TaskOutcome("ok", "enrolled")
 
     monkeypatch.setattr(bootstrap_steps, "run_first_step", fake_first_step)

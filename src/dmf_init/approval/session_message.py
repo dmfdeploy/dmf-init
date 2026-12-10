@@ -19,7 +19,8 @@ MAX_INTEGER = 2**53 - 1
 MAX_PARAMS = 32
 MAX_RP_ID_CHARS = 253
 
-PURPOSES = frozenset({"approve", "register", "bind", "enroll-approve", "remove-approve"})
+PURPOSES = frozenset(
+    {"approve", "register", "bind", "enroll-approve", "remove-approve", "unseal"})
 
 _ENTRY = r"[a-z0-9-]{1,64}"
 _HEX64 = r"[0-9a-f]{64}"
@@ -84,7 +85,7 @@ def _recipient(value: Any) -> None:
 
 def _purpose(value: Any) -> None:
     if type(value) is not str or value not in PURPOSES:
-        _refuse("purpose is not one of the five allowed")
+        _refuse("purpose is not one of the six allowed")
 
 
 def _rp_id(value: Any) -> None:

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import threading
+import unicodedata
 from pathlib import Path
 
 from .chain import AuditLog
@@ -19,7 +21,11 @@ from .schema import AuditSchemaError
 ROUTES: dict[str, tuple[str, tuple[str, ...]]] = {
     "/v1/enroll": ("enroll", ("claimed",)),
     "/v1/remove": ("remove", ()),
+    "/v1/unseal": ("unseal", ()),
 }
+UNSEAL = "/v1/unseal"
+UNSEAL_KEYS = {"correlation_id", "credential_id", "uv", "asserted_at", "claimed"}
+MAX_SUBJECT_BYTES = 255
 REQUIRED = ("request_id", "credential_id", "reason")
 ACTOR = "approval-service"
 LOCK_NAME = "owner.lock"  # not `.lock`: AuditLog takes that one for each append
@@ -42,6 +48,34 @@ def entry_from(route: str, body: object) -> dict | None:
     if not set(REQUIRED) <= set(body) <= {*REQUIRED, *optional}:
         return None
     return {**body, "event": event, "actor": ACTOR}
+
+
+def valid_subject(value: object) -> bool:
+    """A console identity as the record keeps it: 1 to 255 UTF-8 bytes, no control character."""
+    if not isinstance(value, str) or any(unicodedata.category(c) == "Cc" for c in value):
+        return False
+    try:
+        return 0 < len(value.encode("utf-8")) <= MAX_SUBJECT_BYTES
+    except UnicodeEncodeError:  # a lone surrogate has no UTF-8 form
+        return False
+
+
+def unseal_entry(body: object) -> dict | None:
+    """Build the `unseal` entry, or None if the body isn't exactly its five fields. The service
+    sends `correlation_id`, and the record keeps it as `request_id`."""
+    if not isinstance(body, dict) or set(body) != UNSEAL_KEYS:
+        return None
+    claimed = body["claimed"]
+    ok = isinstance(body["correlation_id"], str) and isinstance(body["credential_id"], str)
+    ok = ok and re.fullmatch(r"[0-9a-f]{32}", body["correlation_id"]) is not None
+    ok = ok and re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", body["credential_id"]) is not None
+    ok = ok and type(body["uv"]) is bool and type(body["asserted_at"]) is int
+    ok = ok and isinstance(claimed, dict) and set(claimed) == {"subject", "source"}
+    ok = ok and claimed["source"] == "console" and valid_subject(claimed["subject"])
+    if not ok:
+        return None
+    rest = {k: v for k, v in body.items() if k != "correlation_id"}
+    return {**rest, "request_id": body["correlation_id"], "event": "unseal", "actor": ACTOR}
 
 
 class AuditOwner:
@@ -67,12 +101,15 @@ class AuditOwner:
         A broken record or a failed write raises AuditWriteError: an unknown outcome, never a
         refusal, because it proves nothing about an earlier try.
         """
-        entry = entry_from(route, body)
+        entry = unseal_entry(body) if route == UNSEAL else entry_from(route, body)
         if entry is None:
             return {"result": "refused"}
+        # An unseal is never deduplicated: each one is its own entry, and a failed write is
+        # never retried here.
+        write = self._log.require_written if route == UNSEAL else self._log.write_once
         try:
             with self._mutex:
-                stored = self._log.write_once(entry)
+                stored = write(entry)
         except (AppendRefused, AuditSchemaError):
             return {"result": "refused"}
         return {"result": "written", "seq": stored["seq"], "hash": stored["hash"]}

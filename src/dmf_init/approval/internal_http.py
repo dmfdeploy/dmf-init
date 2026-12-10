@@ -39,6 +39,7 @@ from ..audit.owner_http import Review, denied_status
 from ..deadline import read_exactly, start_deadline
 from .approve_flow import ApproveFlow, BadRequest, ExecutorUnavailable, FlowRefused
 from .enroll_flow import EnrollFlow
+from .unseal_flow import UnsealFlow
 
 AUDIENCE = "approval-service"
 MAX_BODY = 16 * 1024
@@ -108,7 +109,11 @@ class InternalHandler(BaseHTTPRequestHandler):
         self._reply(202 if answer.get("result") == "unknown" else 200, answer)
 
     def _create(self, request: dict) -> dict:
-        """The console starts an approval, a later enrollment or a removal."""
+        """The console starts an approval, a later enrollment, a removal or an unseal."""
+        if request.get("entry") == "unseal":
+            if set(request) != {"entry", "subject"}:
+                raise BadRequest("an unseal takes the console user's name and nothing else")
+            return self.server.unseal.create(request["subject"])
         if not {"entry"} <= set(request) <= FIELDS:
             raise BadRequest("the body isn't an entry and its parameters")
         if request["entry"] in ("enroll", "remove"):
@@ -169,11 +174,11 @@ class InternalServer(ThreadingHTTPServer):
     def __init__(
         self,
         address: tuple[str, int],
-        flows: tuple[ApproveFlow, EnrollFlow],
+        flows: tuple[ApproveFlow, EnrollFlow, UnsealFlow],
         review: Review,
         usernames: tuple[str, str],
     ) -> None:
         super().__init__(address, InternalHandler)
-        self.flow, self.enrollment = flows
+        self.flow, self.enrollment, self.unseal = flows
         self.review = review
         self.username, self.installer = usernames

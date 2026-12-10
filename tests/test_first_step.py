@@ -23,7 +23,8 @@ from dmf_init.approval.bootstrap_client import (
     Unusable,
 )
 from dmf_init.approval.copy_seal import SealError
-from dmf_init.approval.first_step import run_first_step
+from dmf_init.approval.first_step import FirstCopy, run_first_step
+from dmf_init.approval.unseal_key import NO_SHARE, InnerRefused
 from dmf_init.main import _resume_cursor_path, make_resume_journal_fn
 from dmf_init.orchestrate import (
     COMPARE_PAUSE_ID,
@@ -35,6 +36,8 @@ from dmf_init.orchestrate import (
 )
 
 PAGE = "approve.example.test"
+INNER = b"inner package stand-in"
+FIRST = FirstCopy(PAGE, lambda: INNER)
 
 
 def caps(first_passkey="none", names=("first-enrollment",)):
@@ -121,7 +124,7 @@ def evidence(tmp_path_factory):
 def ending(client, run, clock=None):
     clock = clock or Clock()
     try:
-        return run_first_step(run, client, PAGE, clock, clock.sleep).reason
+        return run_first_step(run, client, FIRST, clock, clock.sleep).reason
     except TaskFailed as failed:
         return failed.reason
 
@@ -403,7 +406,7 @@ def test_row_24(evidence):  # an unexpected exception: the word and the class na
         setattr(client, call, lambda *a: (_ for _ in ()).throw(RuntimeError(SECRET_TEXT)))
         run = FakeRun(MATCH)
         with pytest.raises(TaskFailed) as raised:
-            run_first_step(run, client, PAGE, Clock(), Clock().sleep)
+            run_first_step(run, client, FIRST, Clock(), Clock().sleep)
         return raised.value
     before, after = failing("credential"), failing("confirm")
     assert (before.reason, before.exception) == ("check-stopped", "RuntimeError")
@@ -414,7 +417,7 @@ def test_row_24(evidence):  # an unexpected exception: the word and the class na
 def run_in_engine(client, answers, **options):
     clock = Clock()
     run = BootstrapRun(run_id="r", steps=[TaskStep(
-        "approval", lambda r: run_first_step(r, client, PAGE, clock, clock.sleep),
+        "approval", lambda r: run_first_step(r, client, FIRST, clock, clock.sleep),
         (SERVICE_WAIT_PAUSE_ID, COMPARE_PAUSE_ID))], **options)
     worker = threading.Thread(target=run_worker, args=(run,), daemon=True)
     worker.start()
@@ -472,7 +475,7 @@ def test_a_full_run_against_the_service_shows_no_secret_in_any_event(tmp_path):
             h.bound(seen[0]["session"], code=seen[0]["code"])
 
     run = BootstrapRun(run_id="r", steps=[TaskStep(
-        "approval", lambda r: run_first_step(r, BootstrapClient(transport), PAGE, clock, sleep),
+        "approval", lambda r: run_first_step(r, BootstrapClient(transport), FIRST, clock, sleep),
         (SERVICE_WAIT_PAUSE_ID, COMPARE_PAUSE_ID))])
     worker = threading.Thread(target=run_worker, args=(run,), daemon=True)
     worker.start()
@@ -806,7 +809,7 @@ def test_each_path_of_an_ending_emits_its_one_fixed_line_before_the_ending(
     client, run, clock = build(evidence)
     clock = clock or Clock()
     try:
-        reason = run_first_step(run, client, PAGE, clock, clock.sleep).reason
+        reason = run_first_step(run, client, FIRST, clock, clock.sleep).reason
     except TaskFailed as failed:
         reason = failed.reason
     events_at_ending = list(run.events)
@@ -827,7 +830,7 @@ def test_the_log_line_of_a_run_is_emitted_before_the_step_returns_its_ending(evi
     client, run = script(evidence, confirm=[REFUSED]), FakeRun(MATCH)
     run.emit = lambda event: order.append(("emit", event["line"]))
     try:
-        run_first_step(run, client, PAGE, Clock(), Clock().sleep)
+        run_first_step(run, client, FIRST, Clock(), Clock().sleep)
     except TaskFailed:
         order.append(("raised", None))
     assert [kind for kind, _ in order] == ["emit", "raised"]
@@ -844,3 +847,32 @@ def test_no_event_of_a_run_holds_its_code_session_or_fingerprint(evidence):
         assert log_lines(run)
         for secret in secrets:
             assert secret not in str(run.events)
+
+
+def test_the_first_copy_holds_the_inner_package_and_not_test_bytes(evidence, monkeypatch):
+    sealed, real = [], first_step.seal_copy
+    monkeypatch.setattr(first_step, "seal_copy", lambda *a: sealed.append(a[2]) or real(*a))
+    assert ending(script(evidence), FakeRun(MATCH)) == "enrolled"
+    assert sealed == [INNER]
+
+
+def test_no_inner_package_stops_the_step_before_the_first_confirmation(evidence):
+    def refuse():
+        raise InnerRefused(NO_SHARE)
+
+    client, run, clock = script(evidence), FakeRun(MATCH), Clock()
+    with pytest.raises(TaskFailed) as failed:
+        run_first_step(run, client, FirstCopy(PAGE, refuse), clock, clock.sleep)
+    assert failed.value.reason == "check-stopped"
+    assert "confirm" not in client.names()
+
+
+@pytest.mark.parametrize("field", ["pending", "enrolled"])
+def test_a_pending_or_enrolled_copy_never_makes_an_inner_package(evidence, field):
+    made = []
+    first = FirstCopy(PAGE, lambda: made.append(1) or INNER)
+    clock = Clock()
+    with pytest.raises(TaskFailed) if field == "pending" else pytest.MonkeyPatch.context():
+        run_first_step(FakeRun(), script(evidence, capabilities=[caps(field)]), first, clock,
+                       clock.sleep)
+    assert made == []

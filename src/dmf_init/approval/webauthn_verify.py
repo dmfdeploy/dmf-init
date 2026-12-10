@@ -43,7 +43,7 @@ from .webauthn_types import (
     Verified,
 )
 
-ASSERTION_PURPOSES = frozenset({"approve", "enroll-approve", "remove-approve"})
+ASSERTION_PURPOSES = frozenset({"approve", "enroll-approve", "remove-approve", "unseal"})
 ENROLLMENT_STATES = frozenset({"open"})
 ASSERTION_STATES = frozenset({"pending"})
 

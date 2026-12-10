@@ -31,6 +31,7 @@ from .limits import Limits
 from .public_http import PublicServer
 from .sessions import SessionTable
 from .state import ApprovalState, Owner
+from .unseal_flow import Store, UnsealFlow, UnsealSetup
 
 INSTALLER = "system:serviceaccount:dmf-approval:approval-installer"
 
@@ -55,6 +56,8 @@ class ServiceConfig:
     internal_address: tuple[str, int] = ("0.0.0.0", 8080)
     installer_username: str = INSTALLER  # who may start and confirm a first enrollment (G5)
     page_tls: ssl.SSLContext | None = None  # the page listener's TLS context, or plain
+    unseal_key_file: Path | None = None  # the service's key; with `store`, it enables unseal
+    store: Store | None = None
 
 
 class ApprovalService:
@@ -83,12 +86,17 @@ class ApprovalService:
         site = Site(config.rp_id, config.origin, clock)
         flow = ApproveFlow(self.state, table, catalogue, site, executor)
         enrollment = EnrollFlow(self.state, table, site)
+        setup = None
+        if config.unseal_key_file is not None and config.store is not None:
+            setup = UnsealSetup(config.unseal_key_file, owner, config.store)
+        unseal = UnsealFlow(self.state, table, site, setup)
         limits = Limits(self._counter, clock)
         try:
-            self.public = PublicServer(config.public_address, (flow, enrollment), table, limits,
+            flows = (flow, enrollment, unseal)
+            self.public = PublicServer(config.public_address, flows, table, limits,
                                        config.static_dir)
             self.public.page_tls = config.page_tls
-            self.internal = InternalServer(config.internal_address, (flow, enrollment), review,
+            self.internal = InternalServer(config.internal_address, flows, review,
                                            (config.console_username, config.installer_username))
         except BaseException:
             self.close()

@@ -55,6 +55,8 @@ def executor(session_id: str) -> str:
 
 
 class Harness:
+    config_extra: dict = {}  # more `ServiceConfig` fields, set by a subclass
+
     def __init__(self, tmp_path: Path, *, catalogue: Path | None = None, credential=CREDENTIAL,
                  executor_for=executor, state_dir: Path | None = None) -> None:
         self.closed = False
@@ -73,7 +75,7 @@ class Harness:
         self.identity = {"username": CONSOLE, "audiences": ["approval-service"]}
         config = ServiceConfig(
             state_dir or tmp_path / "state", tmp_path / "counter", catalogue, PAGE, RP_ID, ORIGIN,
-            CONSOLE, ("127.0.0.1", 0), ("127.0.0.1", 0))
+            CONSOLE, ("127.0.0.1", 0), ("127.0.0.1", 0), **self.config_extra)
         self.service = ApprovalService(config, self.review, self.owner, clock=self.clock,
                                        executor=executor_for)
         if credential is not None:
