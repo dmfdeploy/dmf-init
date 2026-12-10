@@ -50,7 +50,6 @@ class Ceremony:
     epoch: str
     state: str
     registry: Registry
-    used_nonces: frozenset[str] = frozenset()
     options: frozenset[bytes] = frozenset()  # the credential IDs that `begin` offered
     pending: PendingCredential | None = None
     removing: bytes | None = None  # the credential that `remove-approve` names

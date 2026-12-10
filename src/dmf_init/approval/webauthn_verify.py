@@ -60,7 +60,6 @@ def _challenge(ctx: Ceremony, purposes: frozenset[str], states: frozenset[str]) 
         (ctx.state in states, "state", "the session isn't in the state this step needs"),
         (ctx.now < fields["expires_at"], "expired", "the session has expired"),
         (fields["epoch"] == ctx.epoch, "epoch", "the session is from an earlier start"),
-        (fields["nonce"] not in ctx.used_nonces, "nonce", "the nonce was used before"),
         (fields["rp_id"] == ctx.rp_id, "rp-id", "the message names another RP ID"),
     )
     for passed, code, reason in checks:

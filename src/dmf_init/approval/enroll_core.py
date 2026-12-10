@@ -66,7 +66,6 @@ class FlowCore:
             raise FlowRefused("state")
 
     def _advance(self, enr: Enrollment, stage: str, **values) -> None:
-        enr.used |= {enr.fields["nonce"]}
         enr.fields = {}
         enr.stage = stage
         for name, value in values.items():

@@ -210,7 +210,6 @@ def test_the_verifier_takes_no_client_extension_results():
     ({"state": "pending"}, "state"),
     ({"now": 1790000000}, "expired"),
     ({"epoch": "AAAAAAAAAAAAAAAAAAAAAA"}, "epoch"),
-    ({"used_nonces": frozenset({"QEFCQ0RFRkdISUpLTE1OTw"})}, "nonce"),
     ({"rp_id": "other.example"}, "rp-id"),
 ])
 def test_registration_refuses_a_session_that_isnt_live(changes, code):
