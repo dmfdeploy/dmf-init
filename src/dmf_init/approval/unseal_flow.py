@@ -31,10 +31,12 @@ from .approve_flow import (
     FlowRefused,
     Site,
     b64url,
+    message_fields,
     parse_assertion,
     registry_view,
     short_code,
     unb64url,
+    verified_copy,
 )
 from .inner_seal import InnerError, open_inner, public_of
 from .session_message import SessionMessageRefused, challenge, encode, request_digest
@@ -42,8 +44,6 @@ from .sessions import SessionTable
 from .state import ApprovalState, Owner
 from .webauthn_cbor import Refusal
 from .webauthn_purpose import ZERO_POLICY, key_digest
-from .webauthn_types import Ceremony
-from .webauthn_verify import verify_assertion
 
 MAX_PACKAGE_CHARS = 400
 MIN_PACKAGE_BYTES = 32 + 16
@@ -113,13 +113,10 @@ class UnsealFlow:
                 raise FlowRefused("state")
             if registry.version != session.registry_version:
                 raise FlowRefused("registry")
-            fields = {
-                "v": 1, "purpose": "unseal", "session": session_id, "epoch": self._epoch,
-                "entry": "unseal", "policy_sha256": ZERO_POLICY,
-                "request_digest": request_digest("unseal", {}), "rp_id": self._site.rp_id,
-                "registry_version": registry.version, "recipient": flow.recipient,
-                "nonce": b64url(self._site.random(16)), "expires_at": int(session.expires_at),
-            }
+            fields = message_fields(
+                self._site, self._epoch, session, flow.recipient, registry.version,
+                purpose="unseal", entry="unseal", policy_sha256=ZERO_POLICY,
+                request_digest=request_digest("unseal", {}))
             try:
                 digest = challenge(encode(fields))
             except SessionMessageRefused:
@@ -133,19 +130,11 @@ class UnsealFlow:
         assertion = parse_assertion(response)
         with self._lock:
             _, flow = self._live(session_id)
-            registry, copies = registry_view(self._state.registry())
-            ctx = Ceremony(fields=flow.fields, origin=self._site.origin, rp_id=self._site.rp_id,
-                           now=int(self._site.clock()), epoch=self._epoch, state=flow.state,
-                           registry=registry, options=flow.options)
-            try:
-                verified = verify_assertion(ctx, assertion)
-            except Refusal as refusal:
-                raise FlowRefused(refusal.code) from None
-            copy = copies.get(verified.credential_id)
+            credential, copy = verified_copy(self._state, self._site, self._epoch, flow,
+                                             assertion)
             if copy is None:
                 self._end(session_id)
                 raise FlowRefused("no-copy")
-            credential = verified.credential_id
             flow.state, flow.credential_id = "asserted", credential
             flow.asserted_at = int(self._site.clock())
             return {"copy": copy}
