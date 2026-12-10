@@ -1,7 +1,9 @@
 """The install's first approval passkey step, one test for each row of the case table
 (row D11, part 2b2). Row 1, the skip, is not in this file."""
 
+import base64
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -10,9 +12,10 @@ import pytest
 from approval_service_support import ok
 from bootstrap_http_support import http_transport
 from enroll_support import Enroller, shown
+from test_unseal_key import Cluster
 from webauthn_support import CRED_ID
 
-from dmf_init.approval import first_step
+from dmf_init.approval import first_step, unseal_key
 from dmf_init.approval.bootstrap_client import (
     BootstrapClient,
     BootstrapRecord,
@@ -24,7 +27,7 @@ from dmf_init.approval.bootstrap_client import (
 )
 from dmf_init.approval.copy_seal import SealError
 from dmf_init.approval.first_step import FirstCopy, run_first_step
-from dmf_init.approval.unseal_key import NO_SHARE, InnerRefused
+from dmf_init.approval.unseal_key import NO_SHARE, InnerRefused, first_copy_inner
 from dmf_init.main import _resume_cursor_path, make_resume_journal_fn
 from dmf_init.orchestrate import (
     COMPARE_PAUSE_ID,
@@ -145,7 +148,7 @@ def test_row_03(evidence):  # not listed, or no usable answer: pause, resume ask
     run = FakeRun({}, {}, {}, MATCH)
     assert ending(client, run) == "enrolled"
     assert run.pauses[:3] == [(SERVICE_WAIT_PAUSE_ID, {}, None, None)] * 3
-    assert client.names().count("capabilities") == 4
+    assert client.names().count("capabilities") == 5  # the last read is the one before sealing
 
 
 @pytest.mark.parametrize("error", [NOT_AUTH, REFUSED])
@@ -625,15 +628,19 @@ def test_a_first_read_without_first_enrollment_pauses_whatever_the_field_says(ev
 
 
 def test_a_two_key_answer_keeps_the_service_wait_pause(evidence):
-    answers = [(200, {"version": 1, "capabilities": ["first-enrollment"]}),
-               (200, {"version": 1, "capabilities": ["first-enrollment"],
-                      "first_passkey": "none"})]
+    full = (200, {"version": 1, "capabilities": ["first-enrollment"], "first_passkey": "none"})
+    answers = [(200, {"version": 1, "capabilities": ["first-enrollment"]}), full, full]
     client = script(evidence)
     client.capabilities = BootstrapClient(lambda route, body: answers.pop(0)).capabilities
     run = FakeRun({}, MATCH)
     assert ending(client, run) == "enrolled"
     assert [p[0] for p in run.pauses][:1] == [SERVICE_WAIT_PAUSE_ID]
     assert client.names()[0] == "start"
+
+
+def reads(site, *tail):
+    """The service's answers at a site: the first confirmation also has the read before sealing."""
+    return [CAPS, *([CAPS] if site == "first-confirmation" else []), *tail]
 
 
 REREAD_SITES = {  # the call that is refused, the pause answers, the word of the refusal
@@ -652,10 +659,10 @@ REREAD_SITES = {  # the call that is refused, the pause answers, the word of the
 def test_a_refused_start_or_first_confirmation_409_then_enrolled_or_pending_ends_with_that_word(
         evidence, site, value, word, line):
     answers, pauses, _, _ = REREAD_SITES[site]
-    client = script(evidence, capabilities=[CAPS, caps(value)], **answers)
+    client = script(evidence, capabilities=reads(site, caps(value)), **answers)
     run = FakeRun(*pauses)
     assert ending(client, run) == word
-    assert client.names().count("capabilities") == 2
+    assert client.names().count("capabilities") == len(reads(site, 0))
     assert client.names()[-1] == "capabilities"
     assert log_lines(run) == [line]
 
@@ -666,25 +673,25 @@ def test_a_refused_start_or_first_confirmation_409_then_enrolled_or_pending_ends
 def test_a_refused_start_or_first_confirmation_409_then_none_or_a_failed_read_keeps_the_word(
         evidence, site, reread):
     answers, pauses, word, line = REREAD_SITES[site]
-    client = script(evidence, capabilities=[CAPS, reread], **answers)
+    client = script(evidence, capabilities=reads(site, reread), **answers)
     run = FakeRun(*pauses)
     assert ending(client, run) == word
-    assert client.names().count("capabilities") == 2
+    assert client.names().count("capabilities") == len(reads(site, 0))
     assert log_lines(run) == [line]
 
 
 def test_the_read_after_a_409_on_the_first_confirmation_makes_no_clock_check(evidence):
     clock = Clock()
-    client = script(evidence, capabilities=[CAPS, caps("enrolled")], confirm=[REFUSED])
+    client = script(evidence, capabilities=[CAPS, CAPS, caps("enrolled")], confirm=[REFUSED])
     slow_call(client, "confirm", 1, 600, clock)  # the refusal returns at the deadline
     assert ending(client, FakeRun(MATCH), clock) == "enrolled"
     assert client.names()[-1] == "capabilities"
 
 
 def test_a_first_confirmation_refused_with_401_asks_nothing_more(evidence):
-    client = script(evidence, capabilities=[CAPS, caps("enrolled")], confirm=[NOT_AUTH])
+    client = script(evidence, capabilities=[CAPS, CAPS, caps("enrolled")], confirm=[NOT_AUTH])
     assert ending(client, FakeRun(MATCH)) == "refused-before-confirm"
-    assert client.names().count("capabilities") == 1
+    assert client.names().count("capabilities") == 2  # the start and the read before sealing
 
 
 def late_confirm_refusal(evidence, error):
@@ -876,3 +883,33 @@ def test_a_pending_or_enrolled_copy_never_makes_an_inner_package(evidence, field
         run_first_step(FakeRun(), script(evidence, capabilities=[caps(field)]), first, clock,
                        clock.sleep)
     assert made == []
+
+
+@pytest.mark.parametrize("answers, word", [
+    ([CAPS, caps("pending")], "change-pending"), ([CAPS, caps("enrolled")], "enrolled"),
+    ([CAPS, LOST], "no-answer-before-confirm")])
+def test_the_service_is_asked_again_right_before_the_inner_package(evidence, answers, word):
+    made = []
+    clock, client = Clock(), script(evidence, capabilities=list(answers))
+    first = FirstCopy(PAGE, lambda: made.append(1) or INNER)
+    try:
+        reason = run_first_step(FakeRun(MATCH), client, first, clock, clock.sleep).reason
+    except TaskFailed as failed:
+        reason = failed.reason
+    assert reason == word
+    assert made == [] and "confirm" not in client.names()
+
+
+def test_a_state_read_that_fails_makes_no_new_key_when_a_record_exists_and_the_secret_is_gone(
+        evidence, tmp_path):
+    cluster = Cluster()
+    record = tmp_path / unseal_key.UNSEAL_PUBLIC_KEY_FILE
+    record.write_text(base64.b64encode(bytes(32)).decode())
+    keys = tmp_path / "openbao-keys.json"
+    keys.write_text(json.dumps({"unseal_keys_hex": [os.urandom(32).hex()]}))
+    first = FirstCopy(PAGE, lambda: first_copy_inner(cluster, keys, record, True))
+    clock, client = Clock(), script(evidence, capabilities=[CAPS, LOST])
+    with pytest.raises(TaskFailed):
+        run_first_step(FakeRun(MATCH), client, first, clock, clock.sleep)
+    assert cluster.calls == [] and cluster.secret is None
+    assert record.read_text() == base64.b64encode(bytes(32)).decode()

@@ -1,18 +1,19 @@
 """The inner package for the first passkey copy: the install's unseal share, sealed to a key
-that only the approval service holds.
+that the approval service reads from a Kubernetes Secret.
 
-The installer reads the one share, makes the key pair, creates the key's Secret with
-`kubectl create` (never `apply`, so a second create can't replace a key that copies were sealed
-to) and seals the share to the Secret's public half. If the Secret exists, its key is the one to
-seal to. If no key can be read after a create that failed or gave no answer, the installer
-stops. A refusal raises `InnerRefused` with a fixed line that holds no value from the share,
-the key or the cluster.
+The installer reads the one share, makes the key pair, writes the public half into the env's
+directory, where the recovery package carries it, creates the key's Secret with `kubectl create`
+(never `apply`, so a second create can't replace a key that copies were sealed to) and seals the
+share to that public key. It seals only to a key that the record and the Secret agree on. A refusal
+raises `InnerRefused` with a fixed line that holds no value from the share, the key or the
+cluster.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import secrets
 import shlex
@@ -24,6 +25,7 @@ from .inner_seal import KEY_BYTES, public_of, seal_inner
 
 SECRET = "approval-unseal-key"
 FIELD = "private-key"
+UNSEAL_PUBLIC_KEY_FILE = "approval-unseal-public-key"  # in the env directory
 NAMESPACE = "dmf-approval"
 KUBECTL = ["sudo", "-n", "kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml", "-n", NAMESPACE]
 NO_SHARE = "the installer found no single unseal share to seal"
@@ -66,11 +68,16 @@ def _create(run_remote: Runner, private: bytes) -> bool:
     return done is not None and done.returncode == 0
 
 
-def _read(run_remote: Runner) -> bytes | None:
-    """The Secret's private key, or None when it is missing, unreadable or the wrong size."""
+MISSING = object()  # the cluster says the Secret doesn't exist
+
+
+def _read(run_remote: Runner):
+    """The Secret's private key, MISSING if the cluster says there is none, else None."""
     done = _kubectl(run_remote, "get", "secret", SECRET, "-o", f"jsonpath={{.data.{FIELD}}}")
-    if done is None or done.returncode != 0:
+    if done is None:
         return None
+    if done.returncode != 0:
+        return MISSING if "NotFound" in (done.stderr or "") else None
     try:
         raw = base64.b64decode(done.stdout.strip(), validate=True)
     except ValueError:
@@ -78,18 +85,50 @@ def _read(run_remote: Runner) -> bytes | None:
     return raw if len(raw) == KEY_BYTES else None
 
 
-def service_public_key(run_remote: Runner) -> bytes:
-    """The public half of the service's key. Makes the key if no Secret holds one yet."""
-    private = secrets.token_bytes(KEY_BYTES)
-    if _create(run_remote, private):
-        return public_of(private)
-    stored = _read(run_remote)  # it exists, or the create's answer was lost
-    if stored is None:
+def _recorded(record_file: Path) -> bytes | None:
+    try:
+        raw = base64.b64decode(record_file.read_text(encoding="ascii").strip(), validate=True)
+    except (OSError, ValueError):
+        return None
+    return raw if len(raw) == KEY_BYTES else None
+
+
+def _record(record_file: Path, public: bytes) -> None:
+    """Write the public key (not secret) where the recovery package carries it, atomically."""
+    temporary = record_file.with_name(record_file.name + ".tmp")
+    temporary.write_text(base64.b64encode(public).decode("ascii") + "\n", encoding="ascii")
+    os.replace(temporary, record_file)
+
+
+def service_public_key(run_remote: Runner, record_file: Path) -> bytes:
+    """The public half of the service's key, which the record in the env and the Secret share.
+
+    The record and the Secret must agree. A Secret with no record, a record that the Secret
+    doesn't match and a Secret that can't be read all stop the installer: it never seals to a key
+    that nothing independent confirms. Only when the cluster says the Secret is missing does it
+    make a new pair. It writes the record first, so a crash between the two steps leaves a record
+    for a key that no copy was ever sealed to. The caller has just confirmed that no copy exists.
+    """
+    stored, recorded = _read(run_remote), _recorded(record_file)
+    if isinstance(stored, bytes):
+        if recorded is None or public_of(stored) != recorded:
+            raise InnerRefused(NO_KEY)
+        return recorded
+    if stored is not MISSING:
         raise InnerRefused(NO_KEY)
-    return public_of(stored)
+    private = secrets.token_bytes(KEY_BYTES)
+    public = public_of(private)
+    _record(record_file, public)
+    if _create(run_remote, private):
+        return public
+    back = _read(run_remote)  # the create's answer was lost, or something else made the Secret
+    if not isinstance(back, bytes) or public_of(back) != public:
+        raise InnerRefused(NO_KEY)
+    return public
 
 
-def first_copy_inner(run_remote: Runner, keys_file: Path, single_share_profile: bool) -> bytes:
+def first_copy_inner(run_remote: Runner, keys_file: Path, record_file: Path,
+                     single_share_profile: bool) -> bytes:
     """The inner package for the first passkey copy."""
     share = read_share(keys_file, single_share_profile)
-    return seal_inner(service_public_key(run_remote), share)
+    return seal_inner(service_public_key(run_remote, record_file), share)

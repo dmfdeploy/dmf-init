@@ -280,6 +280,7 @@ class FirstEnrollment:
             self.record.notice = step
 
     def _first_send(self) -> str:
+        self._confirm_no_copy()
         try:
             self.copy = b64url(seal_copy(*self.keys, self.inner()))
         except InnerRefused as exc:
@@ -300,6 +301,14 @@ class FirstEnrollment:
         except BootstrapError:
             return self._settle("no-answer")
         return "done" if outcome.result == "done" else self._settle("not-finished")
+
+    def _confirm_no_copy(self) -> None:
+        """Ask the service right now. The key may be made or reused only while no copy is pending
+        or enrolled. An answer that doesn't come counts as a copy being there."""
+        try:
+            self._by_field(self.client.capabilities().first_passkey)
+        except BootstrapError:
+            raise self._no_answer("capabilities") from None
 
     def _settle(self, notice: str) -> str:
         """Ask the service once after a confirmation without a final answer. `notice` is the
