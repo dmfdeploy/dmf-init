@@ -61,7 +61,6 @@ class Enrollment:
     release: Release | None = None  # set when the approver's own copy was released
     secret: bytes | None = None  # the release's secret, kept until the session ends to compare
     fields: dict[str, Any] = field(default_factory=dict)  # the message of the step begun
-    used: frozenset[str] = frozenset()  # nonces of passed steps
     pending: PendingCredential | None = None
     evidence: Evidence | None = None
     options: frozenset[bytes] = frozenset()

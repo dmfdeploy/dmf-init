@@ -56,5 +56,5 @@ class Messenger:
         return Ceremony(
             fields=enr.fields, origin=self.site.origin, rp_id=self.site.rp_id,
             now=int(self.site.clock()), epoch=self.epoch, state=state, registry=registry,
-            used_nonces=enr.used, options=enr.options, pending=enr.pending, removing=enr.removing,
+            options=enr.options, pending=enr.pending, removing=enr.removing,
         )

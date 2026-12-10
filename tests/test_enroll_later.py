@@ -146,6 +146,18 @@ def test_a_pending_credential_cannot_approve_enroll_approve_or_remove(h):  # cas
     assert h.registry()["version"] == 2 and len(h.enrolled_ids()) == 2
 
 
+def test_an_assertion_of_an_earlier_step_is_refused_at_the_next_step_and_again_at_its_own(h):
+    session = h.later()
+    assert ok(h.register(session)) == {"result": "registered"}
+    begun = h.offer(session, "bind", pk=PK_TEXT)
+    signed = assertion_for(begun, CRED_ID)
+    assert ok(h.finish_raw(session, "bind", signed)) == {"result": "bound"}
+    assert h.finish_raw(session, "bind", signed) == REFUSAL
+    next_step = h.offer(session, "enroll-approve")
+    assert h.finish_raw(session, "enroll-approve", signed, copy=COPY, registry_version=1) == REFUSAL
+    assert next_step["message"]["purpose"] == "enroll-approve" and len(h.enrolled_ids()) == 1
+
+
 def test_a_pending_credential_cannot_bind_in_another_session(h):  # case 27
     first, second = h.later(), h.later()
     h.bound(first)

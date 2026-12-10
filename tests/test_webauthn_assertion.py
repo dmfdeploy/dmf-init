@@ -11,7 +11,6 @@ from webauthn_support import (
     APPROVER_ID,
     BIND_RECIPIENT,
     CRED_ID,
-    NONCE,
     SESSION,
     assertion,
     b64url,
@@ -217,14 +216,7 @@ def test_an_assertion_needs_a_live_pending_session(purpose):
     assert code(purpose, response, state="burned" if purpose == "bind" else "asserted") == "state"
     assert code(purpose, response, now=1790000000) == "expired"
     assert code(purpose, response, epoch="AAAAAAAAAAAAAAAAAAAAAA") == "epoch"
-    assert code(purpose, response, used_nonces=frozenset({"QEFCQ0RFRkdISUpLTE1OTw"})) == "nonce"
     assert run(purpose, response, state=state)
-
-
-def test_a_replay_with_the_nonce_marked_used_is_refused():
-    response = make("approve")
-    assert run("approve", response)
-    assert code("approve", response, used_nonces=frozenset({NONCE})) == "nonce"
 
 
 def stored(counter: int):
@@ -271,10 +263,6 @@ def test_a_pending_credential_cant_pass_another_sessions_bind():
 
 def test_bind_refuses_an_assertion_from_another_credential():
     assert code("bind", assertion("bind", raw_id=APPROVER_ID)) == "credential"
-
-
-def test_bind_refuses_a_reused_register_nonce():
-    assert code("bind", make("bind"), used_nonces=frozenset({NONCE})) == "nonce"
 
 
 def test_bind_uses_the_pending_credentials_key_and_counter():
