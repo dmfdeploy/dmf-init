@@ -141,11 +141,11 @@ test("messageFor gives the refusal's short line and detail for the abandoned and
   assert.notDeepEqual(messageFor(new RegisterRefused("refused")), refused);
 });
 
-test("a removal whose listing the service refuses shows the refusal's short line, with the reason in it and the advice behind the symbol", async () => {
+test("a removal whose listing the service refuses shows the refusal's short line, and the advice to ask behind the symbol", async () => {
   const page = fakePage(`#${SESSION}.remove`);
   page.win.fetch = async () => ({ status: 403, json: async () => ({}) });
   mount(page.doc, page.win, {});
-  await until(() => page.app.find((n) => n.attributes.role === "status")[0]?.textContent === "The service refused this step. A passkey can't approve its own removal, so use another device.", "the removal's refusal text");
+  await until(() => page.app.find((n) => n.attributes.role === "status")[0]?.textContent === "The service refused this step. Don't start a new session until you know the result.", "the removal's refusal text");
   const [detail] = page.app.find((n) => n.tag === "details");
-  assert.match(detail.textContent, /Don't start a new session until you know the result\. If this repeats, ask the person who runs the installation\./);
+  assert.match(detail.textContent, /If this repeats, ask the person who runs the installation\./);
 });
