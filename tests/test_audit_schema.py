@@ -125,7 +125,6 @@ def test_oversized_entry_is_rejected_and_nothing_is_written(tmp_path):
     log = AuditLog(tmp_path)
     with pytest.raises(AuditSchemaError):
         log.require_written(big)
-    assert log.try_write(big) is False
     assert not list(tmp_path.glob("segment-*"))
 
 
@@ -149,6 +148,5 @@ def test_entry_that_only_exceeds_the_limit_once_sealed_is_rejected(tmp_path):
     with pytest.raises(AuditSchemaError):
         log.require_written(fits)
     assert not list(tmp_path.glob("segment-*"))
-    assert log.try_write(fits) is False
     small = dict(fits, reason="ok")
-    assert log.try_write(small) is True
+    assert log.require_written(small)["reason"] == "ok"

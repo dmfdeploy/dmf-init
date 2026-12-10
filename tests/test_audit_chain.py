@@ -156,7 +156,7 @@ def test_require_written_raises_when_write_fails(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
-def test_unwritable_directory_blocks_the_gate_but_not_the_unseal_path(tmp_path):
+def test_unwritable_directory_blocks_the_gate(tmp_path):
     log = filled(tmp_path, 2)
     tmp_path.chmod(0o500)
     try:
@@ -164,28 +164,8 @@ def test_unwritable_directory_blocks_the_gate_but_not_the_unseal_path(tmp_path):
         log.policy = Retention(segment_bytes=1)
         with pytest.raises(AuditWriteError):
             log.require_written(checkin(9))
-        assert log.try_write({"event": "unseal", "actor": "operator"}) is False
-        assert log.dropped == 1
     finally:
         tmp_path.chmod(0o700)
-
-
-def test_try_write_does_not_raise_when_the_record_cannot_be_written(tmp_path, monkeypatch):
-    log = filled(tmp_path, 2)
-
-    def broken(fd, data):
-        raise OSError("read-only file system")
-
-    monkeypatch.setattr(os, "write", broken)
-    assert log.try_write({"event": "unseal", "actor": "operator"}) is False
-    assert log.try_write({"event": "nonsense"}) is False  # even a bad entry never raises
-    assert log.dropped == 2
-
-
-def test_try_write_succeeds_normally(tmp_path):
-    log = AuditLog(tmp_path)
-    assert log.try_write({"event": "unseal", "actor": "operator"}) is True
-    assert log.dropped == 0
 
 
 def test_torn_final_line_is_dropped_on_the_next_append(tmp_path):
@@ -331,13 +311,6 @@ def test_gate_refuses_to_resume_from_an_anchor_alone(tmp_path):
     assert verify(tmp_path).status is Status.GAP
 
 
-def test_unseal_path_counts_a_drop_when_the_record_was_deleted(tmp_path):
-    log = trimmed_then_deleted(tmp_path)
-    assert log.try_write({"event": "unseal", "actor": "operator"}) is False
-    assert log.dropped == 1
-    assert not list(tmp_path.glob("segment-*"))
-
-
 def test_empty_directory_without_an_anchor_starts_a_fresh_chain(tmp_path):
     assert verify(tmp_path).status is Status.OK
     log = AuditLog(tmp_path / "new")
@@ -349,10 +322,6 @@ def listing(path: Path) -> dict:
     return {p.name: p.stat().st_size for _, p in segments(path)}
 
 
-def unseal() -> dict:
-    return {"event": "unseal", "actor": "operator"}
-
-
 def test_gate_refuses_after_a_retained_middle_segment_is_deleted(tmp_path):
     log = filled(tmp_path, 12, Retention(segment_bytes=300))
     found = segments(tmp_path)
@@ -362,8 +331,6 @@ def test_gate_refuses_after_a_retained_middle_segment_is_deleted(tmp_path):
     with pytest.raises(AuditWriteError, match="gap"):
         log.require_written(checkin(99))
     assert listing(tmp_path) == before
-    assert log.try_write(unseal()) is True  # a broken record never blocks an unseal
-    assert log.dropped == 0
 
 
 def test_gate_refuses_after_a_non_tail_entry_is_edited(tmp_path):
@@ -374,7 +341,6 @@ def test_gate_refuses_after_a_non_tail_entry_is_edited(tmp_path):
     with pytest.raises(AuditWriteError, match="tamper"):
         log.require_written(checkin(99))
     assert listing(tmp_path) == before
-    assert log.try_write(unseal()) is True
 
 
 def test_gate_still_accepts_writes_on_a_trimmed_chain(tmp_path):
@@ -419,14 +385,6 @@ def test_interrupted_trim_is_intact_and_finished_by_the_next_write(
     assert verify(tmp_path).status is Status.TRIMMED
 
 
-def test_interrupted_trim_is_finished_by_the_unseal_path_too(tmp_path, monkeypatch):
-    log = interrupt_trim(tmp_path, monkeypatch, earlier_trim=False)
-    leftover = segments(tmp_path)[0][1]
-    assert log.try_write(unseal()) is True
-    assert not leftover.exists()
-    assert verify(tmp_path).status is Status.TRIMMED
-
-
 def test_anchor_that_does_not_match_the_overlapping_entry_is_tamper(tmp_path, monkeypatch):
     from dmf_init.audit.retention import finish_interrupted_trim
 
@@ -457,5 +415,4 @@ def test_interrupted_trim_with_a_damaged_overlapping_segment_deletes_nothing(
     with pytest.raises(AuditWriteError):
         log.require_written(checkin(99))
     assert verify(tmp_path).status is Status.TAMPER
-    assert log.try_write(unseal()) is True  # the unseal path still appends
     assert leftover.exists()

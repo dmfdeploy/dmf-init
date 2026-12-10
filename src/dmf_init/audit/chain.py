@@ -61,7 +61,6 @@ class AuditLog:
         self.directory = Path(directory)
         self.policy = policy or Retention()
         self._clock = clock
-        self.dropped = 0
 
     def require_written(self, entry: dict) -> dict:
         """Append the entry and make it durable, or raise.
@@ -89,19 +88,6 @@ class AuditLog:
             return self._append(checked, check_integrity=True, once=True)
         except OSError as exc:
             raise AuditWriteError(f"audit record not written: {exc}") from exc
-
-    def try_write(self, entry: dict) -> bool:
-        """Append the entry if possible. Never raises; a failure is counted in `dropped`.
-
-        Use this on the unseal path, where a full or broken record must not block
-        recovery. It skips the integrity check that `require_written` makes.
-        """
-        try:
-            self._append(validate(entry), check_integrity=False)
-        except Exception:
-            self.dropped += 1
-            return False
-        return True
 
     def _append(self, fields: dict, *, check_integrity: bool, once: bool = False) -> dict:
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
