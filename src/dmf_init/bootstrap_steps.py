@@ -20,7 +20,7 @@ from .approval.first_step import (
     run_first_step,
     unexpected_line,
 )
-from .approval.unseal_key import first_copy_inner
+from .approval.unseal_key import UNSEAL_PUBLIC_KEY_FILE, first_copy_inner
 from .backup import BackupManifestMeta, backup
 from .ca import LocalCaError, ca_info, ca_paths
 from .orchestrate import (
@@ -755,6 +755,7 @@ def _approval_outcome(ctx: BootstrapContext, run: BootstrapRun) -> TaskOutcome:
 
     def inner() -> bytes:
         return first_copy_inner(run_remote, ctx.env_dir / "openbao-keys.json",
+                                ctx.env_dir / UNSEAL_PUBLIC_KEY_FILE,
                                 supports_auto_unseal(ctx.render_meta.profile))
 
     client = node_client(run_remote)
