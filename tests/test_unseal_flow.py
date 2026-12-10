@@ -333,6 +333,6 @@ def test_a_submit_body_that_is_not_exactly_session_and_package_uses_the_session_
 def test_a_body_over_the_http_limit_is_refused_unread_and_burns_nothing(rig):
     session = rig.asserted()
     big = json.dumps({"session": session, "package": "A" * 20000}).encode()
-    assert rig.call("POST", SUBMIT, big) == REFUSAL
+    assert rig.call("POST", SUBMIT, big, refused_early=True) == REFUSAL
     assert rig.log == []
     assert ok(rig.submit(session)) == {"result": "unsealed"}  # the same session still works
