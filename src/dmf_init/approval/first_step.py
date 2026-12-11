@@ -37,6 +37,7 @@ from .copy_seal import SealError, seal_copy
 from .fingerprint import fingerprint
 from .first_link import first_link
 from .node_transport import NodeTransport, Runner
+from .unseal_key import InnerRefused
 
 APPROVAL_STEP_ID = "approval-first-passkey"
 NO_NOTICE = "none"
@@ -46,8 +47,6 @@ ENROLLED_LINE = "the service reports that an approval passkey is enrolled"
 SESSION_ENDED_LINE = "the 10 minutes of the session ended"
 UNKNOWN_RESULT_LINE = "the installer didn't learn the result of the confirmation"
 PENDING_LINE = "the service reports a change without an answer"
-# The copy holds test bytes. The step never reads the install's key file.
-TEST_PLAINTEXT = b"first passkey copy: test bytes"
 
 
 @dataclass
@@ -94,18 +93,29 @@ def node_client(run_remote: Runner) -> BootstrapClient:
     return BootstrapClient(NodeTransport(run_remote))
 
 
-def run_first_step(run: BootstrapRun, client: BootstrapClient, page_name: str,
+@dataclass(frozen=True)
+class FirstCopy:
+    """What the first copy needs: the page's name, and `inner`, which makes the package that the
+    copy holds. `inner` runs once, after the person's comparison and before the first
+    confirmation, and raises `InnerRefused` with a fixed line."""
+
+    page_name: str
+    inner: Callable[[], bytes]
+
+
+def run_first_step(run: BootstrapRun, client: BootstrapClient, first: FirstCopy,
                    clock: Callable[[], float], sleep: Callable[[float], None]) -> TaskOutcome:
-    return FirstEnrollment(run, client, page_name, clock, sleep).execute()
+    return FirstEnrollment(run, client, first, clock, sleep).execute()
 
 
 class FirstEnrollment:
     """One run of the step. `sent` records that the confirmation was handed to the client, and
     from then on its outcome may be unknown."""
 
-    def __init__(self, run: BootstrapRun, client: BootstrapClient, page_name: str,
+    def __init__(self, run: BootstrapRun, client: BootstrapClient, first: FirstCopy,
                  clock: Callable[[], float], sleep: Callable[[float], None]) -> None:
-        self.run, self.client, self.page_name = run, client, page_name
+        self.run, self.client = run, client
+        self.page_name, self.inner = first.page_name, first.inner
         self.clock, self.sleep = clock, sleep
         self.sent = False
         self.session = ""
@@ -270,8 +280,11 @@ class FirstEnrollment:
             self.record.notice = step
 
     def _first_send(self) -> str:
+        self._confirm_no_copy()
         try:
-            self.copy = b64url(seal_copy(*self.keys, TEST_PLAINTEXT))
+            self.copy = b64url(seal_copy(*self.keys, self.inner()))
+        except InnerRefused as exc:
+            raise self._fail("check-stopped", str(exc)) from None
         except SealError as exc:
             raise self._fail("check-stopped", unexpected_line(exc)) from None
         self._check_time()  # sealing takes time, and no confirmation has gone out yet
@@ -288,6 +301,14 @@ class FirstEnrollment:
         except BootstrapError:
             return self._settle("no-answer")
         return "done" if outcome.result == "done" else self._settle("not-finished")
+
+    def _confirm_no_copy(self) -> None:
+        """Ask the service right now. The key may be made or reused only while no copy is pending
+        or enrolled. An answer that doesn't come counts as a copy being there."""
+        try:
+            self._by_field(self.client.capabilities().first_passkey)
+        except BootstrapError:
+            raise self._no_answer("capabilities") from None
 
     def _settle(self, notice: str) -> str:
         """Ask the service once after a confirmation without a final answer. `notice` is the

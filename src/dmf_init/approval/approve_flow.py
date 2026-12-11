@@ -114,6 +114,33 @@ def parse_assertion(response: object) -> AssertionResponse:
     return AssertionResponse(*values)
 
 
+def message_fields(site: Site, epoch: str, session: Any, recipient: str,
+                   registry_version: int, **entry: Any) -> dict[str, Any]:
+    """The twelve message fields: the entry's own four (`purpose`, `entry`, `policy_sha256` and
+    `request_digest`) from `entry`, the rest from the service's state. The order is the one the
+    page has always received."""
+    return {"v": 1, "purpose": entry["purpose"], "session": session.id, "epoch": epoch,
+            "entry": entry["entry"], "policy_sha256": entry["policy_sha256"],
+            "request_digest": entry["request_digest"], "rp_id": site.rp_id,
+            "registry_version": registry_version, "recipient": recipient,
+            "nonce": b64url(site.random(16)), "expires_at": int(session.expires_at)}
+
+
+def verified_copy(state: ApprovalState, site: Site, epoch: str, flow: Any,
+                  assertion: AssertionResponse) -> tuple[bytes, str | None]:
+    """Verify the assertion for a flow in `pending`. Return the passkey's ID and its copy, or
+    None for the copy if it has none. Raises FlowRefused with the verifier's code."""
+    registry, copies = registry_view(state.registry())
+    ctx = Ceremony(fields=flow.fields, origin=site.origin, rp_id=site.rp_id,
+                   now=int(site.clock()), epoch=epoch, state=flow.state,
+                   registry=registry, options=flow.options)
+    try:
+        verified = verify_assertion(ctx, assertion)
+    except Refusal as refusal:
+        raise FlowRefused(refusal.code) from None
+    return verified.credential_id, copies.get(verified.credential_id)
+
+
 @dataclass(frozen=True)
 class Site:
     """What the flow knows about where it runs: the page's name and origin, and its sources."""
@@ -174,14 +201,10 @@ class ApproveFlow:
             registry, _ = registry_view(self._state.registry())
             if not registry.entries or registry.version != session.registry_version:
                 raise FlowRefused("registry")
-            fields = {
-                "v": 1, "purpose": "approve", "session": session_id, "epoch": self._epoch,
-                "entry": flow.entry.name, "policy_sha256": flow.entry.policy_sha256,
-                "request_digest": request_digest(flow.entry.name, flow.params),
-                "rp_id": self._site.rp_id, "registry_version": registry.version,
-                "recipient": flow.recipient, "nonce": b64url(self._site.random(16)),
-                "expires_at": int(session.expires_at),
-            }
+            fields = message_fields(
+                self._site, self._epoch, session, flow.recipient, registry.version,
+                purpose="approve", entry=flow.entry.name, policy_sha256=flow.entry.policy_sha256,
+                request_digest=request_digest(flow.entry.name, flow.params))
             try:
                 digest = challenge(encode(fields))
             except SessionMessageRefused:
@@ -197,17 +220,7 @@ class ApproveFlow:
         assertion = parse_assertion(response)
         with self._lock:
             _, flow = self._live(session_id)
-            registry, copies = registry_view(self._state.registry())
-            ctx = Ceremony(
-                fields=flow.fields, origin=self._site.origin, rp_id=self._site.rp_id,
-                now=int(self._site.clock()), epoch=self._epoch, state=flow.state,
-                registry=registry, options=flow.options,
-            )
-            try:
-                verified = verify_assertion(ctx, assertion)
-            except Refusal as refusal:
-                raise FlowRefused(refusal.code) from None
-            copy = copies.get(verified.credential_id)
+            _, copy = verified_copy(self._state, self._site, self._epoch, flow, assertion)
             if copy is None:  # a registered credential with no stored copy (case 7)
                 self._table.end_session(session_id)
                 self._flows.pop(session_id, None)

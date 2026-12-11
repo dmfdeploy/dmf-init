@@ -19,6 +19,7 @@ from .public_http import PAGE_DIR, page_context
 from .service import INSTALLER, ApprovalService, ServiceConfig, VolumeUnusable
 from .state import Owner
 from .state_io import RecoveryPending, StateCorrupt, VolumeInUse
+from .store_client import StoreClient, valid_store_url
 
 REFUSAL = "refusing to start: a volume, the catalogue or the audit owner's record isn't usable"
 PAGE_TLS_REFUSAL = "refusing to start: the page's certificate or key isn't usable"
@@ -44,6 +45,9 @@ def parser() -> argparse.ArgumentParser:
     flags.add_argument("--ca-file", default=f"{KUBE_DIR}/ca.crt")
     flags.add_argument("--owner-url", required=True)
     flags.add_argument("--owner-token-file", required=True, type=Path)
+    flags.add_argument("--unseal-key-file", type=Path)
+    flags.add_argument("--store-url")
+    flags.add_argument("--store-ca-file")
     return flags
 
 
@@ -67,10 +71,17 @@ def build(argv: list[str] | None = None, review: Review | None = None,
             page_tls = page_context(args.page_cert_file, args.page_key_file)
         except OSError:
             raise SystemExit(PAGE_TLS_REFUSAL) from None
+    unseal = (args.unseal_key_file, args.store_url, args.store_ca_file)
+    if any(unseal) and not all(unseal):
+        flags.error("--unseal-key-file, --store-url and --store-ca-file go together")
+    if args.store_url and not valid_store_url(args.store_url):
+        flags.error("--store-url must be an absolute https URL with no user, query or fragment")
+    store = StoreClient(args.store_url, args.store_ca_file) if all(unseal) else None
     config = ServiceConfig(
         args.state_dir, args.counter_dir, args.catalogue_dir, args.static_dir, args.rp_id,
         args.origin, args.console_username, (args.public_host, args.public_port),
-        (args.internal_host, args.internal_port), args.installer_username, page_tls)
+        (args.internal_host, args.internal_port), args.installer_username, page_tls,
+        args.unseal_key_file, store)
     review = review or kube_review(args.api_url, args.token_file, args.ca_file)
     owner = owner or AuditClient(args.owner_url, args.owner_token_file)
     try:
