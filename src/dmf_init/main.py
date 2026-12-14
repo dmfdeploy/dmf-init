@@ -86,7 +86,6 @@ from .orchestrate import (
 )
 from .package import PackageError, build_package
 from .repos import (
-    REPO_NAMES,
     RepoFetchRequest,
     RepoFetchResult,
     StaleRuntimeReposError,
@@ -1592,12 +1591,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             shutil.rmtree(tmp_dir, ignore_errors=True)
         with app.state.bootstrap_lock:
             app.state.manage_sessions[session.session_id] = session
-        # Tells the page that a fetch would replace checkouts that are here.
-        repos_root = settings.data_root / "repos"
-        partial = bool(missing_checkouts(repos_root)) and any(
-            (repos_root / name).exists() for name in REPO_NAMES
-        )
-        return JSONResponse({**result.model_dump(), "partial_checkouts": partial})
+        return JSONResponse(result.model_dump())
 
     @app.post(
         "/api/manage/doctor",

@@ -20,7 +20,6 @@ type ManageRestoreResult = {
   answers_file_path: string
   render_dir: string
   verified: boolean
-  partial_checkouts: boolean
 }
 
 type ManageAction = 'rerun-playbook' | 'upgrade-in-place' | 'teardown'
@@ -352,7 +351,6 @@ export default function ManageView() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [banner, setBanner] = useState<Banner | null>(null)
   const [manageBusy, setManageBusy] = useState(false)
-  const [partialCheckouts, setPartialCheckouts] = useState(false)
   const [playbook, setPlaybook] = useState('dmf-infra/k3s-lab-bootstrap/example.yml')
   const [teardownConfirm, setTeardownConfirm] = useState('')
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
@@ -382,7 +380,6 @@ export default function ManageView() {
       }
       const result = await response.json() as ManageRestoreResult
       setRestoreResult(result)
-      setPartialCheckouts(result.partial_checkouts)
       setSessionId(result.session_id)
       setActiveRunId(null)
       setActiveRunTitle(null)
@@ -405,7 +402,6 @@ export default function ManageView() {
     setBanner(null)
     try {
       await fetchJson('/api/repos/fetch', {})
-      setPartialCheckouts(false)
       setBanner({ tone: 'info', text: 'Repos fetched.' })
     } catch (error) {
       setBanner({
@@ -613,11 +609,9 @@ export default function ManageView() {
                 >
                   Fetch repos
                 </button>
-                {partialCheckouts && (
-                  <span className="text-sm text-muted">
-                    Fetching replaces the checkouts that are here.
-                  </span>
-                )}
+                <span className="text-sm text-muted">
+                  If some checkouts are missing, fetching replaces the ones that are here.
+                </span>
               </div>
               {sessionId && (
                 <p className="mt-4 text-sm text-muted">Session: {sessionId}</p>
