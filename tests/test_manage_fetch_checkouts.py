@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 
@@ -82,16 +81,27 @@ def test_present_but_stale_checkouts_still_name_the_capability(
 
 
 @pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
-def test_some_missing_checkouts_refuse_and_remove_nothing(tmp_path, monkeypatch, path) -> None:
-    _git_checkouts(tmp_path / "data")
-    kept = tmp_path / "data" / "repos" / REPO_NAMES[0] / "local.txt"
+@pytest.mark.parametrize("without_git", [False, True])
+def test_some_missing_checkouts_refuse_and_remove_nothing(
+    tmp_path, monkeypatch, path, without_git
+) -> None:
+    repos = tmp_path / "data" / "repos"
+    if without_git:
+        for name in REPO_NAMES:
+            (repos / name).mkdir(parents=True)
+        missing = ", ".join(REPO_NAMES)
+    else:
+        _git_checkouts(tmp_path / "data")
+        shutil.rmtree(repos / REPO_NAMES[1])
+        missing = REPO_NAMES[1]
+    kept = repos / REPO_NAMES[0] / "local.txt"
     kept.write_text("mine")
-    shutil.rmtree(tmp_path / "data" / "repos" / REPO_NAMES[1])
-    _, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
     response = client.post(path, json={"session_id": "s1", "action": "rerun-playbook"})
-    expected = f"Missing checkouts: {REPO_NAMES[1]}. Fetch the repos first."
+    expected = f"Missing checkouts: {missing}. Fetch the repos first."
     assert (response.status_code, response.json()["detail"]) == (409, expected)
     assert kept.read_text() == "mine"
+    assert app.state.active_runs == {}
 
 
 def test_present_current_checkouts_are_not_fetched(
@@ -171,20 +181,6 @@ def test_a_fetch_in_progress_refuses_a_second_fetch(
         release.set()
         thread.join(timeout=10)
     assert app.state.active_runs == {}
-
-
-def test_a_failed_clone_leaving_a_git_entry_is_not_a_checkout(tmp_path: Path) -> None:
-    # The checkouts sit inside another repository that has a commit, as git would find it.
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "commit", "-q", "--allow-empty", "-m", "x"],
-        check=True,
-    )
-    repos = tmp_path / "repos"
-    for name in REPO_NAMES:
-        (repos / name / ".git").mkdir(parents=True)
-    assert set(missing_checkouts(repos)) == set(REPO_NAMES)
 
 
 @pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])

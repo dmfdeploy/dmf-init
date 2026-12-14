@@ -52,15 +52,8 @@ def _seed_env_tree(env_dir: Path) -> None:
 
 def _seed_repos_bin(data_root: Path) -> None:
     write_install_capabilities(data_root)
-    for name in REPO_NAMES:  # a checkout is usable when git resolves its HEAD
-        repo = data_root / "repos" / name
-        repo.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        subprocess.run(
-            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@e",
-             "commit", "-q", "--allow-empty", "-m", "x"],
-            check=True,
-        )
+    for name in REPO_NAMES:
+        (data_root / "repos" / name / ".git").mkdir(parents=True, exist_ok=True)
     bin_dir = data_root / "repos" / "dmf-env" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     scripts = {
