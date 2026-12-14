@@ -121,10 +121,13 @@ def missing_checkouts(repos_root: Path) -> list[str]:
 def _has_head(checkout: Path) -> bool:
     if not (checkout / ".git").exists():
         return False
+    # An empty `.git` makes git look in the parent directories. Stop at the checkout's parent.
+    env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(checkout.resolve().parent)}
     result = subprocess.run(
         ["git", "-C", str(checkout), "rev-parse", "--verify", "-q", "HEAD"],
         capture_output=True,
         check=False,
+        env=env,
     )
     return result.returncode == 0
 

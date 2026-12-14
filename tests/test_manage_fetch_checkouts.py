@@ -7,6 +7,7 @@ cannot.
 
 from __future__ import annotations
 
+import subprocess
 import threading
 from pathlib import Path
 
@@ -157,7 +158,33 @@ def test_a_fetch_in_progress_refuses_a_second_fetch(
 
 
 def test_a_failed_clone_leaving_a_git_entry_is_not_a_checkout(tmp_path: Path) -> None:
+    # The checkouts sit inside another repository that has a commit, as git would find it.
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "commit", "-q", "--allow-empty", "-m", "x"],
+        check=True,
+    )
     repos = tmp_path / "repos"
     for name in REPO_NAMES:
         (repos / name / ".git").mkdir(parents=True)
     assert set(missing_checkouts(repos)) == set(REPO_NAMES)
+
+
+@pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
+def test_the_checkouts_are_checked_while_the_env_is_reserved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    seen: list[str | None] = []
+
+    def check(_repos_root):
+        seen.append(app.state.active_runs.get("sandbox-alpha"))
+        return []
+
+    monkeypatch.setattr("dmf_init.main.missing_checkouts", check)
+    monkeypatch.setattr("dmf_init.main.require_install_capabilities", lambda _root: None)
+    body = {"session_id": "s1", "action": "rerun-playbook"}
+    assert client.post(path, json=body).status_code in (400, 409)
+    assert seen and set(seen) == {"__pending__"}
+    assert app.state.active_runs == {}
