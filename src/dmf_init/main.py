@@ -735,6 +735,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         try:
             await run_in_threadpool(_fetch_repos, RepoFetchRequest(), env_id)
         except (ValueError, RuntimeError) as exc:
+            # No directory existed before this fetch, so all of them came from it.
+            for name in REPO_NAMES:
+                shutil.rmtree(repos_root / name, ignore_errors=True)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"The component checkouts are missing and the fetch failed: {exc}",
