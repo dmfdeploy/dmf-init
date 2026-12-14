@@ -9,6 +9,7 @@ import { element, messageNodes, statusSlot } from "./info.js";
 import { checkLabel, proposeLabel } from "./label.js";
 import { Removal } from "./removal.js";
 import { SESSION_MS, watchResult } from "./result.js";
+import { ANSWER_TEXT } from "./unseal.js";
 import { PROMPT, TEXT, approveLine, compareLine, makeLine, nameLine, say } from "./text.js";
 import { secondPasskeyWarning, warningBox } from "./warning.js";
 import { PageError } from "./webauthn.js";
@@ -77,7 +78,7 @@ export class Screens {
   open() {
     const screens = {
       first: () => this.codeScreen(), new: () => this.makeScreen(false), approve: () => this.approveScreen(),
-      remove: () => this.removal.open(),
+      remove: () => this.removal.open(), unseal: () => this.unsealScreen(),
     };
     (screens[this.name] ?? (() => this.choose()))();
   }
@@ -215,6 +216,29 @@ export class Screens {
       const warning = found ? [warningBox(this, found)] : [];
       this.draw(this.status, ...warning); // A3
     });
+  }
+
+  /**
+   * The unlock screen: the sentence and "Unlock". The tap shows the wait text and runs the flow.
+   * A failed prompt keeps the sentence and offers the button again, and the answer's text ends the screen.
+   */
+  unsealScreen() {
+    const lines = messageNodes(this.doc, say("unsealSentence"));
+    const ask = (failure) => new Promise((resolve) => {
+      if (!this.isCurrent()) throw this.replaced();
+      const tap = this.button(TEXT.unsealButton, () => {
+        this.show(say("unsealWait"));
+        this.draw(...lines, this.status);
+        resolve();
+      });
+      this.show(failure ? messageFor(failure, this.win.location.hostname, false, true) : undefined);
+      this.draw(...lines, tap, this.status);
+    });
+    this.env.approve = ask;
+    ask().then(() => this.run(async () => {
+      this.show(say(ANSWER_TEXT[await this.flows.runUnseal(this.env, this.session)]));
+      this.draw(this.status);
+    }));
   }
 
   /** A2: resolves at the tap on "Approve". `failure` is the error of a failed prompt, shown under the button. */

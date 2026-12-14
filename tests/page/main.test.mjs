@@ -79,12 +79,12 @@ const held = () => { const out = {}; out.promise = new Promise((resolve) => { ou
 
 test("readLink reads a session ID alone, or followed by a dot and one of the four names", () => {
   assert.deepEqual(readLink(`#${FIRST}`), { session: FIRST, name: null });
-  for (const name of ["first", "new", "approve", "remove"]) {
+  for (const name of ["first", "new", "approve", "remove", "unseal"]) {
     assert.deepEqual(readLink(`#${FIRST}.${name}`), { session: FIRST, name });
   }
 });
 
-test("a name outside the four, or in another form, is no name", () => {
+test("a name outside the five, or in another form, is no name", () => {
   for (const tail of [".", ".other", ".First", ".approve.new", ".new ", ".new/", ".new?x", ".%6Eew"]) {
     assert.deepEqual(readLink(`#${FIRST}${tail}`), { session: FIRST, name: null }, tail);
   }
