@@ -681,11 +681,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             }
         )
 
-    def _fetch_repos(payload: RepoFetchRequest) -> RepoFetchResult:
+    def _fetch_repos(
+        payload: RepoFetchRequest, reserved_env: str | None = None
+    ) -> RepoFetchResult:
         # The checkout is shared by every env. A fetch replaces it, so refuse
         # while any run or Manage action is active, including one paused at a gate.
+        # `reserved_env` is the caller's own reservation, which does not count.
         with app.state.bootstrap_lock:
-            if app.state.active_runs:
+            if any(key != reserved_env for key in app.state.active_runs):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=(
@@ -711,8 +714,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             with app.state.bootstrap_lock:
                 app.state.active_runs.pop(fetch_key, None)
 
-    async def _fetch_missing_checkouts() -> bool:
+    async def _fetch_missing_checkouts(env_id: str) -> bool:
         """Fetch the checkouts when any is missing, and say whether it did.
+
+        Call it with `env_id` reserved, so no other fetch or run starts meanwhile.
 
         A launcher that has just started holds none, and Manage needs them. This makes
         network calls, with the repo settings the launcher was started with.
@@ -720,7 +725,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         if not missing_checkouts(settings.data_root / "repos"):
             return False
         try:
-            await run_in_threadpool(_fetch_repos, RepoFetchRequest())
+            await run_in_threadpool(_fetch_repos, RepoFetchRequest(), env_id)
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -1010,7 +1015,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         retired = retired_step_message(failed_step_id)
         if retired is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=retired)
-        _require_current_repos(settings.data_root)
 
         with app.state.bootstrap_lock:
             if _env_busy(env_id):
@@ -1025,6 +1029,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(env_id, None)
 
         try:
+            _require_current_repos(settings.data_root)
             try:
                 ctx = BootstrapContext.from_data_root(settings.data_root, env_id)
             except FileNotFoundError as exc:
@@ -1615,7 +1620,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="manage session not found",
             )
-        await _fetch_missing_checkouts()
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
             if _env_busy(session.env_id):
@@ -1630,6 +1634,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(session.env_id, None)
 
         try:
+            await _fetch_missing_checkouts(session.env_id)
             run = build_doctor_run(session, settings.data_root)
         except Exception as exc:
             _clear_active()
@@ -1686,8 +1691,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc
-        if payload.action in PLAYBOOK_ACTIONS and not await _fetch_missing_checkouts():
-            _require_current_repos(settings.data_root)
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
             if _env_busy(session.env_id):
@@ -1702,6 +1705,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(session.env_id, None)
 
         try:
+            if payload.action in PLAYBOOK_ACTIONS and not await _fetch_missing_checkouts(
+                session.env_id
+            ):
+                _require_current_repos(settings.data_root)
             checkpoint_n = session.last_checkpoint + 1
             # P2b: wrap build_action_run errors
             run = build_action_run(
