@@ -109,12 +109,21 @@ def _checkout_ref(checkout: Path) -> str:
     return "unknown"
 
 
+def missing_checkouts(repos_root: Path) -> list[str]:
+    """Return the names of the component checkouts that are not in `repos_root`."""
+    return [name for name in REPO_NAMES if not (repos_root / name / ".git").exists()]
+
+
 def require_install_capabilities(repos_root: Path) -> None:
     """Raise StaleRuntimeReposError if the dmf-infra checkout lacks a needed capability."""
+    checkout = repos_root / "dmf-infra"
+    if not checkout.is_dir():
+        raise StaleRuntimeReposError(
+            f"There is no dmf-infra checkout at {checkout}. Fetch the repos first."
+        )
     missing = missing_install_capabilities(repos_root)
     if not missing:
         return
-    checkout = repos_root / "dmf-infra"
     raise StaleRuntimeReposError(
         f"The dmf-infra checkout at {checkout} (ref {_checkout_ref(checkout)}) does "
         f"not declare the install capability {', '.join(missing)}. Remove "

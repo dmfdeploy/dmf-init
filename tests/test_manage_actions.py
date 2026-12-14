@@ -20,7 +20,7 @@ from dmf_init.main import create_app
 from dmf_init.manage import ManageError, ManageRestoreRequest, run_manage_restore
 from dmf_init.manage_actions import build_action_argv, build_action_run
 from dmf_init.orchestrate import CheckpointStep, CommandStep, run_worker
-from dmf_init.repos import INSTALL_CAPABILITIES_FILE
+from dmf_init.repos import INSTALL_CAPABILITIES_FILE, REPO_NAMES
 from dmf_init.settings import Settings
 
 
@@ -52,6 +52,8 @@ def _seed_env_tree(env_dir: Path) -> None:
 
 def _seed_repos_bin(data_root: Path) -> None:
     write_install_capabilities(data_root)
+    for name in REPO_NAMES:  # a checkout is a folder with a .git entry
+        (data_root / "repos" / name / ".git").mkdir(parents=True, exist_ok=True)
     bin_dir = data_root / "repos" / "dmf-env" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     scripts = {
