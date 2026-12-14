@@ -108,6 +108,13 @@ jobs:
           set -o pipefail
           pytest -q -rs tests/test_audit_revoker_fixture.py | tee "$RUNNER_TEMP/revoker-fixture.txt"
           tail -n 1 "$RUNNER_TEMP/revoker-fixture.txt" | grep -Eq '^2 passed( in |, [0-9]+ warnings? in )'
+      # The images run Python 3.15, so the tests run on it too.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: |
+          python3 -m pip install -r requirements-ci.txt .[dev]
+          python3 -m pytest
 
   launcher:
     runs-on: ubuntu-24.04
