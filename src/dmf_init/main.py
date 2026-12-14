@@ -86,6 +86,7 @@ from .orchestrate import (
 )
 from .package import PackageError, build_package
 from .repos import (
+    REPO_NAMES,
     RepoFetchRequest,
     RepoFetchResult,
     StaleRuntimeReposError,
@@ -715,15 +716,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(fetch_key, None)
 
     async def _fetch_missing_checkouts(env_id: str) -> bool:
-        """Fetch the checkouts when any is missing, and say whether it did.
+        """Fetch the checkouts when all are missing, and say whether it did.
 
+        When only some are missing, refuse: a fetch replaces every checkout.
         Call it with `env_id` reserved, so no other fetch or run starts meanwhile.
 
         A launcher that has just started holds none, and Manage needs them. This makes
         network calls, with the repo settings the launcher was started with.
         """
-        if not missing_checkouts(settings.data_root / "repos"):
+        if not (missing := missing_checkouts(settings.data_root / "repos")):
             return False
+        if len(missing) < len(REPO_NAMES):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Missing checkouts: {', '.join(missing)}. Fetch the repos first.",
+            )
         try:
             await run_in_threadpool(_fetch_repos, RepoFetchRequest(), env_id)
         except (ValueError, RuntimeError) as exc:
