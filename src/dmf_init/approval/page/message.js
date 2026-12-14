@@ -16,7 +16,7 @@ const labels = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const RULES = {
   v: integer(1, 1),
-  purpose: (value) => ["approve", "register", "bind", "enroll-approve", "remove-approve"].includes(value),
+  purpose: (value) => ["approve", "register", "bind", "enroll-approve", "remove-approve", "unseal"].includes(value),
   session: id16,
   epoch: id16,
   entry: text(/^[a-z0-9-]{1,64}$/),
@@ -56,20 +56,24 @@ export async function credentialDigest(entry, credentialId) {
   return toHex(await sha256(utf8(canonical({ entry, params: { credential_sha256: hash } }))));
 }
 
+/** The `request_digest` of a purpose that takes no parameters. */
+export const plainDigest = async (entry) => toHex(await sha256(utf8(canonical({ entry, params: {} }))));
+
 /**
- * The device check. `expect` holds what the page knows for itself: `purpose`,
- * `rpId`, `session`, `registryVersion`, `credentialId` and `recipient`. Throws before any
- * WebAuthn call if the message or the challenge doesn't fit.
+ * The device check. `expect` holds what the page knows for itself: `purpose`, `rpId`, `session`,
+ * and, when it has them, `registryVersion`, `recipient` and `digest`. Without a `digest`, the
+ * check expects the one that names `credentialId`. A value that `expect` leaves out isn't
+ * compared. Throws before any WebAuthn call if the message or the challenge doesn't fit.
  */
 export async function deviceCheck(fields, challenge, expect) {
   const rebuilt = encode(fields);
   const wanted = {
     purpose: expect.purpose, entry: expect.purpose, policy_sha256: "0".repeat(64), rp_id: expect.rpId, session: expect.session,
     registry_version: expect.registryVersion, recipient: expect.recipient,
-    request_digest: await credentialDigest(expect.purpose, expect.credentialId),
+    request_digest: expect.digest ?? await credentialDigest(expect.purpose, expect.credentialId),
   };
   for (const [name, value] of Object.entries(wanted)) {
-    if (fields[name] !== value) throw new Error(`the ${name} isn't the one the page expects`);
+    if (value !== undefined && fields[name] !== value) throw new Error(`the ${name} isn't the one the page expects`);
   }
   if (!equal(fromB64url(challenge), await sha256(rebuilt))) throw new Error("the challenge isn't the message's hash");
 }
