@@ -11,7 +11,6 @@ reports the ending.
 
 from __future__ import annotations
 
-import base64
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +22,7 @@ from ..orchestrate import (
     TaskFailed,
     TaskOutcome,
 )
-from .approve_flow import b64url
+from .approve_flow import FlowRefused, b64url, unb64url
 from .bootstrap_client import (
     BootstrapClient,
     BootstrapError,
@@ -230,11 +229,11 @@ class FirstEnrollment:
                 raise ValueError
             self.keys = check_first_credential(evidence, self.version)
             text = evidence["public_key"]
-            point = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+            point = unb64url(text)
             self.shown = fingerprint(self.keys[1], point, self.session)
         except CopyCheckRefused as exc:
             raise self._fail("check-stopped", str(exc)) from None
-        except (ValueError, KeyError, TypeError):
+        except (FlowRefused, ValueError, KeyError, TypeError):
             raise self._fail("check-stopped", "the installer couldn't read the service's answer"
                              ) from None
         self.record.fingerprint, self.record.stage = self.shown, "compare"

@@ -7,6 +7,7 @@ and `text`, which `openssl`, coreutils `base32`, Python and Node all reproduce.
 import hashlib
 
 import pytest
+from webauthn_support import non_canonical
 
 from dmf_init.approval.enrollment import cose_key
 from dmf_init.approval.fingerprint import fingerprint, fingerprint_input
@@ -70,7 +71,9 @@ def test_a_key_that_isnt_an_uncompressed_point_is_refused(public_key):
         fingerprint(CREDENTIAL_ID, public_key, SESSION)
 
 
-@pytest.mark.parametrize("session", [SESSION + "A", SESSION[:-1], "", "A" * 24])
-def test_a_session_id_that_isnt_22_characters_is_refused(session):
+@pytest.mark.parametrize(
+    "session", [SESSION + "A", SESSION[:-1], "", "A" * 24, non_canonical(SESSION)]
+)
+def test_a_session_id_that_isnt_the_canonical_22_characters_is_refused(session):
     with pytest.raises(ValueError):
         fingerprint(CREDENTIAL_ID, POINT, session)

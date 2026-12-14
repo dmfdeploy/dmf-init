@@ -13,7 +13,7 @@ from approval_service_support import ok
 from bootstrap_http_support import http_transport
 from enroll_support import Enroller, shown
 from test_unseal_key import Cluster
-from webauthn_support import CRED_ID
+from webauthn_support import CRED_ID, non_canonical
 
 from dmf_init.approval import first_step, unseal_key
 from dmf_init.approval.bootstrap_client import (
@@ -204,6 +204,8 @@ def test_row_09(evidence):
 def test_row_10(evidence, monkeypatch):
     changed = {**evidence[1], "pk": "A" * 43}
     assert ending(script(evidence, credential=[changed]), FakeRun()) == "check-stopped"
+    other = {**evidence[1], "public_key": non_canonical(evidence[1]["public_key"])}
+    assert ending(script(evidence, credential=[other]), FakeRun(MATCH)) == "check-stopped"
     for bad in ("x", None, 1.5):
         client = script(evidence, credential=[{**evidence[1], "registry_version": bad}])
         assert ending(client, FakeRun()) == "check-stopped"

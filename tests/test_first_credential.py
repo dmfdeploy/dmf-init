@@ -16,7 +16,7 @@ from bootstrap_http_support import http_transport
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from enroll_support import COPY, Enroller, shown
-from webauthn_support import CRED_ID, PK, b64url, cose_key, sign
+from webauthn_support import CRED_ID, PK, b64url, cose_key, non_canonical, sign
 
 from dmf_init.approval import bootstrap_client
 from dmf_init.approval.bootstrap_client import BootstrapClient
@@ -183,7 +183,8 @@ MALFORMED += [(("bind", name), ...) for name in ("message", "authenticator_data"
                                                   "client_data_json", "signature")]
 for path in BASE64_FIELDS:
     MALFORMED += [(path, None), (path, 7), (path, "AAAAA"), (path, "\u00e9AAA")]
-MALFORMED += [(("credential_id",), b64url(CRED_ID) + "!!")]
+MALFORMED += [(("credential_id",), b64url(CRED_ID) + "!!"),
+              (("credential_id",), non_canonical(b64url(CRED_ID)))]
 
 
 def with_value(evidence: dict, path: tuple, value) -> dict:

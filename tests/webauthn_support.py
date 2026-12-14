@@ -93,6 +93,14 @@ def b64url(raw: bytes) -> str:
     return urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
+_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def non_canonical(text: str) -> str:
+    """Flip a spare bit of the last character: the same bytes, another spelling."""
+    return text[:-1] + _ALPHABET[_ALPHABET.index(text[-1]) ^ 1]
+
+
 # ---- CBOR, written here so that the verifier's reader isn't its own test ----
 
 def head(major: int, value: int) -> bytes:
