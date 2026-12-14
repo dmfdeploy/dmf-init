@@ -66,7 +66,7 @@ test("each answer word gives its own text, and the table holds all five", async 
 });
 
 test("an answer that isn't exactly one known word is a mismatch", async () => {
-  for (const answer of [{ result: "done" }, { result: "unsealed", extra: 1 }, {}, [], null, "unsealed", { result: 1 }]) {
+  for (const answer of [{ result: "done" }, { result: "unsealed", extra: 1 }, {}, [], null, "unsealed", { result: 1 }, { result: ["unsealed"] }]) {
     const { run } = await setup({ answer: () => answer });
     await stops(run(), "mismatch");
   }

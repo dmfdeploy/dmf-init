@@ -1,5 +1,3 @@
-// The unlock flow of the page: the enrolled device's tap that lets the service open the secret store.
-//
 // Order: begin, check the offered message, ask for the assertion, post it and get this passkey's
 // copy back, open the copy with the assertion's PRF output, and post the package that it holds.
 // The package is sealed to the service's key, so the page forwards it unread. The service
@@ -34,7 +32,8 @@ async function send(env, path, body) {
 /** The answer's word, or a `mismatch` for any other shape. */
 function wordOf(answer) {
   const plain = answer !== null && typeof answer === "object" && !Array.isArray(answer);
-  if (plain && Object.keys(answer).length === 1 && Object.hasOwn(ANSWER_TEXT, answer.result)) return answer.result;
+  if (plain && Object.keys(answer).length === 1 && typeof answer.result === "string"
+    && Object.hasOwn(ANSWER_TEXT, answer.result)) return answer.result;
   throw new PageError("mismatch");
 }
 
