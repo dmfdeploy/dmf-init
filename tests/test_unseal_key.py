@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from webauthn_support import non_canonical
 
 from dmf_init.approval import unseal_key
 from dmf_init.approval.inner_seal import open_inner, public_of
@@ -114,6 +115,33 @@ def test_a_replaced_secret_or_a_secret_with_no_record_fails_closed(keys, record)
     with pytest.raises(InnerRefused):
         run(cluster, keys, record)
     assert verbs(cluster).count("create") == 1
+
+
+def spare_bit(text: str) -> str:
+    """The same 32 bytes in padded base64, spelled with a spare bit set."""
+    return non_canonical(text.rstrip("=")) + "=" * text.count("=")
+
+
+def test_a_record_that_is_not_the_canonical_spelling_fails_closed(keys, record):
+    cluster = Cluster()
+    run(cluster, keys, record)
+    record.write_text(spare_bit(record.read_text().strip()) + "\n")
+    with pytest.raises(InnerRefused):
+        run(cluster, keys, record)
+
+
+def test_a_record_with_a_byte_that_is_not_ascii_reads_as_no_record(record):
+    record.write_bytes(b"\xff\n")
+    assert unseal_key._recorded(record) is None
+
+
+def test_a_secret_that_is_not_the_canonical_spelling_fails_closed(keys, record):
+    cluster = Cluster()
+    run(cluster, keys, record)
+    cluster.get = lambda _input: SimpleNamespace(
+        returncode=0, stdout=spare_bit(base64.b64encode(cluster.secret).decode()), stderr="")
+    with pytest.raises(InnerRefused):
+        run(cluster, keys, record)
 
 
 def test_a_record_with_no_secret_makes_a_new_pair_and_rewrites_the_record(keys, record):

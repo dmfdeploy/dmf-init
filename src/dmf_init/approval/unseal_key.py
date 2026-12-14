@@ -78,19 +78,23 @@ def _read(run_remote: Runner):
         return None
     if done.returncode != 0:
         return MISSING if "NotFound" in (done.stderr or "") else None
+    return _key(done.stdout.strip())
+
+
+def _key(text: str) -> bytes | None:
+    """The 32-byte key `text` spells, or None unless it is the one canonical spelling."""
     try:
-        raw = base64.b64decode(done.stdout.strip(), validate=True)
+        raw = base64.b64decode(text, validate=True)
     except ValueError:
         return None
-    return raw if len(raw) == KEY_BYTES else None
+    return raw if len(raw) == KEY_BYTES and base64.b64encode(raw).decode("ascii") == text else None
 
 
 def _recorded(record_file: Path) -> bytes | None:
     try:
-        raw = base64.b64decode(record_file.read_text(encoding="ascii").strip(), validate=True)
+        return _key(record_file.read_text(encoding="ascii").strip())
     except (OSError, ValueError):
         return None
-    return raw if len(raw) == KEY_BYTES else None
 
 
 def _record(record_file: Path, public: bytes) -> None:
