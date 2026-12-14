@@ -716,17 +716,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(fetch_key, None)
 
     async def _fetch_missing_checkouts(env_id: str) -> bool:
-        """Fetch the checkouts when all are missing, and say whether it did.
+        """Fetch the checkouts when no checkout directory exists, and say whether it did.
 
-        When only some are missing, refuse: a fetch replaces every checkout.
+        Any other gap is refused and removes nothing: a fetch replaces every checkout.
         Call it with `env_id` reserved, so no other fetch or run starts meanwhile.
 
         A launcher that has just started holds none, and Manage needs them. This makes
         network calls, with the repo settings the launcher was started with.
         """
-        if not (missing := missing_checkouts(settings.data_root / "repos")):
+        repos_root = settings.data_root / "repos"
+        if not (missing := missing_checkouts(repos_root)):
             return False
-        if len(missing) < len(REPO_NAMES):
+        if any((repos_root / name).exists() for name in REPO_NAMES):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Missing checkouts: {', '.join(missing)}. Fetch the repos first.",

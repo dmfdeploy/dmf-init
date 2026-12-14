@@ -44,7 +44,6 @@ from .repos import (
     fetch_runtime_repos,
     install_capability_listed,
     launcher_signal_args,
-    missing_checkouts,
     require_install_capabilities,
 )
 from .yaml_utils import parse_yaml_scalar_anywhere
@@ -67,7 +66,11 @@ def ensure_runtime_repos(
     otherwise this raises StaleRuntimeReposError."""
     repos_root = data_root / "repos"
     # Check every required repo
-    if not missing_checkouts(repos_root):
+    all_present = all(
+        (repos_root / name / ".git").is_dir() or (repos_root / name / ".git").is_file()
+        for name in REPO_NAMES
+    )
+    if all_present:
         # A reused checkout can predate install-time seeding; refuse it before
         # anything runs against it.
         require_install_capabilities(repos_root)
