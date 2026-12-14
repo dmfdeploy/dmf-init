@@ -86,7 +86,15 @@ def test_checkout_with_the_controller_pin_file_is_accepted(tmp_path: Path) -> No
     require_install_capabilities(tmp_path / "repos")
 
 
+def test_absent_checkout_is_reported_as_absent(tmp_path: Path) -> None:
+    with pytest.raises(StaleRuntimeReposError) as raised:
+        require_install_capabilities(tmp_path / "repos")
+    assert "no dmf-infra checkout" in str(raised.value)
+    assert CAPABILITY not in str(raised.value)
+
+
 def test_refusal_names_the_checkout_and_the_capability(tmp_path: Path) -> None:
+    _git_checkouts(tmp_path)
     with pytest.raises(StaleRuntimeReposError) as raised:
         require_install_capabilities(tmp_path / "repos")
     message = str(raised.value)

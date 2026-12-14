@@ -86,7 +86,9 @@ from .orchestrate import (
 from .package import PackageError, build_package
 from .repos import (
     RepoFetchRequest,
+    RepoFetchResult,
     StaleRuntimeReposError,
+    missing_checkouts,
     require_install_capabilities,
 )
 from .settings import Settings, load_settings
@@ -671,12 +673,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             }
         )
 
-    @app.post(
-        "/api/repos/fetch",
-        include_in_schema=False,
-        dependencies=[Depends(require_session)],
-    )
-    async def fetch_repos(payload: RepoFetchRequest) -> JSONResponse:
+    def _fetch_repos(payload: RepoFetchRequest) -> RepoFetchResult:
         # The checkout is shared by every env. A fetch replaces it, so refuse
         # while any run or Manage action is active, including one paused at a gate.
         with app.state.bootstrap_lock:
@@ -689,7 +686,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 ),
             )
         try:
-            result = ensure_runtime_repos(
+            return ensure_runtime_repos(
                 settings.data_root,
                 payload,
                 fallback_username=settings.repo_username,
@@ -700,6 +697,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc)
             ) from exc
+
+    def _fetch_missing_checkouts() -> bool:
+        """Fetch the checkouts when any is missing, and say whether it did.
+
+        A launcher that has just started holds none, and Manage needs them. This makes
+        network calls, with the repo settings the launcher was started with.
+        """
+        if not missing_checkouts(settings.data_root / "repos"):
+            return False
+        try:
+            _fetch_repos(RepoFetchRequest())
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"The component checkouts are missing and the fetch failed: {exc}",
+            ) from exc
+        return True
+
+    @app.post(
+        "/api/repos/fetch",
+        include_in_schema=False,
+        dependencies=[Depends(require_session)],
+    )
+    async def fetch_repos(payload: RepoFetchRequest) -> JSONResponse:
+        result = _fetch_repos(payload)
         return JSONResponse(result.model_dump())
 
     @app.post(
@@ -1580,6 +1602,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="manage session not found",
             )
+        _fetch_missing_checkouts()
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
             if session.env_id in app.state.active_runs:
@@ -1650,7 +1673,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc
-        if payload.action in PLAYBOOK_ACTIONS:
+        if payload.action in PLAYBOOK_ACTIONS and not _fetch_missing_checkouts():
             _require_current_repos(settings.data_root)
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
