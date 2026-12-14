@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -78,6 +79,19 @@ def test_present_but_stale_checkouts_still_name_the_capability(
     response = _start(client)
     assert response.status_code == 409
     assert CAPABILITY in response.json()["detail"]
+
+
+@pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
+def test_some_missing_checkouts_refuse_and_remove_nothing(tmp_path, monkeypatch, path) -> None:
+    _git_checkouts(tmp_path / "data")
+    kept = tmp_path / "data" / "repos" / REPO_NAMES[0] / "local.txt"
+    kept.write_text("mine")
+    shutil.rmtree(tmp_path / "data" / "repos" / REPO_NAMES[1])
+    _, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    response = client.post(path, json={"session_id": "s1", "action": "rerun-playbook"})
+    expected = f"Missing checkouts: {REPO_NAMES[1]}. Fetch the repos first."
+    assert (response.status_code, response.json()["detail"]) == (409, expected)
+    assert kept.read_text() == "mine"
 
 
 def test_present_current_checkouts_are_not_fetched(
