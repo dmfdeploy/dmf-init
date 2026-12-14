@@ -16,6 +16,8 @@ from __future__ import annotations
 import base64
 import hashlib
 
+from .approve_flow import FlowRefused, unb64url
+
 POINT_BYTES = 65
 SESSION_BYTES = 16
 FINGERPRINT_BYTES = 10
@@ -23,7 +25,10 @@ FINGERPRINT_BYTES = 10
 
 def session_bytes(session_id: str) -> bytes:
     """The 16 bytes of a 22-character base64url session ID."""
-    raw = base64.urlsafe_b64decode(session_id + "=" * (-len(session_id) % 4))
+    try:
+        raw = unb64url(session_id)
+    except FlowRefused:
+        raw = b""
     if len(session_id) != 22 or len(raw) != SESSION_BYTES:
         raise ValueError("a session ID is 22 base64url characters")
     return raw

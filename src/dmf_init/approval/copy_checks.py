@@ -13,6 +13,7 @@ import hashlib
 import json
 from typing import Any
 
+from .approve_flow import FlowRefused, unb64url
 from .enrollment import COSE_PREFIX, COSE_Y_LABEL
 from .session_message import SessionMessageRefused, encode
 from .webauthn_cbor import Refusal
@@ -32,7 +33,10 @@ UNREADABLE = "the first credential's evidence can't be read"
 
 
 def _unb64url(text: str) -> bytes:
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    try:
+        return unb64url(text)
+    except FlowRefused:
+        raise ValueError from None
 
 
 def _refuse(number: int, what: str) -> None:
