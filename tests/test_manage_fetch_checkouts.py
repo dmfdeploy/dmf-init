@@ -7,6 +7,7 @@ cannot.
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ from test_retry import _authenticate
 
 from dmf_init.main import create_app
 from dmf_init.manage import ManageError, ManageSession
-from dmf_init.repos import REPO_NAMES, missing_checkouts
+from dmf_init.repos import REPO_NAMES, StaleRuntimeReposError, missing_checkouts
 from dmf_init.settings import Settings
 
 STOP = "stop after the gate"
@@ -105,3 +106,58 @@ def test_run_in_progress_blocks_the_fetch(
     assert response.status_code == 409
     assert "a run is in progress" in response.json()["detail"]
     assert set(missing_checkouts(tmp_path / "data" / "repos")) == set(REPO_NAMES)
+
+
+def _fetch_held_open(app, client, monkeypatch: pytest.MonkeyPatch):
+    """Start a fetch whose clone waits on an event; return (release, thread)."""
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_clone(*_args, **_kwargs):
+        entered.set()
+        release.wait(timeout=10)
+        raise StaleRuntimeReposError("stub clone ended")
+
+    monkeypatch.setattr("dmf_init.main.ensure_runtime_repos", slow_clone)
+    thread = threading.Thread(target=lambda: client.post("/api/repos/fetch", json={}))
+    thread.start()
+    assert entered.wait(timeout=10)
+    return release, thread
+
+
+def test_a_fetch_in_progress_refuses_a_run_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git_checkouts(tmp_path / "data")
+    write_install_capabilities(tmp_path / "data")
+    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    release, thread = _fetch_held_open(app, client, monkeypatch)
+    try:
+        response = _start(client)
+        assert response.status_code == 409
+        assert "already in progress" in response.json()["detail"]
+    finally:
+        release.set()
+        thread.join(timeout=10)
+    assert app.state.active_runs == {}
+
+
+def test_a_fetch_in_progress_refuses_a_second_fetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    release, thread = _fetch_held_open(app, client, monkeypatch)
+    try:
+        response = client.post("/api/repos/fetch", json={})
+        assert response.status_code == 409
+        assert "fetch is already in progress" in response.json()["detail"]
+    finally:
+        release.set()
+        thread.join(timeout=10)
+    assert app.state.active_runs == {}
+
+
+def test_a_failed_clone_leaving_a_git_entry_is_not_a_checkout(tmp_path: Path) -> None:
+    repos = tmp_path / "repos"
+    for name in REPO_NAMES:
+        (repos / name / ".git").mkdir(parents=True)
+    assert set(missing_checkouts(repos)) == set(REPO_NAMES)

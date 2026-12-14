@@ -110,8 +110,23 @@ def _checkout_ref(checkout: Path) -> str:
 
 
 def missing_checkouts(repos_root: Path) -> list[str]:
-    """Return the names of the component checkouts that are not in `repos_root`."""
-    return [name for name in REPO_NAMES if not (repos_root / name / ".git").exists()]
+    """Return the names of the component checkouts that are missing or unusable.
+
+    A checkout is usable when git can resolve its HEAD; a failed clone can leave a
+    `.git` entry behind.
+    """
+    return [name for name in REPO_NAMES if not _has_head(repos_root / name)]
+
+
+def _has_head(checkout: Path) -> bool:
+    if not (checkout / ".git").exists():
+        return False
+    result = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "--verify", "-q", "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
 
 
 def require_install_capabilities(repos_root: Path) -> None:
