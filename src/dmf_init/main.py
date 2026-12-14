@@ -30,6 +30,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from .approval.first_step import EnrollmentRecord
@@ -607,6 +608,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
     app.state.package_downloads = {}
     # P0-1: Active operation guard — keyed by env_id, prevents concurrent ops on same env
     app.state.active_runs: dict[str, str] = {}  # env_id -> run_id
+    # A repo fetch replaces the shared checkout, so it holds this key for its whole
+    # run and every start path refuses while it is held.
+    fetch_key = "__repo_fetch__"
+
+    def _env_busy(env_id: str) -> bool:
+        """Say whether `env_id` or a repo fetch is active. Call it with the lock held."""
+        return env_id in app.state.active_runs or fetch_key in app.state.active_runs
     # Create-new single-flight guard: only one render can run at a time (no env_id
     # exists at submit time, so this is a global lock rather than per-env).
     app.state.createnew_lock = threading.Lock()
@@ -677,14 +685,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         # The checkout is shared by every env. A fetch replaces it, so refuse
         # while any run or Manage action is active, including one paused at a gate.
         with app.state.bootstrap_lock:
-            busy = bool(app.state.active_runs)
-        if busy:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "a run is in progress; finish or stop it before fetching repos"
-                ),
-            )
+            if app.state.active_runs:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        "a repo fetch is already in progress"
+                        if fetch_key in app.state.active_runs
+                        else "a run is in progress; finish or stop it before fetching repos"
+                    ),
+                )
+            app.state.active_runs[fetch_key] = "__pending__"
         try:
             return ensure_runtime_repos(
                 settings.data_root,
@@ -697,8 +707,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc)
             ) from exc
+        finally:
+            with app.state.bootstrap_lock:
+                app.state.active_runs.pop(fetch_key, None)
 
-    def _fetch_missing_checkouts() -> bool:
+    async def _fetch_missing_checkouts() -> bool:
         """Fetch the checkouts when any is missing, and say whether it did.
 
         A launcher that has just started holds none, and Manage needs them. This makes
@@ -707,7 +720,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         if not missing_checkouts(settings.data_root / "repos"):
             return False
         try:
-            _fetch_repos(RepoFetchRequest())
+            await run_in_threadpool(_fetch_repos, RepoFetchRequest())
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -721,7 +734,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         dependencies=[Depends(require_session)],
     )
     async def fetch_repos(payload: RepoFetchRequest) -> JSONResponse:
-        result = _fetch_repos(payload)
+        result = await run_in_threadpool(_fetch_repos, payload)
         return JSONResponse(result.model_dump())
 
     @app.post(
@@ -869,7 +882,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
 
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
-            if payload.env_id in app.state.active_runs:
+            if _env_busy(payload.env_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="an operation is already in progress for this env",
@@ -1000,7 +1013,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         _require_current_repos(settings.data_root)
 
         with app.state.bootstrap_lock:
-            if env_id in app.state.active_runs:
+            if _env_busy(env_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="an operation is already in progress for this env",
@@ -1320,7 +1333,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
 
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
-            if payload.env_id in app.state.active_runs:
+            if _env_busy(payload.env_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="an operation is already in progress for this env",
@@ -1602,10 +1615,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="manage session not found",
             )
-        _fetch_missing_checkouts()
+        await _fetch_missing_checkouts()
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
-            if session.env_id in app.state.active_runs:
+            if _env_busy(session.env_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="an operation is already in progress for this env",
@@ -1673,11 +1686,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc
-        if payload.action in PLAYBOOK_ACTIONS and not _fetch_missing_checkouts():
+        if payload.action in PLAYBOOK_ACTIONS and not await _fetch_missing_checkouts():
             _require_current_repos(settings.data_root)
         # P1-1: Reserve under lock; ANY pre-spawn failure clears.
         with app.state.bootstrap_lock:
-            if session.env_id in app.state.active_runs:
+            if _env_busy(session.env_id):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="an operation is already in progress for this env",
