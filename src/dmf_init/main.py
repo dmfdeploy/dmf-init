@@ -540,6 +540,15 @@ def _require_current_repos(data_root: Path) -> None:
         ) from exc
 
 
+def _require_checkouts(data_root: Path) -> None:
+    """Refuse, as a 409, to run Manage work while a component checkout is missing."""
+    if missing := missing_checkouts(data_root / "repos"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Missing checkouts: {', '.join(missing)}. Fetch the repos first.",
+        )
+
+
 def _canonical_failed_step_id(run: BootstrapRun) -> str | None:
     """Map the synthetic bao-preflight step back to the canonical step it guards.
 
@@ -682,14 +691,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             }
         )
 
-    def _fetch_repos(
-        payload: RepoFetchRequest, reserved_env: str | None = None
-    ) -> RepoFetchResult:
+    def _fetch_repos(payload: RepoFetchRequest) -> RepoFetchResult:
         # The checkout is shared by every env. A fetch replaces it, so refuse
         # while any run or Manage action is active, including one paused at a gate.
-        # `reserved_env` is the caller's own reservation, which does not count.
         with app.state.bootstrap_lock:
-            if any(key != reserved_env for key in app.state.active_runs):
+            if app.state.active_runs:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=(
@@ -714,35 +720,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         finally:
             with app.state.bootstrap_lock:
                 app.state.active_runs.pop(fetch_key, None)
-
-    async def _fetch_missing_checkouts(env_id: str) -> bool:
-        """Fetch the checkouts when no checkout directory exists, and say whether it did.
-
-        Any other gap is refused and removes nothing: a fetch replaces every checkout.
-        Call it with `env_id` reserved, so no other fetch or run starts meanwhile.
-
-        A launcher that has just started holds none, and Manage needs them. This makes
-        network calls, with the repo settings the launcher was started with.
-        """
-        repos_root = settings.data_root / "repos"
-        if not (missing := missing_checkouts(repos_root)):
-            return False
-        if any((repos_root / name).exists() for name in REPO_NAMES):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Missing checkouts: {', '.join(missing)}. Fetch the repos first.",
-            )
-        try:
-            await run_in_threadpool(_fetch_repos, RepoFetchRequest(), env_id)
-        except (ValueError, RuntimeError) as exc:
-            # No directory existed before this fetch, so all of them came from it.
-            for name in REPO_NAMES:
-                shutil.rmtree(repos_root / name, ignore_errors=True)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"The component checkouts are missing and the fetch failed: {exc}",
-            ) from exc
-        return True
 
     @app.post(
         "/api/repos/fetch",
@@ -1615,7 +1592,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
             shutil.rmtree(tmp_dir, ignore_errors=True)
         with app.state.bootstrap_lock:
             app.state.manage_sessions[session.session_id] = session
-        return JSONResponse(result.model_dump())
+        # Tells the page that a fetch would replace checkouts that are here.
+        repos_root = settings.data_root / "repos"
+        partial = bool(missing_checkouts(repos_root)) and any(
+            (repos_root / name).exists() for name in REPO_NAMES
+        )
+        return JSONResponse({**result.model_dump(), "partial_checkouts": partial})
 
     @app.post(
         "/api/manage/doctor",
@@ -1645,9 +1627,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(session.env_id, None)
 
         try:
-            await _fetch_missing_checkouts(session.env_id)
+            _require_checkouts(settings.data_root)
             run = build_doctor_run(session, settings.data_root)
-        except BaseException as exc:
+        except Exception as exc:
             _clear_active()
             if isinstance(exc, ManageError):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -1716,9 +1698,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 app.state.active_runs.pop(session.env_id, None)
 
         try:
-            if payload.action in PLAYBOOK_ACTIONS and not await _fetch_missing_checkouts(
-                session.env_id
-            ):
+            if payload.action in PLAYBOOK_ACTIONS:
+                _require_checkouts(settings.data_root)
                 _require_current_repos(settings.data_root)
             checkpoint_n = session.last_checkpoint + 1
             # P2b: wrap build_action_run errors
@@ -1729,7 +1710,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 payload.params,
                 checkpoint_n=checkpoint_n,
             )
-        except BaseException as exc:
+        except Exception as exc:
             _clear_active()
             if isinstance(exc, ManageError):
                 msg = str(exc)

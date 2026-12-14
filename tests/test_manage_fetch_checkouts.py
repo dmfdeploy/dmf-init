@@ -1,14 +1,10 @@
-"""Manage fetches the component checkouts when none are present.
+"""Manage refuses to start while a checkout is missing, and a fetch holds the env.
 
-A launcher that has just started holds no checkouts. The first playbook rerun or
-doctor run through Manage fetches them, as the create flow does, and says so when it
-cannot.
+The Fetch repos button fetches. Manage never fetches or removes a checkout itself.
 """
 
 from __future__ import annotations
 
-import asyncio
-import concurrent.futures
 import shutil
 import threading
 from pathlib import Path
@@ -18,15 +14,13 @@ from fastapi.testclient import TestClient
 from install_capabilities import write_install_capabilities
 from test_install_capabilities import (
     CAPABILITY,
-    MARKER_PATH,
     _git_checkouts,
-    _remotes,
 )
 from test_retry import _authenticate
 
 from dmf_init.main import create_app
 from dmf_init.manage import ManageError, ManageSession
-from dmf_init.repos import REPO_NAMES, StaleRuntimeReposError, missing_checkouts
+from dmf_init.repos import REPO_NAMES, StaleRuntimeReposError
 from dmf_init.settings import Settings
 
 STOP = "stop after the gate"
@@ -56,18 +50,6 @@ def _start(client: TestClient, action: str = "rerun-playbook"):
     return client.post(
         "/api/manage/action/start", json={"session_id": "s1", "action": action}
     )
-
-
-@pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
-def test_missing_checkouts_are_fetched_then_the_request_goes_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
-    remotes = _remotes(tmp_path, {MARKER_PATH: f"{CAPABILITY}\n"})
-    _, client = _app(tmp_path, remotes.as_uri(), monkeypatch)
-    body = {"session_id": "s1", "action": "rerun-playbook"}
-    response = client.post(path, json=body)
-    assert response.json()["detail"] == STOP
-    assert missing_checkouts(tmp_path / "data" / "repos") == []
 
 
 def test_present_but_stale_checkouts_still_name_the_capability(
@@ -102,45 +84,6 @@ def test_some_missing_checkouts_refuse_and_remove_nothing(
     assert (response.status_code, response.json()["detail"]) == (409, expected)
     assert kept.read_text() == "mine"
     assert app.state.active_runs == {}
-
-
-def test_present_current_checkouts_are_not_fetched(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _git_checkouts(tmp_path / "data")
-    write_install_capabilities(tmp_path / "data")
-    _, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
-    assert _start(client).json()["detail"] == STOP
-
-
-def test_a_partial_fetch_that_fails_leaves_no_checkout_behind(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    remotes = _remotes(tmp_path, {MARKER_PATH: f"{CAPABILITY}\n"})
-    last = remotes / f"{REPO_NAMES[-1]}.git"
-    hidden = shutil.move(last, tmp_path / "hidden")
-    app, client = _app(tmp_path, remotes.as_uri(), monkeypatch)
-    response = _start(client)
-    assert response.status_code == 409
-    assert "checkouts are missing and the fetch failed" in response.json()["detail"]
-    assert CAPABILITY not in response.json()["detail"]
-    repos = tmp_path / "data" / "repos"
-    assert [name for name in REPO_NAMES if (repos / name).exists()] == []
-    assert app.state.active_runs == {}
-    shutil.move(hidden, last)
-    assert _start(client).json()["detail"] == STOP
-
-
-def test_run_in_progress_blocks_the_fetch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    remotes = _remotes(tmp_path, {MARKER_PATH: f"{CAPABILITY}\n"})
-    app, client = _app(tmp_path, remotes.as_uri(), monkeypatch)
-    app.state.active_runs["other-env"] = "run-1"
-    response = _start(client)
-    assert response.status_code == 409
-    assert "a run is in progress" in response.json()["detail"]
-    assert set(missing_checkouts(tmp_path / "data" / "repos")) == set(REPO_NAMES)
 
 
 def _fetch_held_open(app, client, monkeypatch: pytest.MonkeyPatch):
@@ -208,23 +151,3 @@ def test_the_checkouts_are_checked_while_the_env_is_reserved(
     assert client.post(path, json=body).status_code in (400, 409)
     assert seen and set(seen) == {"__pending__"}
     assert app.state.active_runs == {}
-
-
-@pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
-def test_a_cancelled_request_during_the_fetch_releases_the_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
-) -> None:
-    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
-
-    async def cancelled(*_args, **_kwargs):
-        raise asyncio.CancelledError
-
-    body = {"session_id": "s1", "action": "rerun-playbook"}
-    with monkeypatch.context() as patch:
-        patch.setattr("dmf_init.main.run_in_threadpool", cancelled)
-        with pytest.raises((asyncio.CancelledError, concurrent.futures.CancelledError)):
-            client.post(path, json=body)
-    assert app.state.active_runs == {}
-    monkeypatch.setattr("dmf_init.main.missing_checkouts", lambda _root: [])
-    monkeypatch.setattr("dmf_init.main.require_install_capabilities", lambda _root: None)
-    assert client.post(path, json=body).json()["detail"] == STOP
