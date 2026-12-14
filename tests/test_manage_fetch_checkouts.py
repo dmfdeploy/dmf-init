@@ -113,14 +113,22 @@ def test_present_current_checkouts_are_not_fetched(
     assert _start(client).json()["detail"] == STOP
 
 
-def test_failed_fetch_says_the_fetch_failed(
+def test_a_partial_fetch_that_fails_leaves_no_checkout_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+    remotes = _remotes(tmp_path, {MARKER_PATH: f"{CAPABILITY}\n"})
+    last = remotes / f"{REPO_NAMES[-1]}.git"
+    hidden = shutil.move(last, tmp_path / "hidden")
+    app, client = _app(tmp_path, remotes.as_uri(), monkeypatch)
     response = _start(client)
     assert response.status_code == 409
     assert "checkouts are missing and the fetch failed" in response.json()["detail"]
     assert CAPABILITY not in response.json()["detail"]
+    repos = tmp_path / "data" / "repos"
+    assert [name for name in REPO_NAMES if (repos / name).exists()] == []
+    assert app.state.active_runs == {}
+    shutil.move(hidden, last)
+    assert _start(client).json()["detail"] == STOP
 
 
 def test_run_in_progress_blocks_the_fetch(
