@@ -7,6 +7,8 @@ cannot.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import subprocess
 import threading
 from pathlib import Path
@@ -188,3 +190,23 @@ def test_the_checkouts_are_checked_while_the_env_is_reserved(
     assert client.post(path, json=body).status_code in (400, 409)
     assert seen and set(seen) == {"__pending__"}
     assert app.state.active_runs == {}
+
+
+@pytest.mark.parametrize("path", ["/api/manage/action/start", "/api/manage/doctor"])
+def test_a_cancelled_request_during_the_fetch_releases_the_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    app, client = _app(tmp_path, (tmp_path / "none").as_uri(), monkeypatch)
+
+    async def cancelled(*_args, **_kwargs):
+        raise asyncio.CancelledError
+
+    body = {"session_id": "s1", "action": "rerun-playbook"}
+    with monkeypatch.context() as patch:
+        patch.setattr("dmf_init.main.run_in_threadpool", cancelled)
+        with pytest.raises((asyncio.CancelledError, concurrent.futures.CancelledError)):
+            client.post(path, json=body)
+    assert app.state.active_runs == {}
+    monkeypatch.setattr("dmf_init.main.missing_checkouts", lambda _root: [])
+    monkeypatch.setattr("dmf_init.main.require_install_capabilities", lambda _root: None)
+    assert client.post(path, json=body).json()["detail"] == STOP

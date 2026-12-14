@@ -1636,7 +1636,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
         try:
             await _fetch_missing_checkouts(session.env_id)
             run = build_doctor_run(session, settings.data_root)
-        except Exception as exc:
+        except BaseException as exc:
             _clear_active()
             if isinstance(exc, ManageError):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -1718,7 +1718,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:  # noqa: C901, PLR0
                 payload.params,
                 checkpoint_n=checkpoint_n,
             )
-        except Exception as exc:
+        except BaseException as exc:
             _clear_active()
             if isinstance(exc, ManageError):
                 msg = str(exc)
