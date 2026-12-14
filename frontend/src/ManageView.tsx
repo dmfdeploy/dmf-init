@@ -20,6 +20,7 @@ type ManageRestoreResult = {
   answers_file_path: string
   render_dir: string
   verified: boolean
+  partial_checkouts: boolean
 }
 
 type ManageAction = 'rerun-playbook' | 'upgrade-in-place' | 'teardown'
@@ -351,6 +352,7 @@ export default function ManageView() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [banner, setBanner] = useState<Banner | null>(null)
   const [manageBusy, setManageBusy] = useState(false)
+  const [partialCheckouts, setPartialCheckouts] = useState(false)
   const [playbook, setPlaybook] = useState('dmf-infra/k3s-lab-bootstrap/example.yml')
   const [teardownConfirm, setTeardownConfirm] = useState('')
   const [activeRunId, setActiveRunId] = useState<string | null>(null)
@@ -380,6 +382,7 @@ export default function ManageView() {
       }
       const result = await response.json() as ManageRestoreResult
       setRestoreResult(result)
+      setPartialCheckouts(result.partial_checkouts)
       setSessionId(result.session_id)
       setActiveRunId(null)
       setActiveRunTitle(null)
@@ -394,6 +397,23 @@ export default function ManageView() {
       )
     } finally {
       setRestoreBusy(false)
+    }
+  }
+
+  async function fetchRepos() {
+    setManageBusy(true)
+    setBanner(null)
+    try {
+      await fetchJson('/api/repos/fetch', {})
+      setPartialCheckouts(false)
+      setBanner({ tone: 'info', text: 'Repos fetched.' })
+    } catch (error) {
+      setBanner({
+        tone: 'error',
+        text: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      setManageBusy(false)
     }
   }
 
@@ -585,6 +605,19 @@ export default function ManageView() {
                 >
                   Run doctor
                 </button>
+                <button
+                  type="button"
+                  onClick={fetchRepos}
+                  disabled={manageBusy || activeRunLive}
+                  className="rounded-lg border border-border bg-bg/60 px-4 py-2 text-sm font-semibold text-text transition hover:bg-bg/80 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  Fetch repos
+                </button>
+                {partialCheckouts && (
+                  <span className="text-sm text-muted">
+                    Fetching replaces the checkouts that are here.
+                  </span>
+                )}
               </div>
               {sessionId && (
                 <p className="mt-4 text-sm text-muted">Session: {sessionId}</p>
