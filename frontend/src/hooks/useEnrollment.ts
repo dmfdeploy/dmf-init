@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { flagIfUnauthorized } from '../shared/sessionExpiry'
 
-/** What `GET /api/bootstrap/enrollment/{run_id}` answers while the approval step runs. */
+/** What `GET /api/bootstrap/enrollment/{run_id}` answers while the approval step holds a record. */
 export type EnrollmentRecord = {
   stage: 'waiting' | 'compare'
   link: string

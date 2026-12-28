@@ -141,7 +141,7 @@ export function ConnectStep({
     />
   )
 
-  if (approvalPause || (!activePause && approvalRunning)) {
+  if (approvalPause || (!activePause && (approvalRunning || approvalRecord))) {
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
         {approval}
