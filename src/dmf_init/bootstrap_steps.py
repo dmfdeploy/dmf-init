@@ -247,6 +247,17 @@ class BootstrapContext:
             # match it. (A ceiling — finishes when done; harmless for fast lanes
             # and for the non-playbook steps.)
             "RUNBOOK_TIMEOUT": "7200",
+            # Reuse one SSH connection per host. Without it every task logs in
+            # again (17 to 74 logins a minute in Verify), and one slow login on a
+            # node with a short LoginGraceTime gets this launcher's address
+            # penalized. The options after the first two are the ones the shared
+            # ansible.cfg sets, so only the reuse changes.
+            "ANSIBLE_SSH_ARGS": (
+                "-o ControlMaster=auto -o ControlPersist=60s"
+                " -o ConnectTimeout=10 -o ConnectionAttempts=10"
+                " -o ServerAliveInterval=30 -o ServerAliveCountMax=3"
+                " -o TCPKeepAlive=yes"
+            ),
         }
         if self.bootstrap_skip_tags:
             env["DMF_BOOTSTRAP_SKIP_TAGS"] = ",".join(self.bootstrap_skip_tags)
