@@ -23,6 +23,7 @@ function stubBackend(envs: object[] | Promise<Response>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null })
     if (url === '/api/envs') return envsAnswer
+    if (url.startsWith('/api/bootstrap/enrollment/')) return json({ detail: 'no enrollment' }, 404)
     if (url === '/api/repos/fetch') return new Promise<Response>(() => {})
     if (url === '/api/bootstrap/retry') return retryAnswer ?? json({ run_id: 'r2' })
     if (url.startsWith('/api/bootstrap/stream/')) {

@@ -100,6 +100,41 @@ describe('approval screens in App', () => {
     expect(text()).toContain(texts.confirming)
   })
 
+  it('shows the screen when the record is there and the stream missed the step start', async () => {
+    render(<App />)
+    fireEvent.change(await screen.findByPlaceholderText('Enter the passphrase to resume'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: /Resume from/ }))
+    await screen.findByRole('navigation', { name: 'Installation steps' })
+    await push([
+      { event: 'run_start', run_id: 'r1', steps: STEPS },
+      { event: 'step_start', step: 'workstation' },
+      { event: 'step_complete', step: 'workstation', status: 'ok' },
+    ])
+    expect(text()).not.toContain(CODE)
+
+    route = { status: 200, body: WAITING }
+    await poll()
+    expect(text()).toContain(LINK)
+    expect(text()).toContain(CODE)
+  })
+
+  it('shows the screen when the stream stopped before the workstation step', async () => {
+    render(<App />)
+    fireEvent.change(await screen.findByPlaceholderText('Enter the passphrase to resume'), { target: { value: 'pw' } })
+    fireEvent.click(screen.getByRole('button', { name: /Resume from/ }))
+    await screen.findByRole('navigation', { name: 'Installation steps' })
+    await push([
+      { event: 'run_start', run_id: 'r1', steps: ['pre-seed', 'configure', ...STEPS.slice(1)] },
+      { event: 'step_start', step: 'configure' },
+    ])
+    expect(text()).not.toContain(CODE)
+
+    route = { status: 200, body: WAITING }
+    await poll()
+    expect(text()).toContain(LINK)
+    expect(text()).toContain(CODE)
+  })
+
   it('posts cancel and again as the payload of the compare pause', async () => {
     await startRun()
     route = { status: 200, body: { ...COMPARE, notice: 'no-answer' } }
@@ -160,9 +195,9 @@ describe('approval screens in App', () => {
     expect(text()).not.toContain(FP)
   })
 
-  it('stops reading the route after the step ends', async () => {
+  it('stops reading the route after the run ends', async () => {
     await startRun()
-    await push([{ event: 'step_complete', step: 'approval-first-passkey', status: 'error', reason: 'cancelled' }])
+    await push([{ event: 'error', step: 'approval-first-passkey', error: 'cancelled' }])
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>
     const reads = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/api/bootstrap/enrollment/')).length
     const before = reads()

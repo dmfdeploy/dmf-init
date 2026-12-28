@@ -177,7 +177,8 @@ export default function App() {
     createState.currentStep === 'approval-first-passkey' &&
     createState.stepStatuses['approval-first-passkey'] === 'running' &&
     !createState.terminal
-  const approvalRecord = useEnrollment(createState.runId, approvalRunning, compareSignal)
+  // The record is read for the whole live run, so the screen shows even when the stream missed the step start.
+  const approvalRecord = useEnrollment(createState.runId, !!createState.runId && !createState.terminal, compareSignal)
   const approvalEnrolled = createState.stepReasons['approval-first-passkey'] === 'enrolled'
 
   // Map createFlow's activePause to the typed ActivePause for ConnectStep
@@ -305,10 +306,13 @@ export default function App() {
   // leaves 'idle') we are INSTALLING — render+backup+bootstrap-start are all
   // one continuous install from the operator's point of view. No interstitial
   // screens, no fallback buttons between Deploy and the splash.
+  // A record of the approval step turns the install view into the Connect view.
   const effectivePhase =
     renderStage !== 'idle' && createState.phase === 'configure'
       ? 'installing'
-      : createState.phase
+      : approvalRecord && createState.phase === 'installing'
+        ? 'connect'
+        : createState.phase
 
   // Until the bootstrap stream takes over, the splash ticker/log shows the
   // wizard render output.
