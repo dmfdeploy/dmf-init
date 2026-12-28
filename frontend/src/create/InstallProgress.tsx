@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CheckAgain, CheckAgainButton } from '../shared/CheckAgain'
 import { Disclosure } from '../shared/Disclosure'
 import { InfoSymbol } from '../shared/InfoSymbol'
 import { LogConsole, type LogEntry } from '../shared/LogConsole'
@@ -21,6 +22,7 @@ type InstallProgressProps = {
   cursor: number
   reconnectNote: string | null
   streamError: string | null
+  onCheckAgain: () => void
   terminal: { kind: 'complete' | 'error'; runId?: string; checkpoints?: number[]; step?: string; error?: string; hint?: string } | null
   onRetry?: () => void
   retryBusy?: boolean
@@ -97,6 +99,7 @@ export function InstallProgress({
   cursor,
   reconnectNote,
   streamError,
+  onCheckAgain,
   terminal,
   onRetry,
   retryBusy,
@@ -239,6 +242,11 @@ export function InstallProgress({
             {stepElapsed && currentStep ? ` · this step: ${stepElapsed}` : ''}
           </p>
         )}
+        {!terminal && !streamError && (
+          <div className="mt-1.5">
+            <CheckAgainButton onCheckAgain={onCheckAgain} />
+          </div>
+        )}
       </div>
 
       {/* Honest progress bar */}
@@ -357,7 +365,9 @@ export function InstallProgress({
         <div className="w-full max-w-lg rounded-lg border border-red-500/30 bg-red-500/10 p-4">
           <p className="text-xs uppercase tracking-[0.2em] text-red-200">Transport</p>
           <h3 className="mt-1 text-base font-semibold text-text">Stream issue</h3>
-          <p className="mt-1.5 text-sm text-red-100">{streamError}</p>
+          <div className="mt-1.5 text-red-100">
+            <CheckAgain stopped onCheckAgain={onCheckAgain} />
+          </div>
         </div>
       )}
     </div>
