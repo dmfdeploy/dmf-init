@@ -17,8 +17,16 @@
 # ansible-core in k3s-lab-bootstrap/requirements-ansible-core.txt and tested by
 # dmf-infra's CI.
 #
-# Exact versions keep an image rebuild from changing the collections on its own.
-# Dependabot does not update Galaxy collections; bump these by hand, together
+# The image installs these from tarballs in collections/, never from the public
+# server. SHA256SUMS in that folder holds each tarball's digest, and the build stops
+# on a mismatch. To change a version, edit the pin below, then run:
+#   ansible-galaxy collection download -r requirements-collections.yml -p collections/ \
+#     && (cd collections && sha256sum *.tar.gz > SHA256SUMS)
+# Remove the old tarballs first, and check each new digest against the server's own
+# record of that version. tests/test_collections_tarballs.py checks that the folder,
+# SHA256SUMS and this list agree.
+# Dependabot does not update Galaxy collections (its ecosystems here are
+# github-actions, pip, npm and docker), so bump these by hand, together
 # with the execution environment's list. The ansible-core that dmf-init itself
 # runs is the pin in requirements-ansible-core.txt, which matches dmf-infra's pin;
 # dmf-env's run-playbook.sh stops a run when the minor versions differ.

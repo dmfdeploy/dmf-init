@@ -60,8 +60,10 @@ COPY --from=frontend-builder /build/src/dmf_init/static/app ./src/dmf_init/stati
 # installed with pip into this image's /usr/local Python. `ansible-playbook` on PATH is
 # that install. It is not the full `ansible` meta-package, which bundles hundreds of
 # unused community collections (about 436MB). The 3 collections the bootstrap actually
-# calls are installed from requirements-collections.yml.
+# calls are installed from the tarballs in collections/, after their SHA-256 digests
+# are checked. The install is offline and never reaches the public collection server.
 COPY requirements-ansible-core.txt requirements-collections.yml ./
+COPY collections ./collections
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -86,8 +88,9 @@ RUN set -eux; \
     pip install --no-cache-dir -r requirements-ansible-core.txt \
       "PyYAML==6.0.4" "jmespath==1.1.0" "netaddr==1.3.0" "passlib==1.7.4" \
       "jsonpatch==1.48" "kubernetes==37.0.3" "yq==4.4.5"; \
-    ansible-galaxy collection install -r requirements-collections.yml \
-      -p /usr/share/ansible/collections; \
+    (cd collections && sha256sum -c SHA256SUMS); \
+    ANSIBLE_GALAXY_SERVER=http://127.0.0.1:9/ ansible-galaxy collection install --offline \
+      -p /usr/share/ansible/collections collections/*.tar.gz; \
     python -c "import jmespath,netaddr,passlib,jsonpatch,kubernetes,yaml; print('yaml', yaml.__version__)"; \
     rm -rf /root/.ansible/tmp /root/.cache
 
