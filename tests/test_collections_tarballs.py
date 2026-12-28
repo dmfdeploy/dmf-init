@@ -31,3 +31,14 @@ def test_tarballs_sums_and_pins_agree():
     assert on_disk <= listed, f"no digest for: {sorted(on_disk - listed)}"
     if listed or on_disk:
         assert listed == pinned_names() == on_disk
+
+
+def test_dockerfile_installs_collections_offline_from_tarballs():
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    check = text.find("sha256sum -c SHA256SUMS")
+    install = text.find("ansible-galaxy collection install --offline")
+    assert 0 <= check < install, "verify SHA256SUMS before the offline install"
+    line = text[install : text.find(";", install)]
+    assert "ANSIBLE_GALAXY_SERVER=http://127.0.0.1:9/" in text[check:install] + line
+    assert "collections/*.tar.gz" in line
+    assert "collection install -r requirements-collections.yml" not in text
