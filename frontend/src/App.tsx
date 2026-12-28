@@ -346,6 +346,7 @@ export default function App() {
             cursor={cursor}
             reconnectNote={reconnectNote}
             streamError={streamError}
+            onCheckAgain={checkAgain}
             terminal={
               createState.terminal
                 ? createState.terminal.kind === 'complete'

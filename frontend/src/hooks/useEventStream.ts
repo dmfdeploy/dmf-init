@@ -81,6 +81,7 @@ export function useEventStream({
     if (!runId || sessionExpired) return
 
     let cancelled = false
+    let retries = 0
     setStreamError(null)
     setReconnectNote(null)
     const controller = new AbortController()
@@ -121,6 +122,7 @@ export function useEventStream({
 
       await readNdjson(response, (event) => {
         if (cancelled) return
+        retries = 0
 
         // Increment cursor ONLY after the event is applied
         const eventType = event.event as string | undefined
@@ -148,7 +150,6 @@ export function useEventStream({
     }
 
     async function runStream() {
-      let retries = 0
       while (!cancelled) {
         try {
           const sawTerminal = await streamOnce(cursorRef.current)

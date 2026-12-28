@@ -19,6 +19,7 @@ describe('InstallProgress', () => {
         cursor={0}
         reconnectNote={null}
         streamError={null}
+      onCheckAgain={() => {}}
         terminal={null}
       />,
     )
@@ -121,6 +122,7 @@ function stopCard(step: string, error: string) {
       cursor={0}
       reconnectNote={null}
       streamError={null}
+      onCheckAgain={() => {}}
       terminal={{ kind: 'error', step, error }}
       onRetry={() => {}}
     />,

@@ -6,6 +6,7 @@ import type { ActivePause } from '../hooks/useCreateFlow'
 import type { EnrollmentRecord } from '../hooks/useEnrollment'
 import { ApprovalStep, type ApprovalPauseId, type CompareAction } from './ApprovalStep'
 import { fill, texts } from '../texts'
+import { CheckAgain } from '../shared/CheckAgain'
 
 type HostsMapPayload = {
   entries: string[]
@@ -43,8 +44,8 @@ type ConnectStepProps = {
   envId: string
   runId: string
   pollPasskey: (runId: string) => Promise<{ confirmed: number; required: number } | null>
-  streamError?: string | null
-  onCheckAgain?: () => void
+  streamError: string | null
+  onCheckAgain: () => void
   bundleSafe?: boolean
   approvalRecord?: EnrollmentRecord | null
   approvalRunning?: boolean
@@ -66,8 +67,8 @@ export function ConnectStep({
   onVerifyPasskey,
   runId,
   pollPasskey,
-  streamError = null,
-  onCheckAgain = () => {},
+  streamError,
+  onCheckAgain,
   bundleSafe,
   approvalRecord = null,
   approvalRunning = false,
@@ -163,7 +164,7 @@ export function ConnectStep({
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-16">
         {approvalEnrolled && approval}
-        <p className="text-sm text-muted">Waiting for operator pauses…</p>
+        <CheckAgain stopped={Boolean(streamError)} onCheckAgain={onCheckAgain} />
       </div>
     )
   }
