@@ -24,6 +24,10 @@ function stubServer(events: object[], cuts: number[]) {
       const end = cuts.find((c) => c > from) ?? events.length
       return new Response(ndjson(events.slice(from, end)), { status: 200 })
     }
+    if (url.startsWith('/api/bootstrap/enrollment/')) {
+      // The real server answers 404 while the run holds no approval record.
+      return new Response('{"detail":"no enrollment"}', { status: 404 })
+    }
     return json({})
   }))
   return froms
