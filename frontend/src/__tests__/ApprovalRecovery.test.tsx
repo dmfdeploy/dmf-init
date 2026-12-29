@@ -15,7 +15,7 @@ const APPROVAL = [...RUN, { event: 'step_start', step: 'approval-first-passkey' 
 
 // The server keeps its events in order. While `silent` is set, a connection past `head` ends with nothing.
 function stubServer(events: object[], head: number, record: object) {
-  const state = { silent: true, posts: [] as Record<string, unknown>[], gate: null as Promise<void> | null }
+  const state = { silent: true, posts: [] as Record<string, unknown>[], gate: null as Promise<void> | null, open: false, froms: [] as number[], signals: [] as AbortSignal[] }
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/envs') {
@@ -23,6 +23,11 @@ function stubServer(events: object[], head: number, record: object) {
     }
     if (url.startsWith('/api/bootstrap/stream/')) {
       const from = Number(new URL(url, 'http://x').searchParams.get('from'))
+      state.froms.push(from)
+      if (state.open && from >= head) {
+        state.signals.push(init?.signal as AbortSignal)
+        return new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 })
+      }
       const end = state.silent ? head : events.length
       return new Response(from < end ? ndjson(events.slice(from, end)) : '', { status: 200 })
     }
@@ -126,5 +131,22 @@ describe('recovery of the approval screens', () => {
     await new Promise((r) => setTimeout(r, 200))
     noControls()
     expect(state.posts).toHaveLength(1)
+  }, 20000)
+
+  it('open silent stream before the compare pause: Reconnect is there without a failure claim and opens one new reader', async () => {
+    const state = stubServer([...APPROVAL, COMPARE_PAUSE], APPROVAL.length, COMPARE)
+    state.open = true
+    render(<App />)
+    const button = await screen.findByRole('button', { name: 'Reconnect' })
+    await vi.waitFor(() => expect(state.signals).toHaveLength(1))
+    expect(screen.queryByText(STOPPED)).toBeNull()
+    expect(screen.queryByRole('button', { name: texts.matchButton })).toBeNull()
+    const before = state.froms.length
+    state.open = false
+    state.silent = false
+    fireEvent.click(button)
+    await screen.findByRole('button', { name: texts.matchButton })
+    expect(state.signals[0].aborted).toBe(true)
+    expect(state.froms.slice(before)).toEqual([APPROVAL.length])
   }, 20000)
 })

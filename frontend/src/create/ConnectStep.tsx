@@ -149,14 +149,12 @@ export function ConnectStep({
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
         {approval}
-        {streamError && (
-          <div className="flex flex-wrap items-center gap-3 text-sm text-red-100">
-            <p>{streamError}</p>
-            <button type="button" onClick={onCheckAgain} className="rounded-md border border-border bg-white/5 px-2.5 py-1 text-xs font-semibold text-text transition hover:bg-white/10">
-              Reconnect
-            </button>
-          </div>
-        )}
+        <div className={`flex flex-wrap items-center gap-3 text-sm ${streamError ? 'text-red-100' : 'text-muted'}`}>
+          <p>{streamError ?? 'If this page stops updating, you can reconnect.'}</p>
+          <button type="button" onClick={onCheckAgain} className="rounded-md border border-border bg-white/5 px-2.5 py-1 text-xs font-semibold text-text transition hover:bg-white/10">
+            Reconnect
+          </button>
+        </div>
         {resumeError && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-sm text-red-100">
             {resumeError}
