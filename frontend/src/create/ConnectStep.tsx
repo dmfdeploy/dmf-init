@@ -6,7 +6,7 @@ import type { ActivePause } from '../hooks/useCreateFlow'
 import type { EnrollmentRecord } from '../hooks/useEnrollment'
 import { ApprovalStep, type ApprovalPauseId, type CompareAction } from './ApprovalStep'
 import { fill, texts } from '../texts'
-import { CheckAgain } from '../shared/CheckAgain'
+import { CheckAgain, ReconnectOffer } from '../shared/CheckAgain'
 
 type HostsMapPayload = {
   entries: string[]
@@ -150,7 +150,7 @@ export function ConnectStep({
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
         {approval}
-        <ReconnectLine streamError={streamError} onCheckAgain={onCheckAgain} />
+        <ReconnectOffer stopped={Boolean(streamError)} onCheckAgain={onCheckAgain} />
         {resumeError && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-sm text-red-100">
             {resumeError}
