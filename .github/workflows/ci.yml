@@ -181,6 +181,20 @@ jobs:
           python3 -m pytest -q -rs tests/test_release_smoke_images.py | tee "$RUNNER_TEMP/smoke.txt"
           tail -n 1 "$RUNNER_TEMP/smoke.txt" | grep -Eq '^6 passed( in |, [0-9]+ warnings? in )'
 
+  docker-build-amd64:
+    # The image is published for amd64 and arm64. The smoke job above builds the host platform
+    # (arm64), so this job builds the same Dockerfile on an amd64 runner. The RUN step that checks
+    # the copied collections runs here too, and its output shows in the log. Nothing is pushed.
+    runs-on: ubuntu-24.04
+    needs: [python, frontend]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker build --progress=plain -t dmf-init:ci-amd64 .
+
   working-model:
     # Working-model block sync (umbrella issue dmfdeploy/dmfdeploy#32): the
     # agent-context block in CLAUDE.md/AGENTS.md/QWEN.md must stay byte-identical
