@@ -46,7 +46,10 @@ def write_collection(base: Path, fqcn: str, version: str) -> Path:
     }
     (folder / "MANIFEST.json").write_text(json.dumps(manifest))
     (base / f"{fqcn}-{version}.info").mkdir()
-    (base / f"{fqcn}-{version}.info" / "GALAXY.yml").write_text("x: 1\n")
+    (base / f"{fqcn}-{version}.info" / "GALAXY.yml").write_text(
+        f"name: {name}\nnamespace: {namespace}\nserver: https://galaxy.example/api/\n"
+        f"version: {version}\n"
+    )
     return folder
 
 
@@ -276,6 +279,54 @@ def test_a_collection_folder_that_is_a_link_fails(tree, capsys):
     other.symlink_to(moved)
     out = problems(tree, capsys)
     assert "ns1/alpha: is a link, not a folder" in out
+
+
+# The info records
+
+def galaxy(tree_, text: str) -> None:
+    (tree_[2] / "ns1.alpha-1.0.0.info" / "GALAXY.yml").write_text(text)
+
+
+def test_a_missing_info_folder_fails(tree, capsys):
+    (tree[2] / "ns1.alpha-1.0.0.info" / "GALAXY.yml").unlink()
+    (tree[2] / "ns1.alpha-1.0.0.info").rmdir()
+    assert problems(tree, capsys) == ["ns1.alpha-1.0.0.info: info folder is missing"]
+
+
+@pytest.mark.parametrize("text", ["- a\n- b\n", "just text\n", "", "a: [unclosed\n"])
+def test_a_galaxy_yml_that_is_not_a_mapping_fails(tree, capsys, text):
+    galaxy(tree, text)
+    assert problems(tree, capsys) == ["ns1.alpha-1.0.0.info: GALAXY.yml is not a readable mapping"]
+
+
+@pytest.mark.parametrize("key,text", [
+    ("version", "name: alpha\nnamespace: ns1\nversion: 0.9.0\n"),
+    ("name", "name: other\nnamespace: ns1\nversion: 1.0.0\n"),
+    ("namespace", "name: alpha\nnamespace: nsX\nversion: 1.0.0\n"),
+    ("version", "name: alpha\nnamespace: ns1\n"),
+])
+def test_a_galaxy_yml_that_does_not_match_the_pin_fails(tree, capsys, key, text):
+    galaxy(tree, text)
+    out = problems(tree, capsys)
+    assert len(out) == 1 and out[0].startswith(f"ns1.alpha-1.0.0.info: GALAXY.yml {key} is ")
+
+
+def test_a_link_loop_is_a_problem_not_a_traceback(tree, capsys):
+    plugins = alpha(tree) / "plugins"
+    (plugins / "a.py").symlink_to("b.py")
+    (plugins / "b.py").symlink_to("a.py")
+    list_link(alpha(tree), "plugins/a.py", "file", MOD_SUM)
+    list_link(alpha(tree), "plugins/b.py", "file", MOD_SUM)
+    out = problems(tree, capsys)
+    assert any(line.startswith("ns1.alpha: plugins/a.py is a link that ") for line in out)
+    assert any(line.startswith("ns1.alpha: plugins/b.py is a link that ") for line in out)
+
+
+def test_the_success_line_claims_only_what_was_checked(tree, capsys):
+    assert run(tree) == 0
+    out = capsys.readouterr().out
+    assert "each listed file and link matches its checksum" in out
+    assert "every file matches" not in out
 
 
 # Verify targets come from the pins

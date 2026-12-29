@@ -4,6 +4,12 @@ Usage: check_collections.py [--verify] REQUIREMENTS_YML COLLECTIONS_ROOT
 
 COLLECTIONS_ROOT is the folder that holds `ansible_collections/`. The script prints one line
 per problem and exits 1 if there is any. It prints one line and exits 0 when all is well.
+
+What the checks cover: each pinned collection is installed at its pinned version; each
+file and link that its FILES.json lists matches its checksum and type; nothing unlisted
+is present; and each pin has an `<namespace>.<name>-<version>.info` folder whose
+GALAXY.yml names that namespace, name and version. Directories that FILES.json lists
+need not exist. The checks do not authenticate the content against the upstream source.
 With --verify it then runs `ansible-galaxy collection verify --offline` for every pinned
 collection, searching only COLLECTIONS_ROOT, and exits 1 if any of them fails.
 """
@@ -70,15 +76,18 @@ def link_problem(folder: Path, path: Path, item) -> str | None:
     """A link passes if it is listed, resolves inside this collection and matches its entry."""
     if item is None:
         return "is a link and is not listed in FILES.json"
-    target = path.resolve()
-    if not target.exists():
-        return "is a link that does not resolve"
-    if folder.resolve() not in target.parents:
-        return "is a link that leaves the collection"
-    if kind(target) != item["ftype"]:
-        return f"is a link to a {kind(target)}, listed as {item['ftype']}"
-    if item["ftype"] == "file" and sha256(target) != item["chksum_sha256"]:
-        return "is a link whose target differs from its checksum in FILES.json"
+    try:
+        target = path.resolve()
+        if not target.exists():
+            return "is a link that does not resolve"
+        if folder.resolve() not in target.parents:
+            return "is a link that leaves the collection"
+        if kind(target) != item["ftype"]:
+            return f"is a link to a {kind(target)}, listed as {item['ftype']}"
+        if item["ftype"] == "file" and sha256(target) != item["chksum_sha256"]:
+            return "is a link whose target differs from its checksum in FILES.json"
+    except (OSError, RuntimeError) as error:  # a link loop, or a target that cannot be read
+        return f"is a link that cannot be resolved ({error.__class__.__name__})"
     return None
 
 
@@ -118,33 +127,58 @@ def check_files(fqcn: str, folder: Path, problems: list[str]) -> None:
             problems.append(f"{fqcn}: {name} is listed but missing")
 
 
-def check_info(base: Path, entry: Path, problems: list[str]) -> None:
+def check_info(entry: Path, fqcn: str, version: str, problems: list[str]) -> None:
+    """The info folder holds one regular GALAXY.yml that names the pinned collection."""
     if kind(entry) != "dir":
         problems.append(f"{entry.name}: is a {kind(entry)}, not a folder")
-    elif [(c.name, kind(c)) for c in entry.iterdir()] != [("GALAXY.yml", "file")]:
+        return
+    if [(c.name, kind(c)) for c in entry.iterdir()] != [("GALAXY.yml", "file")]:
         problems.append(f"{entry.name}: must hold exactly one regular file, GALAXY.yml")
+        return
+    namespace, name = fqcn.split(".")
+    try:
+        data = yaml.safe_load((entry / "GALAXY.yml").read_text())
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        data = None
+    if not isinstance(data, dict):
+        problems.append(f"{entry.name}: GALAXY.yml is not a readable mapping")
+        return
+    for key, expected in (("namespace", namespace), ("name", name), ("version", version)):
+        if str(data.get(key)) != expected:
+            found = data.get(key)
+            problems.append(f"{entry.name}: GALAXY.yml {key} is {found!r}, pinned {expected!r}")
+
+
+def check_collection_folders(path: Path, names: set[str], problems: list[str]) -> None:
+    """The namespace folder holds only pinned collection folders."""
+    for child in sorted(path.iterdir()):
+        if child.name not in names:
+            problems.append(f"{path.name}/{child.name}: not a pinned collection")
+        elif kind(child) != "dir":
+            problems.append(f"{path.name}/{child.name}: is a {kind(child)}, not a folder")
 
 
 def check_inventory(base: Path, pins: dict[str, str], problems: list[str]) -> None:
-    infos = set()
+    infos: dict[str, tuple[str, str]] = {}
     names: dict[str, set[str]] = {}
     for fqcn, version in pins.items():
         namespace, name = fqcn.split(".")
         names.setdefault(namespace, set()).add(name)
-        infos.add(f"{fqcn}-{version}.info")
+        infos[f"{fqcn}-{version}.info"] = (fqcn, version)
+    for info_name, (fqcn, version) in sorted(infos.items()):
+        if os.path.lexists(base / info_name):
+            check_info(base / info_name, fqcn, version, problems)
+        else:
+            problems.append(f"{info_name}: info folder is missing")
     for path in sorted(base.iterdir()):
         if path.name in infos:
-            check_info(base, path, problems)
-        elif path.name not in names:
+            continue
+        if path.name not in names:
             problems.append(f"{path.name}: not a pinned collection or its info folder")
         elif kind(path) != "dir":
             problems.append(f"{path.name}: is a {kind(path)}, not a folder")
         else:
-            for child in sorted(path.iterdir()):
-                if child.name not in names[path.name]:
-                    problems.append(f"{path.name}/{child.name}: not a pinned collection")
-                elif kind(child) != "dir":
-                    problems.append(f"{path.name}/{child.name}: is a {kind(child)}, not a folder")
+            check_collection_folders(path, names[path.name], problems)
 
 
 def verify_commands(pins: dict[str, str]) -> list[list[str]]:
@@ -195,7 +229,10 @@ def main(argv: list[str]) -> int:
         print(line)
     if problems:
         return 1
-    print(f"collections OK: {len(pins)} pinned, all installed, every file matches its checksum")
+    print(
+        f"collections OK: {len(pins)} pinned, all installed at the pinned version; "
+        "each listed file and link matches its checksum and each info record matches its pin"
+    )
     return 1 if verify and run_verify(pins, root) else 0
 
 
