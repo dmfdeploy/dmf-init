@@ -346,7 +346,7 @@ export function useCreateFlow() {
         // Only clear the pause locally if the server actually resumed. A 409
         // (e.g. the export gate refusing until the bundle is saved, or an
         // already-resumed pause) must surface, not silently hide the station.
-        if (!response.ok) throw new Error(await response.text())
+        if (!response.ok) throw new Error((await response.text()) || `Continue failed (HTTP ${response.status}).`)
         dispatch({ type: 'resume', seq })
       } catch (error) {
         setResumeError(error instanceof Error ? error.message : String(error))
