@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
+# The Ansible collections as the 0.6.0 build installed them from the public collection server.
+# The final stage copies them from here, so this build makes no request to that server. The
+# reference is pinned by its index digest; the tag is there for readers. Never point it at
+# the image being built.
+FROM --platform=$TARGETPLATFORM ghcr.io/dmfdeploy/dmf-init:0.6.0@sha256:a3105860e37dbc974bbd99ee1ab22f0e6e9d38ee4d85f5e8cb01faefb82134f8 AS collections-source
+
 FROM --platform=$BUILDPLATFORM node:26-slim AS frontend-builder
 WORKDIR /build
 
@@ -59,11 +65,13 @@ COPY --from=frontend-builder /build/src/dmf_init/static/app ./src/dmf_init/stati
 # The controller's ansible-core is the exact pin in requirements-ansible-core.txt,
 # installed with pip into this image's /usr/local Python. `ansible-playbook` on PATH is
 # that install. It is not the full `ansible` meta-package, which bundles hundreds of
-# unused community collections (about 436MB). The 3 collections the bootstrap actually
-# calls are installed from the tarballs in collections/, after their SHA-256 digests
-# are checked. The install is offline and never reaches the public collection server.
+# unused community collections (about 436MB). The 4 collections in
+# requirements-collections.yml are copied from the 0.6.0 image (the collections-source
+# stage), not installed from the collection server. After ansible-core is installed, the
+# build checks the copy against those pins and stops if it differs: see the RUN step below.
 COPY requirements-ansible-core.txt requirements-collections.yml ./
-COPY collections ./collections
+COPY scripts/check_collections.py /tmp/check_collections.py
+COPY --from=collections-source /usr/share/ansible/collections /usr/share/ansible/collections
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -88,11 +96,12 @@ RUN set -eux; \
     pip install --no-cache-dir -r requirements-ansible-core.txt \
       "PyYAML==6.0.4" "jmespath==1.1.0" "netaddr==1.3.0" "passlib==1.7.4" \
       "jsonpatch==1.48" "kubernetes==37.0.3" "yq==4.4.5"; \
-    (cd collections && sha256sum -c SHA256SUMS); \
-    ANSIBLE_GALAXY_SERVER=http://127.0.0.1:9/ ansible-galaxy collection install --offline \
-      -p /usr/share/ansible/collections collections/*.tar.gz; \
+    python /tmp/check_collections.py requirements-collections.yml /usr/share/ansible/collections; \
+    for c in kubernetes.core community.general ansible.posix community.library_inventory_filtering_v1; do \
+      ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ansible-galaxy collection verify --offline "$c"; \
+    done; \
     python -c "import jmespath,netaddr,passlib,jsonpatch,kubernetes,yaml; print('yaml', yaml.__version__)"; \
-    rm -rf /root/.ansible/tmp /root/.cache
+    rm -rf /root/.ansible/tmp /root/.cache /tmp/check_collections.py
 
 ARG OPENTOFU_VERSION=1.13.9
 ARG SOPS_VERSION=3.13.3

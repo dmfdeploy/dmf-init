@@ -68,7 +68,8 @@ def stages() -> dict[str, str]:
 
 def test_the_slim_stage_comes_before_the_last_stage_and_holds_only_the_package():
     found = stages()
-    assert list(found) == ["frontend-builder", "approval", "default"]  # `default` is the last
+    # `default` is the last stage.
+    assert list(found) == ["collections-source", "frontend-builder", "approval", "default"]
     slim = found["approval"]
     for tool in ("ansible", "npm", "node", "apt-get", "curl", "kubectl", "helm", "sops"):
         assert tool not in slim.lower().replace("pip install", "")
