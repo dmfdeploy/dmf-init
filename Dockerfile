@@ -70,7 +70,6 @@ COPY --from=frontend-builder /build/src/dmf_init/static/app ./src/dmf_init/stati
 # stage), not installed from the collection server. After ansible-core is installed, the
 # build checks the copy against those pins and stops if it differs: see the RUN step below.
 COPY requirements-ansible-core.txt requirements-collections.yml ./
-COPY scripts/check_collections.py /tmp/check_collections.py
 COPY --from=collections-source /usr/share/ansible/collections /usr/share/ansible/collections
 RUN set -eux; \
     apt-get update; \
@@ -92,16 +91,17 @@ RUN set -eux; \
 # Dependabot does not track the versions in this command; bump them by hand.
 # The Python libraries that the playbooks and collections import on the controller go
 # into the same /usr/local Python that runs ansible-playbook.
-RUN set -eux; \
+# The checker is bind-mounted for this one step, so it is in no image layer. It checks the
+# copied collections against the pins, then runs `ansible-galaxy collection verify --offline`
+# for each pin, searching only /usr/share/ansible/collections. A failure stops the build.
+RUN --mount=type=bind,source=scripts/check_collections.py,target=/tmp/check_collections.py \
+    set -eux; \
     pip install --no-cache-dir -r requirements-ansible-core.txt \
       "PyYAML==6.0.4" "jmespath==1.1.0" "netaddr==1.3.0" "passlib==1.7.4" \
       "jsonpatch==1.48" "kubernetes==37.0.3" "yq==4.4.5"; \
-    python /tmp/check_collections.py requirements-collections.yml /usr/share/ansible/collections; \
-    for c in kubernetes.core community.general ansible.posix community.library_inventory_filtering_v1; do \
-      ANSIBLE_COLLECTIONS_PATH=/usr/share/ansible/collections ansible-galaxy collection verify --offline "$c"; \
-    done; \
+    python /tmp/check_collections.py --verify requirements-collections.yml /usr/share/ansible/collections; \
     python -c "import jmespath,netaddr,passlib,jsonpatch,kubernetes,yaml; print('yaml', yaml.__version__)"; \
-    rm -rf /root/.ansible/tmp /root/.cache /tmp/check_collections.py
+    rm -rf /root/.ansible/tmp /root/.cache
 
 ARG OPENTOFU_VERSION=1.13.9
 ARG SOPS_VERSION=3.13.3
