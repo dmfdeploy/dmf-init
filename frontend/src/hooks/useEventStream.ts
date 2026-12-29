@@ -17,6 +17,7 @@ type UseEventStreamResult = {
   logs: LogEntry[]
   reconnectNote: string | null
   streamError: string | null
+  checkAgain: () => void
 }
 
 async function readError(response: Response): Promise<string> {
@@ -40,6 +41,9 @@ export function useEventStream({
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [reconnectNote, setReconnectNote] = useState<string | null>(null)
   const [streamError, setStreamError] = useState<string | null>(null)
+  // Grows on each Check again, so the stream effect restarts from the cursor.
+  const [restarts, setRestarts] = useState(0)
+  const checkAgain = useCallback(() => setRestarts((n) => n + 1), [])
 
   const cursorRef = useRef(0)
   const onEventRef = useRef(onEvent)
@@ -77,6 +81,8 @@ export function useEventStream({
     if (!runId || sessionExpired) return
 
     let cancelled = false
+    setStreamError(null)
+    setReconnectNote(null)
     const controller = new AbortController()
 
     async function waitForRetry(delayMs: number) {
@@ -103,6 +109,7 @@ export function useEventStream({
           signal: controller.signal,
         },
       )
+      if (cancelled) return false
       flagIfUnauthorized(response)
 
       if (!response.ok) {
@@ -174,7 +181,7 @@ export function useEventStream({
       cancelled = true
       controller.abort()
     }
-  }, [runId, pushLog, sessionExpired])
+  }, [runId, pushLog, sessionExpired, restarts])
 
-  return { cursor, logs, reconnectNote, streamError }
+  return { cursor, logs, reconnectNote, streamError, checkAgain }
 }

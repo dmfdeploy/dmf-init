@@ -43,6 +43,8 @@ type ConnectStepProps = {
   envId: string
   runId: string
   pollPasskey: (runId: string) => Promise<{ confirmed: number; required: number } | null>
+  streamError?: string | null
+  onCheckAgain?: () => void
   bundleSafe?: boolean
   approvalRecord?: EnrollmentRecord | null
   approvalRunning?: boolean
@@ -64,6 +66,8 @@ export function ConnectStep({
   onVerifyPasskey,
   runId,
   pollPasskey,
+  streamError = null,
+  onCheckAgain = () => {},
   bundleSafe,
   approvalRecord = null,
   approvalRunning = false,
@@ -145,6 +149,14 @@ export function ConnectStep({
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
         {approval}
+        {streamError && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-red-100">
+            <p>{streamError}</p>
+            <button type="button" onClick={onCheckAgain} className="rounded-md border border-border bg-white/5 px-2.5 py-1 text-xs font-semibold text-text transition hover:bg-white/10">
+              Reconnect
+            </button>
+          </div>
+        )}
         {resumeError && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-sm text-red-100">
             {resumeError}

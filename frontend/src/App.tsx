@@ -168,7 +168,7 @@ export default function App() {
     },
     [handleStreamEvent],
   )
-  const { logs: bootstrapLogs, cursor, reconnectNote, streamError } = useEventStream({
+  const { logs: bootstrapLogs, cursor, reconnectNote, streamError, checkAgain } = useEventStream({
     runId: createState.runId,
     onEvent: onStreamEvent,
   })
@@ -388,6 +388,8 @@ export default function App() {
             envId={renderedEnvId ?? ''}
             runId={createState.runId ?? ''}
             pollPasskey={pollPasskey}
+            streamError={streamError}
+            onCheckAgain={checkAgain}
             bundleSafe={Boolean(bundle.downloaded && bundle.current)}
             approvalRecord={approvalRecord}
             approvalRunning={approvalRunning}
