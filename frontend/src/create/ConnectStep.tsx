@@ -150,7 +150,7 @@ export function ConnectStep({
     return (
       <div className="mx-auto grid max-w-3xl gap-3">
         {approval}
-        <ReconnectOffer stopped={Boolean(streamError)} onCheckAgain={onCheckAgain} />
+        <ReconnectOffer stopped={Boolean(streamError)} error={streamError} onCheckAgain={onCheckAgain} />
         {resumeError && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-sm text-red-100">
             {resumeError}
@@ -314,21 +314,9 @@ export function ConnectStep({
           </span>
         </div>
         <div className="mt-3">
-          <ReconnectLine streamError={streamError} onCheckAgain={onCheckAgain} />
+          <ReconnectOffer stopped={Boolean(streamError)} error={streamError} onCheckAgain={onCheckAgain} />
         </div>
       </section>
-    </div>
-  )
-}
-
-// Always shown in a pause view: a missed resume event leaves the pause on screen until the stream is read again.
-function ReconnectLine({ streamError, onCheckAgain }: { streamError: string | null; onCheckAgain: () => void }) {
-  return (
-    <div className={`flex flex-wrap items-center gap-3 text-sm ${streamError ? 'text-red-100' : 'text-muted'}`}>
-      <p>{streamError ?? 'If this page stops updating, you can reconnect.'}</p>
-      <button type="button" onClick={onCheckAgain} className="rounded-md border border-border bg-white/5 px-2.5 py-1 text-xs font-semibold text-text transition hover:bg-white/10">
-        Reconnect
-      </button>
     </div>
   )
 }

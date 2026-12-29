@@ -31,10 +31,10 @@ export function CheckAgain({ stopped, onCheckAgain }: { stopped: boolean; onChec
 }
 
 /** For screens where silence is normal. It offers a reconnect and claims a failure only once the retries are used up. */
-export function ReconnectOffer({ stopped, onCheckAgain }: { stopped: boolean; onCheckAgain: () => void }) {
+export function ReconnectOffer({ stopped, error, onCheckAgain }: { stopped: boolean; error?: string | null; onCheckAgain: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <p className="text-sm text-muted">{stopped ? streamTexts.stopped : streamTexts.quiet}</p>
+      <p className="text-sm text-muted">{stopped ? (error ?? streamTexts.stopped) : streamTexts.quiet}</p>
       <CheckAgainButton onCheckAgain={onCheckAgain} label={streamTexts.reconnect} />
     </div>
   )

@@ -4,7 +4,7 @@ import App from '../App'
 import { clearSessionExpired, isSessionExpired } from '../shared/sessionExpiry'
 
 const STEPS = ['workstation', 'approval-first-passkey', 'passkey']
-const STOPPED = 'The installer stopped reading updates from the server.'
+const STOPPED = 'Stream disconnected before completion after 5 retries.'
 const QUIET = 'If this page stops updating, you can reconnect.'
 const json = (body: object) => new Response(JSON.stringify(body), { status: 200 })
 const ndjson = (events: object[]) => events.map((e) => JSON.stringify(e)).join('\n') + '\n'
