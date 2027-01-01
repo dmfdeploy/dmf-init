@@ -4,7 +4,7 @@
 # The final stage copies them from here, so this build makes no request to that server. The
 # reference is pinned by its index digest; the tag is there for readers. Never point it at
 # the image being built.
-FROM --platform=$TARGETPLATFORM ghcr.io/dmfdeploy/dmf-init:0.6.0@sha256:a3105860e37dbc974bbd99ee1ab22f0e6e9d38ee4d85f5e8cb01faefb82134f8 AS collections-source
+FROM --platform=$TARGETPLATFORM ghcr.io/dmfdeploy/dmf-init:0.6.1@sha256:4c0dc17d354152cefd5558dfcb943f44d50404b6b0241fcffd6f86f97e8463f8 AS collections-source
 
 FROM --platform=$BUILDPLATFORM node:26-slim AS frontend-builder
 WORKDIR /build
